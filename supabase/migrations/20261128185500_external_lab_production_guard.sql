@@ -38,17 +38,6 @@ BEGIN
     ) THEN
         RETURN NULL;
     END IF;
-    IF EXISTS (
-        SELECT 1 FROM public.orders
-        WHERE id = p_order_id
-          AND route_override_id IN (
-              'ba100000-0000-4000-8000-000000000001',
-              'ba500000-0000-4000-8000-000000000001',
-              'ba500000-0000-4000-8000-000000000002'
-          )
-    ) THEN
-        RETURN (SELECT id FROM public.production_jobs WHERE order_id = p_order_id ORDER BY created_at LIMIT 1);
-    END IF;
 
     SELECT * INTO o FROM public.orders WHERE id = p_order_id;
     IF o.id IS NULL OR COALESCE(o.is_deleted, FALSE) THEN
@@ -68,8 +57,17 @@ BEGIN
 
     -- External-lab orders (supplier_id IS NOT NULL) stay on the Orders page only:
     -- create no production_jobs, no production_stage_runs, and do no advancement.
+    -- Checked before explicit reviewed-route short-circuits so supplier_id IS NOT NULL always wins.
     IF o.supplier_id IS NOT NULL THEN
         RETURN NULL;
+    END IF;
+
+    IF o.route_override_id IN (
+        'ba100000-0000-4000-8000-000000000001',
+        'ba500000-0000-4000-8000-000000000001',
+        'ba500000-0000-4000-8000-000000000002'
+    ) THEN
+        RETURN (SELECT id FROM public.production_jobs WHERE order_id = p_order_id ORDER BY created_at LIMIT 1);
     END IF;
 
     -- Portal requests have not been accepted into production yet.
@@ -227,12 +225,7 @@ BEGIN
         RAISE EXCEPTION 'order % not found', p_order_id USING ERRCODE = '22023';
     END IF;
 
-    IF v_order.supplier_id IS NOT NULL
-       AND COALESCE(v_order.route_override_id, '00000000-0000-0000-0000-000000000000'::uuid) NOT IN (
-           'ba100000-0000-4000-8000-000000000001',
-           'ba500000-0000-4000-8000-000000000001',
-           'ba500000-0000-4000-8000-000000000002'
-       ) THEN
+    IF v_order.supplier_id IS NOT NULL THEN
         RETURN NULL;
     END IF;
 

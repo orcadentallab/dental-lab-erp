@@ -71,6 +71,45 @@ SELECT is(
     'materialize_job_from_route returns NULL for external-lab order'
 );
 
+-- 2b. Even if an order with supplier_id IS NOT NULL has a reviewed route override,
+-- supplier_id IS NOT NULL still wins and creates no job or stage run.
+INSERT INTO auth.users(id, email) VALUES
+    ('bc280000-0000-4000-8000-000000000004', 'ext-guard-designer@example.test');
+INSERT INTO public.users(id, auth_id, username, role, name) VALUES
+    ('bc280000-0000-4000-8000-000000000004', 'bc280000-0000-4000-8000-000000000004', 'ext_guard_designer', 'designer', 'Designer');
+
+INSERT INTO public.orders(
+    id, case_id, doctor_id, patient_name, items, total_price, cost, shade,
+    production_status, delivery_date, delivery_type, workflow_type, designer_id,
+    supplier_id, route_override_id
+) VALUES (
+    'bc280000-0000-4000-8000-000000000011',
+    'EXT-GUARD-002',
+    'bc280000-0000-4000-8000-000000000002',
+    'External Explicit Route Patient',
+    '[]', 1000, 400, 'A1',
+    'designing', current_date + 2, 'TryIn', 'split',
+    'bc280000-0000-4000-8000-000000000004',
+    'bc280000-0000-4000-8000-000000000003',
+    'ba100000-0000-4000-8000-000000000001'
+);
+
+SELECT is(
+    public.sync_production_from_order('bc280000-0000-4000-8000-000000000011'),
+    NULL::uuid,
+    'sync_production_from_order returns NULL when supplier_id is set even with reviewed route'
+);
+SELECT is(
+    public.materialize_job_from_route('bc280000-0000-4000-8000-000000000011', 'ba100000-0000-4000-8000-000000000001', NULL, 1),
+    NULL::uuid,
+    'materialize_job_from_route returns NULL when supplier_id is set even with reviewed route'
+);
+SELECT is(
+    (SELECT count(*) FROM public.production_jobs WHERE order_id = 'bc280000-0000-4000-8000-000000000011'),
+    0::bigint,
+    'No production_jobs created when supplier_id is set with reviewed route'
+);
+
 -- 3. Internal-lab order (supplier_id IS NULL): still creates job & stage runs and advances.
 INSERT INTO public.orders(
     id, case_id, doctor_id, patient_name, items, total_price, cost, shade,
