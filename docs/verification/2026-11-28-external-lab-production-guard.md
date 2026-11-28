@@ -25,9 +25,18 @@
 - **Unit Tests**: `npm test` (Vitest) — **78 files, 640 tests passed** (including `external-lab-production-exclusion.test.ts`, 4 tests).
 - **Database Tests**: `supabase test db supabase/tests/database --local` (pgTAP on clean QA reset) — **76 files, 1,524 tests passed** (including `external_lab_production_guard.test.sql`).
 
-## Owner Release Steps (Not Yet Applied to Production)
-1. Rehearse `20261128185500_external_lab_production_guard.sql` on a restored production copy.
-2. Take a production database backup.
-3. Run `scripts/list-external-lab-production-jobs.sql` (read-only) on production to review any external-lab orders that entered internal production since `2026-11-28 12:50 UTC` and decide cleanup separately.
-4. Apply migration `20261128185500_external_lab_production_guard.sql` to production and run read-only verification.
-5. Merge `fix/external-lab-production-guard` into `master` and deploy frontend.
+## Production Release Record (2026-11-28)
+- **Released Commit (`master`)**: `3b9926103b2bcecbc41d7dc76224204753349c59` (fast-forward from `984a89c80740d7985b8ad4865ea9f887ad5eeffc`).
+- **Backups (`C:\Users\loq\.gemini\antigravity\brain\265e93d4-cf12-4aec-ba17-adb2846351ce\scratch\`)**:
+  - Schema: `prod_schema_20261128_1916.sql` (1,470,762 bytes)
+  - Data: `prod_data_20261128_1917.sql` (2026-11-28 ~17:20 UTC; `supabase backups list` reports `pitr_enabled: false`, `walg_enabled: true`).
+- **Restored Rehearsal**: Restored schema + data into disposable local `postgres` container; applied `20261128185500_external_lab_production_guard.sql`; ran `external_lab_production_guard.test.sql` (11/11 passed).
+- **Production Migration**: Applied `20261128185500_external_lab_production_guard.sql` only (`supabase db push --remote piuiiwcjnfvjwyewczuz --yes`).
+- **Read-Only Production Verification**:
+  - `sync_production_from_order` and `materialize_job_from_route`: `has_supplier_guard = true`.
+  - Row counts before → after (unchanged): `doctors` 196 → 196, `orders` 1367 → 1367, `financial_obligations` 3535 → 3535, `transactions` 1450 → 1450, `production_jobs` 1212 → 1212, `production_stage_runs` 1562 → 1562.
+  - `scripts/list-external-lab-production-jobs.sql`: 2 pre-existing affected rows (`2035-261127-540` with 1 job / 3 stage runs; `2005-261128-522` with 1 job / 5 stage runs), left untouched per owner decision.
+- **Vercel Deployment (`Production – orca`)**: Deployment `8133037653` succeeded (`https://orca-h7rdhbfmo-orca-dental-labs-projects.vercel.app`, HTTP 200).
+- **Unmerged Branch Migration Renames (no production apply)**:
+  - `fix/doctor-chat-review` (`e240be9e`): `20261128163357_doctor_chat_review_fixes.sql` → `20261128193000_doctor_chat_review_fixes.sql`
+  - `feature/claims-phase1` (`aa8a00ba`): `20261128163415_lab_claims_phase1.sql` → `20261128193100_lab_claims_phase1.sql`
