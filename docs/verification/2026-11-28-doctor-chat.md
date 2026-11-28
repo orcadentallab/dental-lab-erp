@@ -25,3 +25,26 @@
 - **Build**: `npm run build` — passed.
 - **Unit Tests**: `npm test` (Vitest) — 77 files, 636 tests passed.
 - **Database Tests**: `supabase test db supabase/tests/database --local` (pgTAP on clean QA reset) — 75 files, 1,516 tests passed (including `doctor_chat.test.sql`).
+
+
+## Review follow-up
+
+- Doctor design decisions own the notification event keyed by revision. The existing Design QC event remains in case history. Staff-initiated QC returns still use the existing notification.
+- A native try-in or design decision records its own message context. Follow-up chat messages are general. The notification resolves the current eligible designer once and sends only to explicit recipients. The end-of-day log records when no eligible designer was found.
+- A staff member starting a case chat can select the treating doctor or the authorized parent center, provided the recipient has an active portal login. The case read/write checks apply independently of the picker.
+
+### On-demand attachment cleanup
+
+Run from a trusted operator shell after applying the review migration. Use the intended project's URL in `DOCTOR_CHAT_CLEANUP_SUPABASE_URL` and its existing server-only service key in `DOCTOR_CHAT_CLEANUP_SERVICE_KEY`.
+
+```text
+node scripts/cleanup-doctor-chat-uploads.mjs --apply
+```
+
+Each run processes up to 100 unlinked objects older than 48 hours from the private chat bucket. Linked objects are excluded. A reserved path cannot be attached or uploaded again. Deletion uses the Storage API. Rerun after partial failures or for additional batches. The operator action does not require an Edge Function or a schedule.
+
+### Review verification
+
+- Typecheck and production build passed. Vitest passed 636 tests across 77 files.
+- pgTAP passed 1,536 assertions across 75 files on a clean disposable stack. The doctor-chat suite covers assignment removal between triggers, both design-alert sources, general follow-ups, center access, cleanup permissions and linked-file protection.
+- Storage API smoke test removed one old orphan and confirmed the old linked file and recent upload remained. The clean local bootstrap used normalized line endings and one matching newline literal in its disposable copy of a legacy migration.
