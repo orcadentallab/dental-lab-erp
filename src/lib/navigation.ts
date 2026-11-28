@@ -133,6 +133,11 @@ export const WORKSPACES: Record<string, WorkspaceTab[]> = {
             aliases: ['رأس المال', 'الأصول', 'capital', 'assets'],
         },
         {
+            id: 'finance.labClaims', labelAr: 'مطالبات المعامل', labelEn: 'Lab Claims',
+            path: '/lab-claims', capability: 'manage_lab_claims',
+            aliases: ['فواتير المعامل', 'مراجعة مطالبات الموردين', 'lab claims'],
+        },
+        {
             id: 'finance.review', labelAr: 'المراجعة', labelEn: 'Review',
             path: '/financial-review', capability: 'view_finance',
             // Balance Snapshot was authorised but unreachable from the menu.

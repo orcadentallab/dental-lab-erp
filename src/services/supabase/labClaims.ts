@@ -1,0 +1,168 @@
+import { supabase } from '../../lib/supabase';
+import { previewInvoiceMatches, type InvoicePilotCandidate } from '../../lib/invoiceMatchingPreview';
+import { db } from '../db';
+
+export type ClaimStatus = 'draft' | 'in_review' | 'reviewed';
+export type DecisionType = 'accept' | 'adjust' | 'reject' | 'query';
+export interface Claim {
+    id: string;
+    lab_id: string;
+    period: string;
+    status: ClaimStatus;
+    claimed_total: number | null;
+}
+export interface ClaimFile {
+    id: string;
+    storage_path: string;
+    original_name: string;
+    mime: string;
+}
+export interface ClaimLineText {
+    patientName?: string;
+    service?: string;
+    units?: number;
+    date?: string;
+    externalReference?: string;
+    source?: string;
+    sourceWarning?: string;
+    includedTryIn?: boolean;
+    candidates?: Array<{orderId: string | null; caseId: string; reasons: string[]; warnings: string[]}>;
+}
+export interface ClaimLine {
+    id: string;
+    claim_id: string;
+    line_no: number;
+    raw_text: ClaimLineText;
+    claimed_amount: number | null;
+    suggested_order_id: string | null;
+    matched_order_id: string | null;
+    review_group_id: string | null;
+    source_file_id: string | null;
+    match_status: 'no_candidate' | 'review_required' | 'matched' | 'zero_charge';
+}
+export interface DecisionDetails {
+    importedReview?: boolean;
+    linkedCaseId?: string;
+    legacyOrderId?: string;
+    costDecision?: string;
+    tryInAmount?: number;
+    separateWork?: {description: string};
+    reviewGroupId?: string;
+}
+export interface ClaimDecision {
+    id: string;
+    line_id: string;
+    decision: DecisionType;
+    decided_amount: number | null;
+    reason: string;
+    details: DecisionDetails;
+    decided_at: string;
+}
+
+const bucket = 'lab-claim-files';
+export async function listClaims(): Promise<Claim[]> {
+    const { data, error } = await supabase.from('lab_claims').select('*').order('period', {ascending:false}).order('created_at', {ascending:false});
+    if (error) throw error;
+    return data;
+}
+
+export async function loadClaim(id: string) {
+    const [lines, files] = await Promise.all([
+        supabase.from('lab_claim_lines').select('*').eq('claim_id', id).order('line_no'),
+        supabase.from('lab_claim_files').select('id,storage_path,original_name,mime').eq('claim_id', id).order('uploaded_at'),
+    ]);
+    if (lines.error) throw lines.error;
+    if (files.error) throw files.error;
+    const claimLines: ClaimLine[] = lines.data;
+    const decisions: ClaimDecision[] = [];
+    for (let i = 0; i < claimLines.length; i += 100) {
+        const result = await supabase.from('lab_claim_latest_decisions').select('*').in('line_id', claimLines.slice(i, i + 100).map(line => line.id));
+        if (result.error) throw result.error;
+        decisions.push(...result.data);
+    }
+    const claimFiles: ClaimFile[] = files.data;
+    return { lines: claimLines, files: claimFiles, decisions };
+}
+
+export async function createClaim(labId: string, month: string, total: number | null): Promise<Claim> {
+    const { data, error } = await supabase.from('lab_claims').insert({
+        lab_id: labId, period: month + '-01', claimed_total: total,
+    }).select().single();
+    if (error) throw error;
+    return data;
+}
+
+export async function updateClaimStatus(claimId: string, status: ClaimStatus) {
+    const { error } = await supabase.from('lab_claims').update({status}).eq('id', claimId).select('id').single();
+    if (error) throw error;
+}
+
+export async function signedClaimFile(file: ClaimFile) {
+    const { data, error } = await supabase.storage.from(bucket).createSignedUrl(file.storage_path, 300);
+    if (error) throw error;
+    return data.signedUrl;
+}
+
+export async function uploadClaimFile(claimId: string, file: File) {
+    if (!['application/pdf','image/jpeg','image/png'].includes(file.type) || file.size === 0 || file.size > 20 * 1024 * 1024) {
+        throw new Error('استخدم PDF أو JPG أو PNG بحجم أقل من ٢٠ ميجابايت.');
+    }
+    const hash = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    const sha256 = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2,'0')).join('');
+    const path = claimId + '/' + sha256;
+    const upload = await supabase.storage.from(bucket).upload(path, file, {contentType:file.type, upsert:false});
+    if (upload.error && !('statusCode' in upload.error && String(upload.error.statusCode) === '409')) throw upload.error;
+    const { error } = await supabase.from('lab_claim_files').upsert({
+        claim_id:claimId, storage_path:path, original_name:file.name, mime:file.type, sha256,
+    }, { onConflict:'claim_id,sha256', ignoreDuplicates:true });
+    if (error) throw error;
+}
+
+async function suggest(claim: Claim, raw: ClaimLineText, amount: number | null) {
+    const search = raw.patientName?.trim() || '';
+    const reference = raw.externalReference?.trim();
+    const referenced = reference ? await supabase.from('orders').select('id')
+        .eq('external_sheet_supplier_id', claim.lab_id).eq('external_sheet_number', reference) : null;
+    if (referenced?.error) throw referenced.error;
+    const referenceIds = new Set(referenced?.data?.map(item => item.id) ?? []);
+    const [searched, exactOrders] = await Promise.all([
+        search.length >= 2 ? db.getOrders(1, 50, {search, supplierId:claim.lab_id, includeArchived:true}) : {data:[]},
+        Promise.all([...referenceIds].map(id => db.getOrder(id))),
+    ]);
+    const candidates = new Map([...searched.data, ...exactOrders].flatMap(order => order ? [[order.id, order] as const] : []));
+    const result = previewInvoiceMatches([{
+        id:'new',supplierId:claim.lab_id,patientName:raw.patientName ?? null,service:raw.service ?? null,
+        units:raw.units ?? null,date:raw.date ?? null,amount,externalReference: reference,includedTryIn: raw.includedTryIn,
+    }], Array.from(candidates.values(), order => ({
+        id: order.id, caseId: order.caseId, supplierId:order.supplierId ?? '', patientName:order.patientName,
+        date:order.actualDeliveryDate ?? order.deliveryDate ?? null, amount:order.labCost ?? null,
+        services:order.items.map(item => item.serviceType),
+        units:order.items.length === 1 ? order.items[0].teethNumbers.length || null : null,
+        deleted:order.isDeleted, issueState:order.issueState, verifiedExternalReferences: reference && referenceIds.has(order.id) ? [reference] : [],
+    }))).results[0];
+    return { candidates:result.candidates as InvoicePilotCandidate[], status: result.status };
+}
+
+export async function addClaimLine(claim: Claim, lineNo: number, raw: ClaimLineText, amount: number | null, fileId: string | null) {
+    const result = await suggest(claim, raw, amount);
+    const { error } = await supabase.from('lab_claim_lines').insert({
+        claim_id:claim.id,line_no:lineNo,raw_text:{...raw,candidates:result.candidates},
+        claimed_amount:amount,source_file_id:fileId,suggested_order_id: result.candidates[0]?.orderId ?? null,match_status:result.status,
+    });
+    if (error) throw error;
+}
+
+export async function saveClaimDecision(line: ClaimLine, orderId: string | null, decision: DecisionType,
+    amount: number | null, reason: string, details: DecisionDetails, expectedLatest: string | null) {
+    const { error } = await supabase.rpc('save_lab_claim_decision',{
+        p_line_id:line.id,p_order_id:orderId,p_decision:decision,p_amount:amount,
+        p_reason:reason,p_details:details,p_expected_latest:expectedLatest,
+    });
+    if (error) throw error;
+}
+
+export async function groupClaimLines(claimId: string, lineIds: string[]) {
+    const { error } = await supabase.from('lab_claim_lines')
+        .update({review_group_id:crypto.randomUUID()}).eq('claim_id',claimId).in('id',lineIds);
+    if (error) throw error;
+}

@@ -43,6 +43,7 @@ const DoctorPortalLogin = lazy(() => import('./pages/doctor/DoctorPortalLogin'))
 const BalanceSnapshot = lazy(() => import('./pages/BalanceSnapshot'));
 const FinancialReview = lazy(() => import('./pages/FinancialReview'));
 const Statements = lazy(() => import('./pages/Statements'));
+const InvoicePilotReview = lazy(() => import('./pages/InvoicePilotReview'));
 const ScanVisits = lazy(() => import('./pages/ScanVisits'));
 const AgingReport = lazy(() => import('./pages/AgingReport'));
 const DoctorRetention = lazy(() => import('./pages/DoctorRetention'));
@@ -220,6 +221,9 @@ function App() {
                       <Route path="/case-registration" element={LEGACY_EXTERNAL_REGISTRATION_ENABLED ? <CaseRegistration /> : <Navigate to="/finance/ledgers" replace />} />
                       <Route path="/balance-snapshot" element={<BalanceSnapshot />} />
                       <Route path="/financial-review" element={<FinancialReview />} />
+                      <Route element={<ProtectedRoute requiredCapability="manage_lab_claims" />}>
+                        <Route path="/lab-claims" element={<InvoicePilotReview />} />
+                      </Route>
                       <Route path="/statements" element={<Statements />} />
                       <Route path="/aging-report" element={<AgingReport />} />
                     </Route>

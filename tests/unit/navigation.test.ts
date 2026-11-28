@@ -63,6 +63,7 @@ const ROUTE_ROLES: Record<string, Role[]> = {
     // Decision 80: /case-registration is now a redirect, not a destination.
     '/balance-snapshot': ['admin', 'accountant', 'coordinator'],
     '/financial-review': ['admin', 'accountant', 'coordinator'],
+    '/lab-claims': ['admin'],
     '/statements': ['admin', 'accountant', 'coordinator'],
     '/production/scan-visits': ['admin', 'accountant', 'coordinator', 'representative'],
     '/aging-report': ['admin', 'accountant', 'coordinator'],

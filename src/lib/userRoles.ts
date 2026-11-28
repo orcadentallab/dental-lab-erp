@@ -83,6 +83,7 @@ export function getUserRoleDisplay(user: User | null | undefined): string {
  * ------------------------------------------------------------------ */
 
 export type Capability =
+    | 'manage_lab_claims'
     | 'view_design_qc'
     | 'manage_announcements'
     | 'view_production_workspace'
@@ -155,6 +156,7 @@ export function getCapabilities(user: User | null | undefined): Set<Capability> 
 
     const role = user.role;
     const isAdmin = role === 'admin';
+    if (isAdmin) caps.add('manage_lab_claims');
     // 'lab' has left the floor. It was standing in for the production manager
     // -- the database said so in as many words (20260821006000: "'lab' is the
     // production manager") -- while the UI labelled it "external lab". The
