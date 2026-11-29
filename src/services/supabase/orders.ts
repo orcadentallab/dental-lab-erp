@@ -1046,6 +1046,7 @@ function dbToOrder(dbOrder: DbOrderWithRelations): Order {
         designStatus: dbOrder.design_status || undefined,
         designPrice: dbOrder.design_price || undefined,
         manualDesignPrice: dbOrder.manual_design_price ?? undefined,
+        accountingDeliveryDate: dbOrder.accounting_delivery_date || undefined,
         actualDeliveryDate: dbOrder.actual_delivery_date || undefined,
         designSubmittedAt: dbOrder.design_submitted_at || undefined,
         firstDeliveredAt: dbOrder.first_delivered_at || undefined,
@@ -1713,6 +1714,7 @@ export async function getUnregisteredCasesCount(): Promise<number> {
             intake_state,
             is_registered,
             needs_accounting_reregistration,
+            accounting_delivery_date,
             actual_delivery_date,
             first_delivered_at,
             delivery_date,
@@ -1737,6 +1739,7 @@ export async function getUnregisteredCasesCount(): Promise<number> {
         intake_state: string | null;
         is_registered: boolean | null;
         needs_accounting_reregistration: boolean | null;
+        accounting_delivery_date: string | null;
         actual_delivery_date: string | null;
         first_delivered_at: string | null;
         delivery_date: string | null;
@@ -1755,6 +1758,7 @@ export async function getUnregisteredCasesCount(): Promise<number> {
             intakeState: row.intake_state as Order['intakeState'],
             isRegistered: Boolean(row.is_registered),
             needsAccountingReregistration: Boolean(row.needs_accounting_reregistration),
+            accountingDeliveryDate: row.accounting_delivery_date || undefined,
             actualDeliveryDate: row.actual_delivery_date,
             firstDeliveredAt: row.first_delivered_at,
             productionStatus: row.production_status as Order['productionStatus'],
@@ -1835,6 +1839,7 @@ interface FinanceSummaryDbRow {
     design_status: string | null;
     created_at: string | null;
     delivery_date: string | null;
+    accounting_delivery_date: string | null;
     actual_delivery_date: string | null;
     first_delivered_at: string | null;
     first_delivered_source: Order['firstDeliveredSource'];
@@ -1862,7 +1867,7 @@ export async function getOrdersForFinanceSummary(): Promise<Partial<Order>[]> {
     while (hasMore) {
         const { data, error } = await supabase
             .from('orders')
-            .select('id, case_id, patient_name, doctor_id, supplier_id, designer_id, total_price, cost, lab_cost, designer_cost, design_price, manual_cost, manual_design_price, workflow_type, design_status, created_at, delivery_date, actual_delivery_date, first_delivered_at, first_delivered_source, is_archived, is_deleted, rejected_lab_cost, rejected_designer_cost, rejection_doctor_decision, rejected_doctor_amount, is_redo, original_order_id, production_status, issue_state, intake_state, order_items(product_type, teeth_numbers)')
+            .select('id, case_id, patient_name, doctor_id, supplier_id, designer_id, total_price, cost, lab_cost, designer_cost, design_price, manual_cost, manual_design_price, workflow_type, design_status, created_at, delivery_date, accounting_delivery_date, actual_delivery_date, first_delivered_at, first_delivered_source, is_archived, is_deleted, rejected_lab_cost, rejected_designer_cost, rejection_doctor_decision, rejected_doctor_amount, is_redo, original_order_id, production_status, issue_state, intake_state, order_items(product_type, teeth_numbers)')
             .order('created_at', { ascending: false })
             .order('id')
             .range(from, from + limit - 1);
@@ -1896,6 +1901,7 @@ export async function getOrdersForFinanceSummary(): Promise<Partial<Order>[]> {
         designStatus: (d.design_status || undefined) as Order['designStatus'],
         createdAt: d.created_at || undefined,
         deliveryDate: d.delivery_date || undefined,
+        accountingDeliveryDate: d.accounting_delivery_date || undefined,
         actualDeliveryDate: d.actual_delivery_date || undefined,
         firstDeliveredAt: d.first_delivered_at,
         firstDeliveredSource: d.first_delivered_source,

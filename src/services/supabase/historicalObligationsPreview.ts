@@ -98,6 +98,7 @@ type HistoricalPreviewOrderRow = {
     cost: number | null;
     manual_cost: number | null;
     delivery_date: string | null;
+    accounting_delivery_date: string | null;
     actual_delivery_date: string | null;
     rejected_lab_cost: number | null;
     created_at: string;
@@ -135,6 +136,7 @@ function toPreviewOrder(row: HistoricalPreviewOrderRow): Partial<Order> {
         cost: row.cost || 0,
         manualCost: row.manual_cost ?? null,
         deliveryDate: row.delivery_date || '',
+        accountingDeliveryDate: row.accounting_delivery_date || undefined,
         actualDeliveryDate: row.actual_delivery_date || undefined,
         rejectedLabCost: row.rejected_lab_cost || undefined,
         createdAt: row.created_at,
@@ -410,7 +412,7 @@ export async function previewHistoricalObligationsBackfill(
     let query = supabase
         .from('orders')
         .select(
-            'id, case_id, patient_name, doctor_id, supplier_id, production_status, issue_state, intake_state, delivery_type, total_price, cost, manual_cost, delivery_date, actual_delivery_date, rejected_lab_cost, created_at',
+            'id, case_id, patient_name, doctor_id, supplier_id, production_status, issue_state, intake_state, delivery_type, total_price, cost, manual_cost, delivery_date, accounting_delivery_date, actual_delivery_date, rejected_lab_cost, created_at',
             { count: 'exact' }
         )
         .or('issue_state.neq.none,production_status.in.(final_ready,try_in_ready,final_delivered)')

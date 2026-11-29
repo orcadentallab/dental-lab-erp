@@ -467,7 +467,7 @@ function Statements({ showPayableStatements }: { showPayableStatements: boolean 
             const countMap = new Map<string, number>();
             for (const o of orders) {
                 if (!o.designerId || o.workflowType !== 'split') continue;
-                const opDate = (o.deliveryDate || o.createdAt || '').split('T')[0];
+                const opDate = (o.accountingDeliveryDate || o.deliveryDate || o.createdAt || '').split('T')[0];
                 if (!inRange(opDate)) continue;
                 const designer = designers.find(d => d.id === o.designerId);
                 const isSalaried = designer ? hasCustomPermission(designer, FIXED_SALARY_DESIGNER_PERMISSION) : false;
@@ -605,7 +605,7 @@ function Statements({ showPayableStatements }: { showPayableStatements: boolean 
         if (activeTab === 'designers') {
             for (const o of orders) {
                 if (o.designerId !== selectedId || o.workflowType !== 'split') continue;
-                const opDate = (o.deliveryDate || o.createdAt || '').split('T')[0];
+                const opDate = (o.accountingDeliveryDate || o.deliveryDate || o.createdAt || '').split('T')[0];
                 if (!inRange(opDate)) continue;
                 const designer = designers.find(d => d.id === o.designerId);
                 const isSalaried = designer ? hasCustomPermission(designer, FIXED_SALARY_DESIGNER_PERMISSION) : false;
@@ -782,7 +782,7 @@ function Statements({ showPayableStatements }: { showPayableStatements: boolean 
         } else if (activeTab === 'designers') {
             for (const o of orders) {
                 if (o.designerId !== selectedId || o.workflowType !== 'split') continue;
-                const opDate = (o.deliveryDate || o.createdAt || '').split('T')[0];
+                const opDate = (o.accountingDeliveryDate || o.deliveryDate || o.createdAt || '').split('T')[0];
                 const designer = designers.find(d => d.id === o.designerId);
                 const isSalaried = designer ? hasCustomPermission(designer, FIXED_SALARY_DESIGNER_PERMISSION) : false;
                 if (isSalaried) continue;

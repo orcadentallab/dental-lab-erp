@@ -106,10 +106,10 @@ function ClaimReview({claim, lab, labName, onStatus}: {
     const [activeGroup, setActiveGroup] = useState<string[]>([]);
     useEffect(() => {
         let live = true;
-        void loadClaim(claim.id).then(value => {if (live) setData(value);})
+        void loadClaim(claim).then(value => {if (live) setData(value);})
             .catch(() => {if (live) setError('تعذر تحميل بنود المطالبة.');});
         return () => {live = false;};
-    }, [claim.id]);
+    }, [claim]);
 
     async function run(action: () => Promise<void>, success: string) {
         setBusy(true);
@@ -117,7 +117,7 @@ function ClaimReview({claim, lab, labName, onStatus}: {
         setFeedback('');
         try {
             await action();
-            setData(await loadClaim(claim.id));
+            setData(await loadClaim(claim));
             setFeedback(success);
         } catch {
             setError('تعذر تنفيذ الإجراء. أعد فتح المطالبة للتحقق من آخر حالة قبل المحاولة.');
@@ -190,6 +190,15 @@ function ClaimReview({claim, lab, labName, onStatus}: {
             <div className="mt-3 flex flex-wrap gap-2"><button className={primary} aria-expanded={showCostPreview} onClick={() => setShowCostPreview(!showCostPreview)}>معاينة تنفيذ القرارات</button><button className={button} onClick={() => exportReport(false)}>تنزيل ملخص المعمل</button><button className={button} disabled={!differences.some(line => (line.claimed_amount ?? 0) > (accepted(line) ?? 0))} onClick={() => exportReport(true)}>تنزيل كشف الفروق للمعمل</button></div>
             {showCostPreview && <ClaimCostApplyPreview claim={claim} lab={lab} lines={data.lines} decisions={data.decisions}/>}
         </section>
+        {data.datedOrders.length > 0 && <section className={card} aria-label="حالات بتاريخ محاسبي يدوي">
+            <h3 className="font-bold">حالات بتاريخ محاسبي يدوي</h3>
+            <ul className="mt-2 divide-y">
+                {data.datedOrders.map(order => <li key={order.id} className="flex flex-wrap justify-between gap-2 py-2">
+                    <span>{order.patient_name} · <bdi>{order.case_id}</bdi></span>
+                    <span><bdi>{order.accounting_delivery_date}</bdi> · {money(order.lab_cost)}</span>
+                </li>)}
+            </ul>
+        </section>}
         <details className={card}><summary className="cursor-pointer font-bold">المرفقات وإضافة بند</summary>
             <div className="mt-3 space-y-3">
                 <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
@@ -339,7 +348,7 @@ function LineReview({line,claim,file,latest,busy,conflict,labName,onSave}: {
     function selectOrder(order: Order, more?: ReactNode) {
         return <button key={order.id} type="button" aria-pressed={orderId === order.id} className={`block w-full rounded-lg border p-3 text-start ${orderId === order.id ? 'border-teal-700 bg-teal-50' : ''}`} onClick={() => setOrderId(order.id)}>
             <strong>{order.patientName}</strong> · <bdi>{order.caseId}</bdi> · {money(order.labCost)}
-            <span className="mt-1 block text-xs">التسليم <bdi>{order.actualDeliveryDate || 'غير مسجل'}</bdi> · {order.items.map(item => item.serviceType + ' (' + item.teethNumbers.join('، ') + ')').join(' · ') || 'تفاصيل الخدمة غير متاحة'}</span>
+            <span className="mt-1 block text-xs">التسليم <bdi>{order.accountingDeliveryDate || order.actualDeliveryDate || 'غير مسجل'}</bdi> · {order.items.map(item => item.serviceType + ' (' + item.teethNumbers.join('، ') + ')').join(' · ') || 'تفاصيل الخدمة غير متاحة'}</span>
             {order.supplierId !== claim.lab_id && <span className="block text-sm text-red-800">معمل مختلف · {order.supplierId ? labName(order.supplierId) : 'داخلي'}</span>}
             {order.issueState && order.issueState !== 'none' && <span className="block text-sm text-red-800">{issueLabels[order.issueState] ?? 'تحتاج مراجعة مالية'}</span>}
             {more}

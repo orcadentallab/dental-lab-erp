@@ -392,6 +392,11 @@ function OrderCard({
                             <span className="font-mono text-xs font-bold text-primary-700 dark:text-primary-300 bg-primary-50 dark:bg-primary-900/30 px-1.5 py-0.5 rounded-md border border-primary-100 dark:border-primary-800">
                                 #{order.caseId}
                             </span>
+                            {order.accountingDeliveryDate && (
+                                <span className="rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-xs font-bold text-amber-900">
+                                    تاريخ يدوي / Manual date <time dateTime={order.accountingDeliveryDate}>{order.accountingDeliveryDate}</time>
+                                </span>
+                            )}
                             {order.originalOrderId && originalOrderCaseId && (
                                 <Link to={`/orders?highlight=${order.originalOrderId}`} className="inline-flex items-center gap-1 rounded-md border border-violet-300 bg-violet-100 px-2 py-1 text-[10px] font-black text-violet-800 shadow-sm dark:border-violet-700 dark:bg-violet-900/40 dark:text-violet-200">
                                     <RotateCcw size={11} strokeWidth={2.5} />

@@ -93,13 +93,20 @@ export async function listClaims(): Promise<Claim[]> {
     return data;
 }
 
-export async function loadClaim(id: string) {
-    const [lines, files] = await Promise.all([
+export async function loadClaim({ id, lab_id, period }: Pick<Claim, 'id' | 'lab_id' | 'period'>) {
+    const nextMonth = new Date(period + 'T00:00:00Z');
+    nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
+    const [lines, files, datedOrders] = await Promise.all([
         supabase.from('lab_claim_lines').select('*').eq('claim_id', id).order('line_no'),
         supabase.from('lab_claim_files').select('id,storage_path,original_name,mime').eq('claim_id', id).order('uploaded_at'),
+        supabase.from('orders').select('id,case_id,patient_name,accounting_delivery_date,lab_cost')
+            .eq('supplier_id', lab_id).eq('is_deleted', false)
+            .gte('accounting_delivery_date', period).lt('accounting_delivery_date', nextMonth.toISOString().slice(0, 10))
+            .order('accounting_delivery_date').order('case_id'),
     ]);
     if (lines.error) throw lines.error;
     if (files.error) throw files.error;
+    if (datedOrders.error) throw datedOrders.error;
     const claimLines: ClaimLine[] = lines.data;
     const decisions: ClaimDecision[] = [];
     for (let i = 0; i < claimLines.length; i += 100) {
@@ -108,7 +115,7 @@ export async function loadClaim(id: string) {
         decisions.push(...result.data);
     }
     const claimFiles: ClaimFile[] = files.data;
-    return { lines: claimLines, files: claimFiles, decisions };
+    return { lines: claimLines, files: claimFiles, decisions, datedOrders: datedOrders.data };
 }
 
 export async function createClaim(labId: string, month: string, total: number | null): Promise<Claim> {
@@ -162,7 +169,7 @@ async function suggest(claim: Claim, raw: ClaimLineText, amount: number | null) 
         units:raw.units ?? null,date:raw.date ?? null,amount,externalReference: reference,includedTryIn: raw.includedTryIn,
     }], Array.from(candidates.values(), order => ({
         id: order.id, caseId: order.caseId, supplierId:order.supplierId ?? '', patientName:order.patientName,
-        date:order.actualDeliveryDate ?? order.deliveryDate ?? null, amount:order.labCost ?? null,
+        date:order.accountingDeliveryDate ?? order.actualDeliveryDate ?? order.deliveryDate ?? null, amount:order.labCost ?? null,
         services:order.items.map(item => item.serviceType),
         units:order.items.length === 1 ? order.items[0].teethNumbers.length || null : null,
         deleted:order.isDeleted, issueState:order.issueState, verifiedExternalReferences: reference && referenceIds.has(order.id) ? [reference] : [],

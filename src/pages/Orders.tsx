@@ -1390,6 +1390,10 @@ function OrdersPage() {
                                         }} />
                                 ) : (
                                     <OrderForm onSubmit={handleUpdateOrder} onCancel={closeFullEdit} initialData={fullEditingOrder}
+                                        onAccountingDateSaved={date => {
+                                            setFullEditingOrder({ ...fullEditingOrder, accountingDeliveryDate: date ?? undefined });
+                                            void refreshOrders();
+                                        }}
                                         onExternalLabConversion={user?.role === 'admin' && !fullEditingOrder.supplierId
                                             && isExplicitProductionRoute(fullEditingOrder.routeOverrideId)
                                             ? () => setConvertingToExternalLab(true)

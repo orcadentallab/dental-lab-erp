@@ -61,6 +61,7 @@ export const DOCTOR_STATEMENT_INCLUDED_STATUSES = [
 
 type LifecycleOrder = Partial<Order> & {
     status?: string;
+    accounting_delivery_date?: string | null;
     actual_delivery_date?: string | null;
     first_delivered_at?: string | null;
     first_delivered_source?: string | null;
@@ -391,6 +392,9 @@ export function getDoctorOrderDisplayAmount(order: LifecycleOrder): number {
 const dateOnly = (date?: string | null): string => (date || '').split('T')[0];
 
 export function getOfficialStatementDate(order: LifecycleOrder): string {
+    const manualDate = order.accountingDeliveryDate || order.accounting_delivery_date;
+    if (manualDate) return manualDate;
+
     const actualDeliveryDate = order.actualDeliveryDate || order.actual_delivery_date;
     const firstDeliveredAt = order.firstDeliveredAt || order.first_delivered_at;
     const firstDeliveredSource = order.firstDeliveredSource || order.first_delivered_source;

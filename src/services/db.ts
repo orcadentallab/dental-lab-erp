@@ -328,6 +328,7 @@ export interface Order {
     supplierDesignInstruction?: {paragraph:string;version?:number};
 
     // QA & Delivery Tracking
+    accountingDeliveryDate?: string;
     actualDeliveryDate?: string; // When status becomes Delivered
     designSubmittedAt?: string | null; // Internal designer -> lab handoff
     firstDeliveredAt?: string | null; // First final delivery to the doctor

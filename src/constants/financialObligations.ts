@@ -87,6 +87,7 @@ export interface FinancialObligationCandidate {
 type CandidateOrder = Partial<Order> & {
     status?: string;
     delivery_type?: string;
+    accounting_delivery_date?: string | null;
     actual_delivery_date?: string;
     created_at?: string;
     defaultCost?: number | null;
@@ -195,7 +196,9 @@ export function getExternalLabStatementAmount(
 }
 
 export function getOrderTriggerDate(order: CandidateOrder): string {
-    const date = order.actualDeliveryDate
+    const date = order.accountingDeliveryDate
+        || order.accounting_delivery_date
+        || order.actualDeliveryDate
         || order.actual_delivery_date
         || order.deliveryDate
         || order.createdAt

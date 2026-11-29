@@ -83,6 +83,7 @@ export interface DbOrder {
     design_status?: 'pending' | 'accepted' | 'in_progress' | 'waiting_approval' | 'completed' | 'returned' | null;
     design_price?: number | null;
     manual_design_price?: number | null;
+    accounting_delivery_date?: string | null;
     actual_delivery_date?: string | null;
     design_submitted_at?: string | null;
     first_delivered_at?: string | null;

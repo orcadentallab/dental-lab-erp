@@ -8,6 +8,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { Input } from '../ui/Input';
 import DateField from '../ui/DateField';
+import AccountingDeliveryDateEditor from './AccountingDeliveryDateEditor';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { isFdiTooth, TeethTagsInput } from '../ui/TeethTagsInput';
@@ -24,6 +25,7 @@ interface OrderFormProps {
     onExternalLabConversion?: () => void;
     onSubmit: (order: Omit<Order, 'id'>) => any;
     initialData?: Order;
+    onAccountingDateSaved?: (date: string | null) => void;
     readOnly?: boolean;
 }
 
@@ -132,7 +134,7 @@ const normalizeArabic = (text: string): string => {
         .toLowerCase();
 };
 
-export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, onExternalLabConversion }: OrderFormProps) {
+export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, onExternalLabConversion, onAccountingDateSaved }: OrderFormProps) {
     const { user } = useAuth();
     const canEditShippingFee = !readOnly && (!initialData || user?.role === 'admin');
     const shippingOrderId = canEditShippingFee ? initialData?.id : undefined;
@@ -1265,6 +1267,10 @@ export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, o
                             <button type="button" onClick={() => setDeliveryType('TryIn')} disabled={isFieldDisabled('delivery_type')} className={clsx(segmentButtonClass, deliveryType === 'TryIn' ? 'bg-amber-100 text-amber-700 shadow-sm' : 'text-surface-500 hover:text-surface-700')}>Try-In</button>
                         </div>
                     </Card>
+
+                    {isAdmin && initialData && !readOnly && (
+                        <AccountingDeliveryDateEditor key={initialData.id} order={initialData} onSaved={onAccountingDateSaved} />
+                    )}
 
                     {/* Workflow & Execution */}
                     <Card className={sidebarCardClass}>
