@@ -1,9 +1,9 @@
-import { useMemo, useRef, useEffect, useState, type ReactNode } from 'react';
+import { useRef, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Eye, Lock, MessageCircle, X } from 'lucide-react';
 import { doctorPortal } from '../../translations/doctorPortal';
 import { useDoctorChat, refreshDoctorChat } from '../../hooks/useDoctorChat';
-import { doctorPortalService } from '../../services/doctorPortalService';
+import { doctorPortalService, type LabCaseChatRecipient } from '../../services/doctorPortalService';
 import DoctorChatThread, { ChatUnread, DoctorChatComposer } from './DoctorChatThread';
 
 export function CaseDoctorChatButton({ onClick, count }: { onClick: () => void; count?: number }) {
@@ -17,20 +17,57 @@ export function DoctorCaseChat({ orderId, threadId, lab, rtl = true, doctorName,
 }) {
     const { threads, loading, failed, refresh } = useDoctorChat(orderId, threadId);
     const [selected, setSelected] = useState('');
-    const thread = useMemo(() => threads.find(item => item.id === selected)
-        ?? threads.find(item => !item.closed_at) ?? threads[0], [threads, selected]);
+    const recipientOrder = lab && !threadId ? orderId : undefined;
+    const [recipientState, setRecipientState] = useState<{ order: string; accounts: LabCaseChatRecipient[]; failed?: boolean }>();
+    const [recipientChoice, setRecipientChoice] = useState('');
+    const [recipientAttempt, setRecipientAttempt] = useState(0);
+    useEffect(() => {
+        if (!recipientOrder) return;
+        let current = true;
+        void doctorPortalService.caseChatRecipients(recipientOrder).then(accounts => {
+            if (current) setRecipientState({ order: recipientOrder, accounts });
+        }).catch(() => {
+            if (current) setRecipientState({ order: recipientOrder, accounts: [], failed: true });
+        });
+        return () => { current = false; };
+    }, [recipientOrder, recipientAttempt]);
+
+    const currentRecipients = recipientState?.order === recipientOrder ? recipientState : undefined;
+    const accounts = currentRecipients?.accounts ?? [];
+    const recentRecipient = threads.find(item => !item.closed_at && accounts.some(account => account.id === item.doctor_id));
+    const recipient = accounts.find(account => account.id === recipientChoice)
+        ?? accounts.find(account => account.id === recentRecipient?.doctor_id)
+        ?? (accounts.length === 1 ? accounts[0] : undefined);
+    const visibleThreads = recipient ? threads.filter(item => item.doctor_id === recipient.id) : threads;
+    const thread = visibleThreads.find(item => item.id === selected)
+        ?? visibleThreads.find(item => !item.closed_at) ?? visibleThreads[0];
     const text = doctorPortal[rtl ? 'ar' : 'en'];
     if (loading) return <p className="p-4 text-sm" role="status">{rtl ? 'جاري تحميل المحادثة…' : 'Loading conversation…'}</p>;
     if (failed) return <div className="space-y-2 p-4 text-sm" role="alert">{rtl ? 'تعذّر تحميل المحادثة.' : 'Could not load the conversation.'}
         <button type="button" className="ms-2 underline" onClick={() => void refresh()}>{rtl ? 'حاول تاني' : 'Try again'}</button></div>;
     if (!thread && threadId) return <p className="p-4 text-sm">{rtl ? 'المحادثة غير متاحة لهذا الحساب.' : 'This conversation is unavailable.'}</p>;
-    const canStart = orderId && !threads.some(item => !item.closed_at);
+    const canStart = orderId && (!lab || recipient) && !visibleThreads.some(item => !item.closed_at);
     return <div>
-        {threads.length > 1 && <label className="flex items-center gap-2 border-b border-surface-200 p-2 text-xs">
+        {recipientOrder && <div className="border-b border-surface-200 px-3 py-2">
+            {!currentRecipients ? <p role="status" className="text-xs">جاري تحميل الحسابات المتاحة…</p>
+                : currentRecipients.failed ? <p role="alert" className="text-xs">تعذّر تحميل الحسابات. <button type="button" className="underline"
+                    onClick={() => { setRecipientState(undefined); setRecipientAttempt(attempt => attempt + 1); }}>حاول تاني</button></p>
+                : accounts.length ? <label className="flex items-center gap-2 text-xs font-semibold">
+                    المستلم
+                    <select className="min-w-0 flex-1 rounded-lg border border-surface-300 bg-surface-0 p-2" value={recipient?.id ?? ''}
+                        onChange={event => { setRecipientChoice(event.target.value); setSelected(''); }}>
+                        {!recipient && <option value="">اختار حساب الطبيب أو المركز</option>}
+                        {accounts.map(account => <option key={account.id} value={account.id}>
+                            {account.name}{account.is_center ? ' · حساب المركز' : ''}
+                        </option>)}
+                    </select>
+                </label> : <p className="text-xs text-surface-600">مفيش حساب بوابة متاح للمراسلة عن الحالة دي.</p>}
+        </div>}
+        {visibleThreads.length > 1 && <label className="flex items-center gap-2 border-b border-surface-200 p-2 text-xs">
             {rtl ? 'المحادثة' : 'Conversation'}
             <select className="min-w-0 flex-1 rounded-lg border border-surface-300 bg-surface-0 p-2"
                 value={thread?.id} onChange={event => setSelected(event.target.value)}>
-                {threads.map(item => <option key={item.id} value={item.id}>
+                {visibleThreads.map(item => <option key={item.id} value={item.id}>
                     {item.subject || (lab ? item.doctor_name : text.conversation)} · {item.closed_at ? text.conversationClosed : text.conversationOpen}
                 </option>)}
             </select>
@@ -43,11 +80,11 @@ export function DoctorCaseChat({ orderId, threadId, lab, rtl = true, doctorName,
         {canStart && <>
             {lab && !thread && <p className="flex items-center gap-2 bg-teal-50 p-3 text-xs font-semibold text-teal-900 dark:bg-teal-950 dark:text-teal-100"><Eye size={15} /> ظاهر للطبيب</p>}
             <p className="p-3 text-sm font-semibold">{rtl ? 'محادثة جديدة عن الحالة' : 'New conversation about this case'}</p>
-            <DoctorChatComposer rtl={rtl} button={text.sendMessage} error={text.sendMessageError}
-                placeholder={lab && doctorName ? `رسالة إلى د. ${doctorName}` : text.messageLabel}
+            <DoctorChatComposer key={recipient?.id ?? orderId} rtl={rtl} button={text.sendMessage} error={text.sendMessageError}
+                placeholder={recipient ? `رسالة إلى ${recipient.name}` : lab && doctorName ? `رسالة إلى د. ${doctorName}` : text.messageLabel}
                 attachLabel={rtl ? 'أرفق صورة أو PDF' : 'Attach image or PDF'}
                 submit={async (body, file) => {
-                    const id = await doctorPortalService.writeChat('start', { orderId, body, file });
+                    const id = await doctorPortalService.writeChat('start', { orderId, doctorId: recipient?.id, body, file });
                     setSelected(id);
                     await refresh();
                     refreshDoctorChat();

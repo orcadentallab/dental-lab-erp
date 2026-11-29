@@ -23,6 +23,7 @@ export interface SupportThread {
     unread: number;
     posts: { id: string; body: string; from_lab: boolean; created_at: string; attachment_path?: string; attachment_name?: string }[];
 }
+export interface LabCaseChatRecipient { id: string; name: string; is_center: boolean }
 export interface LabSupportRecipient { id: string; name: string; doctor_code: string }
 export interface LabSupportCase { id: string; case_id: string; patient_name: string }
 export interface PortalDesignReview {
@@ -76,6 +77,7 @@ export const doctorPortalService = {
         window.location.assign(data.signedUrl);
     },
     labRecipients: () => rpc<LabSupportRecipient[]>('get_lab_support_recipients'),
+    caseChatRecipients: (orderId: string) => rpc<LabCaseChatRecipient[]>('get_lab_case_chat_recipients', { p_order: orderId }),
     labCases: (doctorId: string) => rpc<LabSupportCase[]>('get_lab_support_cases', { p_doctor: doctorId }),
     startLabConversation: (doctorId: string, orderId: string, subject: string, body: string) =>
         rpc<string>('start_lab_doctor_support', {
