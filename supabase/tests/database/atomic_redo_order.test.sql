@@ -6,7 +6,7 @@ SET search_path TO public, extensions;
 UPDATE public.app_settings SET value = 'off'
 WHERE key = 'workflow_issue_v2_enforce';
 
-SELECT plan(18);
+SELECT plan(24);
 
 INSERT INTO auth.users (
     id, instance_id, aud, role, email, encrypted_password,
@@ -211,6 +211,50 @@ SELECT is((
     WHERE original_order_id = '40000000-0000-0000-0000-000000000101'
       AND COALESCE(is_deleted, FALSE) = FALSE
 ), 1, 'a failed duplicate attempt leaves exactly one replacement order');
+
+
+SELECT ok(
+    NOT has_function_privilege('anon', 'public.admin_update_rejection_financials_atomic(uuid,numeric,numeric,text,numeric,text,text)', 'execute')
+    AND has_function_privilege('authenticated', 'public.admin_update_rejection_financials_atomic(uuid,numeric,numeric,text,numeric,text,text)', 'execute'),
+    'redo financial review grants execute to authenticated and denies anon'
+);
+
+SELECT lives_ok(
+    $$SELECT public.admin_update_rejection_financials_atomic(
+        '40000000-0000-0000-0000-000000000101', 500, 180, 'resolved', 40, 'resolved',
+        'Correct the original redo settlement'
+    )$$,
+    'admin can amend settlement on the original with redo issue state'
+);
+
+SELECT is(
+    (SELECT count(*)::integer FROM public.financial_obligations
+     WHERE order_id = '40000000-0000-0000-0000-000000000101'
+       AND trigger_type = 'external_lab_issue_settlement'
+       AND status NOT IN ('void', 'written_off')),
+    1, 'the amendment preserves exactly one active original supplier settlement'
+);
+
+SELECT is(
+    (SELECT gross_amount FROM public.financial_obligations
+     WHERE order_id = '40000000-0000-0000-0000-000000000101'
+       AND trigger_type = 'external_lab_issue_settlement'
+       AND status NOT IN ('void', 'written_off')),
+    180::numeric, 'the active original supplier settlement carries the corrected amount'
+);
+
+SELECT throws_ok(
+    format('SELECT public.admin_update_rejection_financials_atomic(%L, 500, 180, %L, 40, %L, %L)',
+        (SELECT payload->>'newOrderId' FROM redo_rpc_result), 'resolved', 'resolved', 'Attempt on replacement'),
+    'P0001', 'Rejected order not found', 'the replacement remains outside the original settlement review'
+);
+
+SELECT ok(
+    EXISTS (SELECT 1 FROM public.order_comments
+            WHERE order_id = '40000000-0000-0000-0000-000000000101'
+              AND content LIKE '%Correct the original redo settlement'),
+    'the amendment reason is recorded on the original order'
+);
 
 SELECT * FROM finish();
 ROLLBACK;

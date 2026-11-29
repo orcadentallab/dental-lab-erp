@@ -34,7 +34,11 @@ RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
 BEGIN
     IF (TG_OP = 'INSERT' AND NEW.accounting_delivery_date IS NOT NULL)
         OR (TG_OP = 'UPDATE' AND OLD.accounting_delivery_date IS DISTINCT FROM NEW.accounting_delivery_date) THEN
-        IF current_user <> 'postgres' OR auth.uid() IS NULL
+        IF current_user <> (
+               SELECT pg_get_userbyid(proowner)
+               FROM pg_proc
+               WHERE oid = 'public.set_order_accounting_delivery_date(uuid,date,date,text)'::regprocedure
+           ) OR auth.uid() IS NULL
            OR public.get_my_role() IS DISTINCT FROM 'admin' THEN
             RAISE EXCEPTION 'Use the admin accounting delivery date action' USING ERRCODE = '42501';
         END IF;

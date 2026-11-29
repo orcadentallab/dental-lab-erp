@@ -24,7 +24,7 @@ BEGIN
         RETURN;
     END IF;
 
-    v_definition := pg_get_functiondef(v_regprocedure);
+    v_definition := replace(pg_get_functiondef(v_regprocedure), E'\r\n', E'\n');
     v_patched := replace(v_definition, p_old, p_new);
     IF v_patched = v_definition THEN
         RAISE EXCEPTION 'Expected function fragment was not found in %', p_signature;
@@ -47,7 +47,7 @@ SELECT pg_temp.patch_optional_runtime_function(
 
 SELECT pg_temp.patch_optional_runtime_function(
     'public.sync_production_from_order(uuid)',
-    E'    IF o.status IN (''Delivered'', ''Completed'') THEN\r\n        v_status := ''final_delivered'';\r\n    END IF;\r\n',
+    E'    IF o.status IN (''Delivered'', ''Completed'') THEN\n        v_status := ''final_delivered'';\n    END IF;\n',
     ''
 );
 

@@ -164,6 +164,12 @@ function OrderCard({
             return;
         }
 
+        if (order.supplierId && !deferLabCost && editCostValue !== ''
+            && (!Number.isFinite(editCostValue) || editCostValue < 0)) {
+            toastError('استحقاق المعمل يجب أن يكون صفرًا أو مبلغًا موجبًا');
+            return;
+        }
+
         setIsSavingFinancialReview(true);
         try {
             await db.updateRejectedOrderFinancials(order.id, {
@@ -256,7 +262,10 @@ function OrderCard({
     const usesRejectionCost = issueState === 'doctor_rejected' || issueState === 'redo';
     const hasZeroEffectiveCost = isNonProductiveOrder(order);
     const isFinancialIssue = usesRejectionCost || issueState === 'lab_rejected';
-    const isFinancialReviewPending = isFinancialIssue && order.rejectionFinancialReviewStatus !== 'resolved';
+    const isFinancialReviewPending = isFinancialIssue && (
+        order.rejectionFinancialReviewStatus !== 'resolved'
+        || (issueState === 'redo' && Boolean(order.supplierId) && order.rejectedLabCostStatus === 'pending')
+    );
     const effectiveDoctorAmount = getDoctorOrderDisplayAmount(order);
     const hasZeroEffectiveSalePrice = effectiveDoctorAmount === 0;
     const effectiveDisplayedLabCost = hasZeroEffectiveCost ? 0 : displayedLabCost;
@@ -792,7 +801,7 @@ function OrderCard({
                                 {usesRejectionCost && (
                                     <button
                                         type="button"
-                                        aria-label="تعديل المراجعة المالية للأوردر المرفوض"
+                                        aria-label={issueState === 'redo' ? 'تعديل المراجعة المالية للأوردر الأصلي' : 'تعديل المراجعة المالية للأوردر المرفوض'}
                                         className="group w-full rounded-xl border border-red-200 bg-red-50 p-2 text-right transition-colors hover:bg-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 dark:border-red-800/50 dark:bg-red-900/20 dark:hover:bg-red-900/30"
                                         onClick={() => {
                                             setEditCostValue(order.rejectedLabCost ?? '');
@@ -1010,7 +1019,7 @@ function OrderCard({
             </ConfirmDialog>
             <ConfirmDialog
                 isOpen={isEditingCost}
-                title="المراجعة المالية للأوردر المرفوض"
+                title={issueState === 'redo' ? 'المراجعة المالية للأوردر الأصلي' : 'المراجعة المالية للأوردر المرفوض'}
                 message="راجع مبلغ الطبيب واستحقاق المورد والمصمم. سيتم تطبيق التعديل وإعادة التوزيع كعملية واحدة."
                 variant="info"
                 confirmLabel="حفظ التعديلات"
@@ -1044,7 +1053,7 @@ function OrderCard({
                             تحديد استحقاق المورد لاحقًا
                         </label>
                     <label className="block text-sm font-medium text-surface-700 mb-1">
-                        المبلغ المستحق للمعمل (ج.م)
+                        {issueState === 'redo' ? 'تكلفة الرفض المستحقة للمعمل الأصلي (ج.م)' : 'المبلغ المستحق للمعمل (ج.م)'}
                     </label>
                     <div className="relative">
                         <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" size={16} />
