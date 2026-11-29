@@ -154,4 +154,18 @@ CREATE TRIGGER guard_closed_manual_delivery_month
     BEFORE UPDATE OF production_status ON public.orders
     FOR EACH ROW EXECUTE FUNCTION public.guard_closed_manual_delivery_month();
 
+CREATE FUNCTION public.get_order_accounting_delivery_date_audit(p_order_id uuid)
+RETURNS TABLE (
+    id bigint, changed_at timestamptz, actor_name text, old_date date, new_date date, reason text
+)
+LANGUAGE sql STABLE SET search_path = '' AS $$
+    SELECT a.id, a.changed_at, u.name::text, a.old_date, a.new_date, a.reason
+    FROM public.order_accounting_delivery_date_audit a
+    LEFT JOIN public.users u ON u.id = a.changed_by
+    WHERE a.order_id = p_order_id
+    ORDER BY a.changed_at DESC, a.id DESC;
+$$;
+REVOKE ALL ON FUNCTION public.get_order_accounting_delivery_date_audit(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_order_accounting_delivery_date_audit(uuid) TO authenticated;
+
 COMMIT;

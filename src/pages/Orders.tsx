@@ -1391,8 +1391,11 @@ function OrdersPage() {
                                 ) : (
                                     <OrderForm onSubmit={handleUpdateOrder} onCancel={closeFullEdit} initialData={fullEditingOrder}
                                         onAccountingDateSaved={date => {
-                                            setFullEditingOrder({ ...fullEditingOrder, accountingDeliveryDate: date ?? undefined });
-                                            void refreshOrders();
+                                            const accountingDeliveryDate = date ?? undefined;
+                                            setFullEditingOrder({ ...fullEditingOrder, accountingDeliveryDate });
+                                            setOrders(current => current.map(order => order.id === fullEditingOrder.id
+                                                ? { ...order, accountingDeliveryDate }
+                                                : order));
                                         }}
                                         onExternalLabConversion={user?.role === 'admin' && !fullEditingOrder.supplierId
                                             && isExplicitProductionRoute(fullEditingOrder.routeOverrideId)

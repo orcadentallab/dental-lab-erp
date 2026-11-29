@@ -1,9 +1,22 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Order } from '../../services/db';
 import { supabase } from '../../lib/supabase';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import DateField from '../ui/DateField';
+
+interface AuditEntry {
+    id: number;
+    changed_at: string;
+    actor_name: string | null;
+    old_date: string | null;
+    new_date: string | null;
+    reason: string;
+}
+
+const auditTime = new Intl.DateTimeFormat('ar-EG', {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo',
+});
 
 export default function AccountingDeliveryDateEditor({
     order,
@@ -18,6 +31,24 @@ export default function AccountingDeliveryDateEditor({
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
     const [saved, setSaved] = useState(false);
+    const [audit, setAudit] = useState<AuditEntry[]>([]);
+    const [auditStatus, setAuditStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+
+    useEffect(() => {
+        let active = true;
+        void Promise.resolve(supabase.rpc('get_order_accounting_delivery_date_audit', { p_order_id: order.id }))
+            .then(({ data, error: failure }) => {
+                if (!active) return;
+                if (failure) {
+                    setAuditStatus('error');
+                    return;
+                }
+                setAudit(data ?? []);
+                setAuditStatus('ready');
+            })
+            .catch(() => { if (active) setAuditStatus('error'); });
+        return () => { active = false; };
+    }, [order.id, savedDate]);
 
     async function save() {
         setSaving(true);
@@ -31,7 +62,9 @@ export default function AccountingDeliveryDateEditor({
                 p_reason: reason.trim(),
             });
             if (failure) {
-                setError(failure.message);
+                setError(failure.message.startsWith('Accounting month is closed')
+                    ? 'الشهر المحاسبي مغلق. يجب عكس الإقفال قبل تغيير التاريخ.'
+                    : failure.message);
                 return;
             }
             setSavedDate(date);
@@ -49,23 +82,38 @@ export default function AccountingDeliveryDateEditor({
         <Card className="space-y-2 p-3">
             <h3 className="text-sm font-bold">تاريخ التسليم المحاسبي</h3>
             <DateField ariaLabel="تاريخ التسليم المحاسبي" size="sm" value={date} onChange={setDate} disabled={saving} />
-            {date && (
+            {savedDate && date && (
                 <button type="button" className="text-xs underline" disabled={saving} onClick={() => setDate('')}>
-                    استخدام التاريخ التلقائي
+                    عكس التاريخ اليدوي
                 </button>
             )}
             {date !== savedDate && (
                 <label className="block text-xs">
-                    سبب التغيير
+                    سبب التغيير (مطلوب)
                     <input className="mt-1 block w-full rounded border bg-transparent p-2"
-                        value={reason} onChange={event => setReason(event.target.value)} disabled={saving} />
+                        aria-required="true" value={reason} onChange={event => setReason(event.target.value)} disabled={saving} />
                 </label>
             )}
             <Button type="button" size="sm" disabled={saving || date === savedDate || !reason.trim()} onClick={save}>
-                {saving ? 'جارٍ الحفظ' : 'حفظ التاريخ المحاسبي'}
+                {saving ? 'جارٍ الحفظ' : savedDate && !date ? 'تأكيد العكس' : 'حفظ التاريخ المحاسبي'}
             </Button>
             {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
             {saved && date === savedDate && <p role="status" className="text-xs">تم حفظ التاريخ المحاسبي</p>}
+            <details className="border-t border-surface-200 pt-2">
+                <summary className="cursor-pointer text-sm font-semibold">سجل تغييرات التاريخ المحاسبي</summary>
+                {auditStatus === 'loading' && <p role="status" className="mt-2 text-xs">جارٍ تحميل السجل</p>}
+                {auditStatus === 'error' && <p role="alert" className="mt-2 text-xs">تعذر تحميل سجل التغييرات</p>}
+                {auditStatus === 'ready' && audit.length === 0 && <p className="mt-2 text-xs">لا توجد تغييرات مسجلة</p>}
+                <ul className="divide-y divide-surface-200">
+                    {audit.map(entry => (
+                        <li key={entry.id} className="space-y-1 py-2 text-xs">
+                            <p className="font-semibold">{entry.actor_name || 'مستخدم سابق'} · <time dateTime={entry.changed_at}>{auditTime.format(new Date(entry.changed_at))}</time></p>
+                            <p>من <bdi>{entry.old_date || 'التاريخ التلقائي'}</bdi> إلى <bdi>{entry.new_date || 'التاريخ التلقائي'}</bdi></p>
+                            <p>{entry.reason}</p>
+                        </li>
+                    ))}
+                </ul>
+            </details>
         </Card>
     );
 }

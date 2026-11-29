@@ -388,13 +388,13 @@ function OrderCard({
                 <div className="flex flex-col h-full">
                     {/* Header */}
                     <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-black/5 dark:bg-white/5 border-b border-black/5 dark:border-white/5">
-                        <div className="flex items-center gap-2">
-                            <span className="font-mono text-xs font-bold text-primary-700 dark:text-primary-300 bg-primary-50 dark:bg-primary-900/30 px-1.5 py-0.5 rounded-md border border-primary-100 dark:border-primary-800">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <span className="whitespace-nowrap font-mono text-xs font-bold text-primary-700 dark:text-primary-300 bg-primary-50 dark:bg-primary-900/30 px-1.5 py-0.5 rounded-md border border-primary-100 dark:border-primary-800">
                                 #{order.caseId}
                             </span>
                             {order.accountingDeliveryDate && (
-                                <span className="rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-xs font-bold text-amber-900">
-                                    تاريخ يدوي / Manual date <time dateTime={order.accountingDeliveryDate}>{order.accountingDeliveryDate}</time>
+                                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-xs font-bold text-amber-900">
+                                    تاريخ يدوي / Manual date <time dir="ltr" dateTime={order.accountingDeliveryDate}>{order.accountingDeliveryDate}</time>
                                 </span>
                             )}
                             {order.originalOrderId && originalOrderCaseId && (
