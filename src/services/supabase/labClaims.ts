@@ -26,6 +26,9 @@ export interface ClaimLineText {
     source?: string;
     sourceWarning?: string;
     includedTryIn?: boolean;
+    voidAtSource?: boolean;
+    sourceCorrection?: string;
+    sourceLineNo?: number;
     candidates?: Array<{orderId: string | null; caseId: string; reasons: string[]; warnings: string[]}>;
 }
 export interface ClaimLine {
@@ -42,6 +45,7 @@ export interface ClaimLine {
 }
 export interface DecisionDetails {
     importedReview?: boolean;
+    legacyLineId?: string;
     linkedCaseId?: string;
     legacyOrderId?: string;
     costDecision?: string;
@@ -60,6 +64,29 @@ export interface ClaimDecision {
 }
 
 const bucket = 'lab-claim-files';
+
+export async function loadCostPreviewOrders(keys: string[]) {
+    const result = new Map<string, { id: string; case_id: string; supplier_id: string | null; lab_cost: number | null; cost: number | null; issue_state: string | null; is_deleted: boolean | null }>();
+    for (let i = 0; i < keys.length; i += 100) {
+        const {data, error} = await supabase.from('orders')
+            .select('id,case_id,supplier_id,lab_cost,cost,issue_state,is_deleted').in('id',keys.slice(i,i+100));
+        if (error) throw error;
+        for (const order of data) result.set(order.id,order);
+    }
+    return result;
+}
+
+export async function loadCostPreviewPayables(keys: string[]) {
+    const result: { order_id: string; entity_id: string; net_amount: number; allocated_amount: number; remaining_amount: number; status: string }[] = [];
+    for (let i = 0; i < keys.length; i += 100) {
+        const {data,error} = await supabase.from('financial_obligations')
+            .select('order_id,entity_id,net_amount,allocated_amount,remaining_amount,status')
+            .in('order_id',keys.slice(i,i+100)).eq('direction','payable').eq('entity_type','external_lab').neq('status','void');
+        if (error) throw error;
+        result.push(...data);
+    }
+    return result;
+}
 export async function listClaims(): Promise<Claim[]> {
     const { data, error } = await supabase.from('lab_claims').select('*').order('period', {ascending:false}).order('created_at', {ascending:false});
     if (error) throw error;

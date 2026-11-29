@@ -8,6 +8,7 @@ import {
 import { renderInvoiceCloseoutReport } from '../lib/invoiceCloseoutReport';
 import { groupCompetingInvoiceLines } from '../lib/invoiceRepeatReview';
 import { createTryInDraft } from '../lib/invoiceTryInDraft';
+import ClaimCostApplyPreview from '../components/finance/ClaimCostApplyPreview';
 
 const card = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm';
 const field = 'block w-full rounded-md border border-slate-300 bg-white px-2 py-2';
@@ -100,6 +101,7 @@ function ClaimReview({claim, lab, labName, onStatus}: {
     const [feedback, setFeedback] = useState('');
     const [busy, setBusy] = useState(false);
     const [groupMode, setGroupMode] = useState(false);
+    const [showCostPreview, setShowCostPreview] = useState(false);
     const [checked, setChecked] = useState<string[]>([]);
     const [activeGroup, setActiveGroup] = useState<string[]>([]);
     useEffect(() => {
@@ -185,7 +187,8 @@ function ClaimReview({claim, lab, labName, onStatus}: {
                     void run(async () => {await updateClaimStatus(claim.id,value);onStatus(value);},'تم حفظ حالة المراجعة');
                 }}>{Object.entries(statusLabels).map(([value,title]) => <option key={value} value={value}>{title}</option>)}</select></label></div>
             <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">{[['إجمالي المستند',money(claim.claimed_total)],['المقبول',money(acceptedTotal)],['صافي الفروق',money(netDifference)],['بانتظار مراجعة',pending.length]].map(([title,value]) => <div key={title} className="rounded-lg bg-slate-50 p-3"><p className="text-sm text-slate-700">{title}</p><strong className="text-lg">{value}</strong></div>)}</div>
-            <div className="mt-3 flex flex-wrap gap-2"><button className={button} onClick={() => exportReport(false)}>تنزيل ملخص المعمل</button><button className={button} disabled={!differences.some(line => (line.claimed_amount ?? 0) > (accepted(line) ?? 0))} onClick={() => exportReport(true)}>تنزيل كشف الفروق للمعمل</button></div>
+            <div className="mt-3 flex flex-wrap gap-2"><button className={primary} aria-expanded={showCostPreview} onClick={() => setShowCostPreview(!showCostPreview)}>معاينة تنفيذ القرارات</button><button className={button} onClick={() => exportReport(false)}>تنزيل ملخص المعمل</button><button className={button} disabled={!differences.some(line => (line.claimed_amount ?? 0) > (accepted(line) ?? 0))} onClick={() => exportReport(true)}>تنزيل كشف الفروق للمعمل</button></div>
+            {showCostPreview && <ClaimCostApplyPreview claim={claim} lab={lab} lines={data.lines} decisions={data.decisions}/>}
         </section>
         <details className={card}><summary className="cursor-pointer font-bold">المرفقات وإضافة بند</summary>
             <div className="mt-3 space-y-3">
@@ -288,7 +291,7 @@ function LineReview({line,claim,file,latest,busy,conflict,labName,onSave}: {
     const [amount, setAmount] = useState(latest?.decided_amount?.toString() ?? line.claimed_amount?.toString() ?? '');
     const [reason, setReason] = useState(latest?.reason ?? '');
     const [action, setAction] = useState(latest?.details.tryInAmount ? 'try_in'
-        : latest?.details.separateWork ? 'separate_work' : latest?.details.costDecision === 'correct_order' ? 'correct_order' : '');
+        : latest?.details.separateWork ? 'separate_work' : ['correct_order','agreed_amount'].find(value => value === latest?.details.costDecision) ?? '');
     const [description, setDescription] = useState(latest?.details.separateWork?.description ?? '');
     const [orders, setOrders] = useState<Order[]>([]);
     const candidateKeys = [...new Set([line.matched_order_id,line.suggested_order_id,...candidates.map(item => item.orderId)].filter(Boolean))].join(',');
@@ -373,7 +376,7 @@ function LineReview({line,claim,file,latest,busy,conflict,labName,onSave}: {
                     }
                 }}>{Object.entries(decisionsAr).map(([value,title]) => <option key={value} value={value}>{title}</option>)}</select></label>
                 {type === 'adjust' && <label>المبلغ المقبول<input className={field} type="number" min="0" step=".01" value={amount} onChange={event => setAmount(event.target.value)} required/></label>}
-                {(type === 'accept' || type === 'adjust') && <label>نوع المراجعة<select className={field} value={action} onChange={event => setAction(event.target.value)}><option value="">مراجعة المبلغ</option><option value="correct_order">تصحيح تكلفة مقترح</option><option value="try_in">تراي إن مستقل</option><option value="separate_work">شغل مستقل لنفس الأوردر</option></select></label>}
+                {(type === 'accept' || type === 'adjust') && <label>نوع المراجعة<select className={field} value={action} onChange={event => setAction(event.target.value)}><option value="">مراجعة مبلغ المطالبة فقط</option><option value="agreed_amount">مبلغ متفق عليه لتعديل التكلفة</option><option value="correct_order">تصحيح تكلفة</option><option value="try_in">تراي إن مستقل</option><option value="separate_work">شغل مستقل لنفس الأوردر</option></select></label>}
                 {action === 'separate_work' && <label>وصف الشغل<input required className={field} value={description} onChange={event => setDescription(event.target.value)}/></label>}
             </div>
             <label className="block">السبب أو الملاحظة<textarea className={field} value={reason} onChange={event => setReason(event.target.value)}/></label>
