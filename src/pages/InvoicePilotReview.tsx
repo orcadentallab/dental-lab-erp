@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { db, type Order, type Supplier } from '../services/db';
 import {
     addClaimLine, createClaim, groupClaimLines, listClaims, loadClaim, saveClaimDecision, signedClaimFile,
@@ -10,6 +10,7 @@ import { groupCompetingInvoiceLines } from '../lib/invoiceRepeatReview';
 import { createTryInDraft } from '../lib/invoiceTryInDraft';
 import ClaimCostApplyPreview from '../components/finance/ClaimCostApplyPreview';
 import LabClaimAccounting from '../components/finance/LabClaimAccounting';
+import ClaimIntelligence from '../components/finance/ClaimIntelligence';
 
 const card = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm';
 const field = 'block w-full rounded-md border border-slate-300 bg-white px-2 py-2';
@@ -104,6 +105,9 @@ function ClaimReview({claim, lab, labName, onStatus}: {
     const [groupMode, setGroupMode] = useState(false);
     const [showCostPreview, setShowCostPreview] = useState(false);
     const [monthLocked,setMonthLocked] = useState(false);
+    const [claimBalance,setClaimBalance] = useState<{paid:number;remainder:number}>();
+    const [suggestedChoice,setSuggestedChoice] = useState<{lineId:string;orderId:string}>();
+    const reviewArea = useRef<HTMLDivElement>(null);
     const [checked, setChecked] = useState<string[]>([]);
     const [activeGroup, setActiveGroup] = useState<string[]>([]);
     useEffect(() => {
@@ -192,7 +196,13 @@ function ClaimReview({claim, lab, labName, onStatus}: {
             <div className="mt-3 flex flex-wrap gap-2"><button className={primary} aria-expanded={showCostPreview} onClick={() => setShowCostPreview(!showCostPreview)}>معاينة تنفيذ القرارات</button><button className={button} onClick={() => exportReport(false)}>تنزيل ملخص المعمل</button><button className={button} disabled={!differences.some(line => (line.claimed_amount ?? 0) > (accepted(line) ?? 0))} onClick={() => exportReport(true)}>تنزيل كشف الفروق للمعمل</button></div>
             {showCostPreview && <ClaimCostApplyPreview claim={claim} lab={lab} lines={data.lines} decisions={data.decisions}/>}
         </section>
-        <LabClaimAccounting claim={claim} lab={lab} lines={data.lines} revision={data} onLock={setMonthLocked}/>
+        <ClaimIntelligence claim={claim} activeId={active?.id ?? ''} matched={lines.filter(line=>accepted(line)!==null && accepted(line)===line.claimed_amount).length}
+            differences={differences.length} pending={pending.length} balance={claimBalance} locked={monthLocked}
+            onShow={lineId=>openGroup([lineId])} onUse={(lineId,orderId)=>{
+                setSuggestedChoice({lineId,orderId});openGroup([lineId]);
+                requestAnimationFrame(()=>reviewArea.current?.scrollIntoView({block:'start'}));
+            }}/>
+        <LabClaimAccounting claim={claim} lab={lab} lines={data.lines} revision={data} onLock={setMonthLocked} onBalance={setClaimBalance}/>
         {data.datedOrders.length > 0 && <section className={card} aria-label="حالات بتاريخ محاسبي يدوي">
             <h3 className="font-bold">حالات بتاريخ محاسبي يدوي</h3>
             <ul className="mt-2 divide-y">
@@ -231,7 +241,7 @@ function ClaimReview({claim, lab, labName, onStatus}: {
             <ul className="mt-2 divide-y">{[...groups.map(group => group.map(row => row.id)),...manualGroups.values()].map((ids, index) => <li key={index} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <span>{lines.find(line => line.id === ids[0])?.raw_text.patientName || 'بنود مرتبطة'} · {ids.length} بنود</span><button className={button} onClick={() => openGroup(ids)}>مراجعة المجموعة</button></li>)}</ul>
         </details>}
-        <div className="grid items-start gap-4 lg:grid-cols-[270px_minmax(0,1fr)]">
+        <div ref={reviewArea} className="grid scroll-mt-24 items-start gap-4 lg:grid-cols-[270px_minmax(0,1fr)]">
             <nav className={card + ' max-h-[680px] overflow-auto'} aria-label="بنود المطالبة">{visible.map(line => <div key={line.id} className="flex items-center gap-2 border-b last:border-0">
                 {groupMode && <input type="checkbox" aria-label={`تحديد البند ${line.line_no}`} checked={checked.includes(line.id)} onChange={event => setChecked(event.target.checked ? [...checked,line.id] : checked.filter(id => id !== line.id))}/>}
                 <button className={`w-full rounded-md p-2 text-start ${line.id === active?.id ? 'bg-teal-50' : ''}`} aria-pressed={line.id === active?.id} onClick={() => setActiveId(line.id)}>
@@ -240,7 +250,7 @@ function ClaimReview({claim, lab, labName, onStatus}: {
                         {accepted(line) === null ? conflicts.has(line.id) ? 'راجع التكرار' : 'يحتاج مراجعة' : differences.includes(line) ? 'فرق مسجل' : 'تمت المراجعة'}</span>
                 </button>
             </div>)}{!visible.length && <p>لا توجد بنود في هذا العرض.</p>}</nav>
-            {active && <LineReview key={active.id} line={active} claim={claim} file={original} latest={saved.get(active.id)} busy={busy || monthLocked} conflict={conflicts.has(active.id)} labName={labName}
+            {active && <LineReview key={active.id} line={active} claim={claim} preferredOrder={suggestedChoice?.lineId===active.id?suggestedChoice.orderId:undefined} file={original} latest={saved.get(active.id)} busy={busy || monthLocked} conflict={conflicts.has(active.id)} labName={labName}
                 onSave={(id,type,amount,reason,details) => run(() => saveClaimDecision(active,id,type,amount,reason,details,saved.get(active.id)?.id ?? null),'تم حفظ قرار البند')}/>}
         </div>
     </div>;
@@ -254,10 +264,12 @@ function ClaimLineForm({files,busy,onSave}: {
         const form = event.currentTarget;
         const fields = new FormData(form);
         const text = (name: string) => String(fields.get(name) ?? '').trim() || undefined;
-        void onSave({patientName:text('patient'),service:text('service'),externalReference:text('reference'),
+        void onSave({patientName:text('patient'),doctorName:text('doctor'),orderCode:text('orderCode'),service:text('service'),externalReference:text('reference'),
             units:moneyInput(fields.get('units')) ?? undefined,date:text('date')},moneyInput(fields.get('amount')),text('source') ?? null);
     }}>
         <label>المريض<input className={field} name="patient" required/></label>
+        <label>الطبيب<input className={field} name="doctor"/></label>
+        <label>كود الأوردر عندنا<input className={field} name="orderCode"/></label>
         <label>الخدمة<input className={field} name="service"/></label>
         <label>عدد الوحدات<input className={field} name="units" type="number" min="1"/></label>
         <label>المبلغ<input className={field} name="amount" type="number" min="0" step=".01"/></label>
@@ -290,12 +302,13 @@ function SourceDocument({file}: {file: ClaimFile}) {
     </details>;
 }
 
-function LineReview({line,claim,file,latest,busy,conflict,labName,onSave}: {
-    line: ClaimLine;claim: Claim;file?: ClaimFile;latest?: ClaimDecision;busy: boolean;conflict: boolean;labName: (id: string) => string;
+function LineReview({line,claim,preferredOrder,file,latest,busy,conflict,labName,onSave}: {
+    line: ClaimLine;claim: Claim;preferredOrder?:string;file?: ClaimFile;latest?: ClaimDecision;busy: boolean;conflict: boolean;labName: (id: string) => string;
     onSave:(id:string|null,type:DecisionType,amount:number|null,reason:string,details:DecisionDetails)=>Promise<void>;
 }) {
     const candidates = line.raw_text.candidates ?? [];
-    const [orderId, setOrderId] = useState(line.matched_order_id || line.suggested_order_id || '');
+    const [chosenOrder, setOrderId] = useState<{forSuggestion:string|undefined;id:string}>();
+    const orderId = (chosenOrder?.forSuggestion===preferredOrder && chosenOrder?.id) || preferredOrder || line.matched_order_id || line.suggested_order_id || '';
     const [resultOrders, setResultOrders] = useState<Order[]>([]);
     const [search, setSearch] = useState('');
     const [message, setMessage] = useState('');
@@ -306,7 +319,7 @@ function LineReview({line,claim,file,latest,busy,conflict,labName,onSave}: {
         : latest?.details.separateWork ? 'separate_work' : ['correct_order','agreed_amount'].find(value => value === latest?.details.costDecision) ?? '');
     const [description, setDescription] = useState(latest?.details.separateWork?.description ?? '');
     const [orders, setOrders] = useState<Order[]>([]);
-    const candidateKeys = [...new Set([line.matched_order_id,line.suggested_order_id,...candidates.map(item => item.orderId)].filter(Boolean))].join(',');
+    const candidateKeys = [...new Set([preferredOrder,line.matched_order_id,line.suggested_order_id,...candidates.map(item => item.orderId)].filter(Boolean))].join(',');
     useEffect(() => {
         if (!candidateKeys) return;
         let live = true;
@@ -349,7 +362,7 @@ function LineReview({line,claim,file,latest,busy,conflict,labName,onSave}: {
         });
     }
     function selectOrder(order: Order, more?: ReactNode) {
-        return <button key={order.id} type="button" aria-pressed={orderId === order.id} className={`block w-full rounded-lg border p-3 text-start ${orderId === order.id ? 'border-teal-700 bg-teal-50' : ''}`} onClick={() => setOrderId(order.id)}>
+        return <button key={order.id} type="button" aria-pressed={orderId === order.id} className={`block w-full rounded-lg border p-3 text-start ${orderId === order.id ? 'border-teal-700 bg-teal-50' : ''}`} onClick={() => setOrderId({forSuggestion:preferredOrder,id:order.id})}>
             <strong>{order.patientName}</strong> · <bdi>{order.caseId}</bdi> · {money(order.labCost)}
             <span className="mt-1 block text-xs">التسليم <bdi>{order.accountingDeliveryDate || order.actualDeliveryDate || 'غير مسجل'}</bdi> · {order.items.map(item => item.serviceType + ' (' + item.teethNumbers.join('، ') + ')').join(' · ') || 'تفاصيل الخدمة غير متاحة'}</span>
             {order.supplierId !== claim.lab_id && <span className="block text-sm text-red-800">معمل مختلف · {order.supplierId ? labName(order.supplierId) : 'داخلي'}</span>}
@@ -369,6 +382,7 @@ function LineReview({line,claim,file,latest,busy,conflict,labName,onSave}: {
         </section>
         {file && <SourceDocument key={file.id} file={file}/>}
         <section className={card}><h3 className="mb-2 font-bold">ربط الأوردر</h3>
+            {preferredOrder && orderId === preferredOrder && selected && <p className="mb-2 rounded bg-teal-50 p-2 text-sm">مختار للمراجعة <bdi>{selected.caseId}</bdi> · {selected.patientName}</p>}
             {latest?.details.linkedCaseId && !orderId && <p className="mb-2 text-sm">مرجع الربط المستورد <bdi>{latest.details.linkedCaseId}</bdi> · الحالة غير موجودة في قاعدة البيانات الحالية.</p>}
             <div className="space-y-2">{candidates.map(candidate => {
                 const order = orders.find(item => item.id === candidate.orderId);

@@ -19,6 +19,8 @@ export interface ClaimFile {
 }
 export interface ClaimLineText {
     patientName?: string;
+    doctorName?: string;
+    orderCode?: string;
     service?: string;
     units?: number;
     date?: string;
@@ -30,6 +32,34 @@ export interface ClaimLineText {
     sourceCorrection?: string;
     sourceLineNo?: number;
     candidates?: Array<{orderId: string | null; caseId: string; reasons: string[]; warnings: string[]}>;
+}
+
+export interface ClaimSuggestionCandidate {
+    orderId:string; caseId:string; score:number; sameLab:boolean; amountDifference:number|null; reasons:string[];
+}
+export interface ClaimSuggestionLine {
+    lineId:string; lineNo:number; confidence:'high'|'medium'|'low'|'none';
+    candidates:ClaimSuggestionCandidate[]; warnings:string[];
+    history:{sampleCount:number;usual:number|null;rejected:number;months:number}|null;
+}
+export interface ClaimSuggestionSnapshot {
+    generation:number; generatedAt:string; dismissed:Record<string,number>; lines:ClaimSuggestionLine[];
+    unclaimed:{orderId:string;caseId:string;date:string;cost:number|null}[];
+}
+
+export async function readClaimSuggestions(claimId:string):Promise<ClaimSuggestionSnapshot|null> {
+    const {data,error}=await supabase.rpc('get_lab_claim_suggestions',{p_claim:claimId});
+    if(error) throw error;
+    return data;
+}
+
+export async function writeClaimSuggestion(claimId:string,key:string,action:'generate'|'dismiss'|'restore',
+    lineId:string|null,generation:number|null,reversal:number|null,reason:string) {
+    const {error}=await supabase.rpc('lab_claim_suggestion_action',{
+        p_claim:claimId,p_key:key,p_action:action,p_line:lineId,p_generation:generation,p_reverse:reversal,p_reason:reason,
+    });
+    if(error) throw error;
+    return readClaimSuggestions(claimId);
 }
 export interface ClaimLine {
     id: string;

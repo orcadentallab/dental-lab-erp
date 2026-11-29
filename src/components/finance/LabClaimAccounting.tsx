@@ -23,8 +23,9 @@ const money = (value:number|null|undefined) => value == null ? '—' : value.toL
 const decisions:Record<string,string> = {accept:'قبول',adjust:'تعديل',reject:'استبعاد',query:'استيضاح'};
 const eventLabels:Record<string,string> = {link:'ربط دفعة',unlink:'فك الربط',allocate:'تخصيص',transfer:'نقل تخصيص',reverse:'عكس التخصيص'};
 
-export default function LabClaimAccounting({claim,lab,lines,revision,onLock}:{
+export default function LabClaimAccounting({claim,lab,lines,revision,onLock,onBalance}:{
     claim:Claim;lab:string;lines:ClaimLine[];revision:object;onLock:(locked:boolean)=>void;
+    onBalance:(balance:{paid:number;remainder:number})=>void;
 }) {
     const [statement,setStatement] = useState<Statement>();
     const [moneyView,setMoneyView] = useState<MoneyView>();
@@ -51,9 +52,10 @@ export default function LabClaimAccounting({claim,lab,lines,revision,onLock}:{
             setStatement(month.data);
             setMoneyView(finance.data);
             onLock(Boolean(month.data.locked));
+            onBalance({paid:month.data.paid,remainder:month.data.remainder});
         });
         return () => {active=false;};
-    },[id,lab_id,period,onLock,refresh,revision]);
+    },[id,lab_id,period,onLock,onBalance,refresh,revision]);
 
     async function confirm(actionType:'money'|'month') {
         setBusy(true);
