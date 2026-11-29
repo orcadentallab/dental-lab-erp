@@ -48,3 +48,17 @@ Each run processes up to 100 unlinked objects older than 48 hours from the priva
 - Typecheck and production build passed. Vitest passed 636 tests across 77 files.
 - pgTAP passed 1,536 assertions across 75 files on a clean disposable stack. The doctor-chat suite covers assignment removal between triggers, both design-alert sources, general follow-ups, center access, cleanup permissions and linked-file protection.
 - Storage API smoke test removed one old orphan and confirmed the old linked file and recent upload remained. The clean local bootstrap used normalized line endings and one matching newline literal in its disposable copy of a legacy migration.
+
+## Production Release Record & Handoff (2026-11-29)
+
+- **Branch / Pre-Merge Head**: `fix/doctor-chat-review` (`e240be9e`) merged cleanly with `master` (`8d006f87`) into `3b74e817`.
+- **Database Migration Applied**: `20261128193000_doctor_chat_review_fixes.sql` applied on production (`piuiiwcjnfvjwyewczuz` — Orca ERP) via `supabase db push --remote piuiiwcjnfvjwyewczuz --yes`.
+- **Fresh Production Backups** (`C:\Users\loq\.gemini\antigravity\brain\99494287-41ce-48f1-947a-b9426567a441\scratch\`):
+  - Schema: `prod_schema_20261129_1131.sql` (`1,471,506` bytes, `2026-11-29 11:32:27 AM`)
+  - Data: `prod_data_20261129_1132.sql` (`28,402,099` bytes, `2026-11-29 11:34:23 AM`)
+- **Restored Backup Rehearsal**: Restored schema + data into disposable `postgres:17.12.0.002` container, applied `20261128193000_doctor_chat_review_fixes.sql` (0 errors), ran `doctor_chat.test.sql` (**53/53 assertions passed**), verified all 5 triggers (`tgenabled = O`), 9 `SECURITY DEFINER` functions (`search_path=""`), `get_lab_case_chat_recipients`, and dry-run 48h orphan upload query (`0` objects / `0` candidates).
+- **Read-Only Production Verification**:
+  - All 9 functions verified (`prosecdef = true`, `search_path=""`).
+  - Row counts before → after (unchanged): `doctors` `196 → 196`, `orders` `1368 → 1368`, `financial_obligations` `3535 → 3535`, `transactions` `1452 → 1452`, `order_comments` `1444 → 1444`, `users` `17 → 17`, `doctor_support_threads` `0 → 0`, `doctor_support_posts` `0 → 0`.
+- **Vercel Deployment (`Production – orca`)**: Deployment `8143276825` succeeded for `3b74e817` (`https://vercel.com/orca-dental-labs-projects/orca/HxUX26jbfnvLt8jDBS3qXgT4P3zU`).
+- **Storage Cleanup**: **Not executed** on production in this release (per release instructions). Run `node scripts/cleanup-doctor-chat-uploads.mjs --apply` only from a trusted operator shell when needed.
