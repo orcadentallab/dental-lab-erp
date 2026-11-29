@@ -41,6 +41,19 @@ export function isExplicitProductionRoute(routeId: string | null | undefined) {
     return routeId === MIXED_TRY_IN_ROUTE_ID || isCatalogProductionRoute(routeId);
 }
 
+/**
+ * External-lab orders (supplier_id set at creation, outside explicit reviewed
+ * internal routes) are managed only on the Orders page and excluded from all
+ * Production boards, tasks, and counters.
+ */
+export function isExternalLabOrder(
+    order: { supplier_id?: string | null; route_override_id?: string | null } | null | undefined,
+    routeId?: string | null,
+): boolean {
+    if (!order?.supplier_id) return false;
+    return !isExplicitProductionRoute(routeId ?? order.route_override_id);
+}
+
 export function usesPrivateProductionQuote(routeId: string | null | undefined) {
     return routeId === MIXED_TRY_IN_ROUTE_ID || routeId === CATALOG_EXTERNAL_ROUTE_ID;
 }
@@ -519,7 +532,7 @@ const RUN_CARD_SELECT = `
         order_id, route_id, priority, due_at, status,
         orders (
             case_id, patient_name, shade, instructions, design_url, design_qc_revision_id, stl_url,
-            images_url, delivery_date, status, production_status, is_deleted, supplier_id,
+            images_url, delivery_date, status, production_status, is_deleted, supplier_id, route_override_id,
             doctors ( name, lab_instructions ),
             production_doctor_waits ( reason, started_at, ended_at ),
             order_items ( product_type, teeth_numbers )
@@ -610,6 +623,9 @@ export async function getOpenStageRuns(includeFailedQc = false): Promise<StageRu
             if (!order) return true;
             if (order.is_deleted) return false;
             if (order.production_status === 'final_delivered') {
+                return false;
+            }
+            if (isExternalLabOrder(order, r.production_jobs?.route_id)) {
                 return false;
             }
             return true;
@@ -798,14 +814,22 @@ export interface ExternalWorkOrderRow {
 
 export async function getSentExternalCaseIds(): Promise<string[]> {
     const { data, error } = await supabase.from('external_work_orders')
-        .select('stage_run_id, production_stage_runs(production_jobs(order_id))')
+        .select('stage_run_id, production_stage_runs(production_jobs(order_id, route_id, orders(supplier_id, route_override_id)))')
         .eq('status', 'sent');
     if (error) throw ErrorHandler.handle(error, 'getSentExternalCaseIds');
     const rows = (data ?? []) as unknown as {
         stage_run_id: string;
-        production_stage_runs: { production_jobs: { order_id: string } | null } | null;
+        production_stage_runs: {
+            production_jobs: {
+                order_id: string;
+                route_id?: string | null;
+                orders?: { supplier_id?: string | null; route_override_id?: string | null } | null;
+            } | null;
+        } | null;
     }[];
-    return rows.map(row => row.production_stage_runs?.production_jobs?.order_id ?? row.stage_run_id);
+    return rows
+        .filter(row => !isExternalLabOrder(row.production_stage_runs?.production_jobs?.orders, row.production_stage_runs?.production_jobs?.route_id))
+        .map(row => row.production_stage_runs?.production_jobs?.order_id ?? row.stage_run_id);
 }
 
 export async function getExternalWorkOrders(onlyOpen = true, supplierId?: string): Promise<ExternalWorkOrderRow[]> {
@@ -1074,7 +1098,7 @@ export async function setProductionDoctorWait(orderId: string, waiting: boolean,
 
 export async function getOpenDoctorWaits() {
     const { data, error } = await supabase.from('production_doctor_waits')
-        .select('order_id, reason, started_at, orders!inner(case_id, patient_name, doctors(name))')
+        .select('order_id, reason, started_at, orders!inner(case_id, patient_name, supplier_id, route_override_id, doctors(name))')
         .is('ended_at', null)
         .not('orders.is_deleted', 'is', true)
         .not('orders.is_archived', 'is', true)
@@ -1084,10 +1108,10 @@ export async function getOpenDoctorWaits() {
             order_id: string;
             reason: string;
             started_at: string;
-            orders: { case_id: string; patient_name: string; doctors: { name: string } | null };
+            orders: { case_id: string; patient_name: string; supplier_id: string | null; route_override_id: string | null; doctors: { name: string } | null };
         }[], { merge: false }>();
     if (error) throw ErrorHandler.handle(error, 'getOpenDoctorWaits');
-    return data ?? [];
+    return (data ?? []).filter(row => !isExternalLabOrder(row.orders));
 }
 
 export async function getPhysicalQcFailures(startDate?: string, endDate?: string) {
