@@ -1268,7 +1268,7 @@ export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, o
                         </div>
                     </Card>
 
-                    {isAdmin && initialData && !readOnly && (
+                    {isAdmin && initialData?.productionStatus === 'final_delivered' && !readOnly && (
                         <AccountingDeliveryDateEditor key={initialData.id} order={initialData} onSaved={onAccountingDateSaved} />
                     )}
 

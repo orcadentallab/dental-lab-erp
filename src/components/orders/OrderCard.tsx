@@ -393,8 +393,9 @@ function OrderCard({
                                 #{order.caseId}
                             </span>
                             {order.accountingDeliveryDate && (
-                                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-xs font-bold text-amber-900">
-                                    تاريخ يدوي / Manual date <time dir="ltr" dateTime={order.accountingDeliveryDate}>{order.accountingDeliveryDate}</time>
+                                <span className="inline-flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-xs font-bold text-amber-900">
+                                    <span className="whitespace-nowrap">تاريخ يدوي / Manual date</span>
+                                    <time className="whitespace-nowrap tabular-nums" dir="ltr" dateTime={order.accountingDeliveryDate}>{order.accountingDeliveryDate}</time>
                                 </span>
                             )}
                             {order.originalOrderId && originalOrderCaseId && (

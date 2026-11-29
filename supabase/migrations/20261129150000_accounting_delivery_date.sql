@@ -64,6 +64,9 @@ BEGIN
     SELECT * INTO STRICT v_order FROM public.orders
         WHERE id = p_order_id AND NOT coalesce(is_deleted, false) FOR UPDATE;
 
+    IF v_order.production_status IS DISTINCT FROM 'final_delivered' THEN
+        RAISE EXCEPTION 'Accounting delivery date can only be changed after final delivery';
+    END IF;
     IF v_order.accounting_delivery_date IS NOT DISTINCT FROM p_date THEN RETURN p_date; END IF;
     IF v_order.accounting_delivery_date IS DISTINCT FROM p_expected_date THEN
         RAISE EXCEPTION 'The accounting delivery date changed. Reload this order.';
