@@ -9,6 +9,7 @@ import { renderInvoiceCloseoutReport } from '../lib/invoiceCloseoutReport';
 import { groupCompetingInvoiceLines } from '../lib/invoiceRepeatReview';
 import { createTryInDraft } from '../lib/invoiceTryInDraft';
 import ClaimCostApplyPreview from '../components/finance/ClaimCostApplyPreview';
+import LabClaimAccounting from '../components/finance/LabClaimAccounting';
 
 const card = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm';
 const field = 'block w-full rounded-md border border-slate-300 bg-white px-2 py-2';
@@ -102,6 +103,7 @@ function ClaimReview({claim, lab, labName, onStatus}: {
     const [busy, setBusy] = useState(false);
     const [groupMode, setGroupMode] = useState(false);
     const [showCostPreview, setShowCostPreview] = useState(false);
+    const [monthLocked,setMonthLocked] = useState(false);
     const [checked, setChecked] = useState<string[]>([]);
     const [activeGroup, setActiveGroup] = useState<string[]>([]);
     useEffect(() => {
@@ -181,7 +183,7 @@ function ClaimReview({claim, lab, labName, onStatus}: {
     return <div className="space-y-4">
         <section className={card} aria-label="ملخص المطالبة">
             <div className="flex flex-wrap justify-between gap-2"><h2 className="text-xl font-bold">{lab} · <bdi>{claim.period.slice(0,7)}</bdi></h2>
-                <label className="text-sm">حالة المراجعة <select aria-label="حالة المراجعة" className="rounded border p-1.5" disabled={busy} value={claim.status} onChange={event => {
+                <label className="text-sm">حالة المراجعة <select aria-label="حالة المراجعة" className="rounded border p-1.5" disabled={busy || monthLocked} value={claim.status} onChange={event => {
                     const value = event.currentTarget.value;
                     if (value !== 'draft' && value !== 'in_review' && value !== 'reviewed') return;
                     void run(async () => {await updateClaimStatus(claim.id,value);onStatus(value);},'تم حفظ حالة المراجعة');
@@ -190,6 +192,7 @@ function ClaimReview({claim, lab, labName, onStatus}: {
             <div className="mt-3 flex flex-wrap gap-2"><button className={primary} aria-expanded={showCostPreview} onClick={() => setShowCostPreview(!showCostPreview)}>معاينة تنفيذ القرارات</button><button className={button} onClick={() => exportReport(false)}>تنزيل ملخص المعمل</button><button className={button} disabled={!differences.some(line => (line.claimed_amount ?? 0) > (accepted(line) ?? 0))} onClick={() => exportReport(true)}>تنزيل كشف الفروق للمعمل</button></div>
             {showCostPreview && <ClaimCostApplyPreview claim={claim} lab={lab} lines={data.lines} decisions={data.decisions}/>}
         </section>
+        <LabClaimAccounting claim={claim} lab={lab} lines={data.lines} revision={data} onLock={setMonthLocked}/>
         {data.datedOrders.length > 0 && <section className={card} aria-label="حالات بتاريخ محاسبي يدوي">
             <h3 className="font-bold">حالات بتاريخ محاسبي يدوي</h3>
             <ul className="mt-2 divide-y">
@@ -199,7 +202,7 @@ function ClaimReview({claim, lab, labName, onStatus}: {
                 </li>)}
             </ul>
         </section>}
-        <details className={card}><summary className="cursor-pointer font-bold">المرفقات وإضافة بند</summary>
+        {!monthLocked && <details className={card}><summary className="cursor-pointer font-bold">المرفقات وإضافة بند</summary>
             <div className="mt-3 space-y-3">
                 <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
                     event.preventDefault();
@@ -209,15 +212,15 @@ function ClaimReview({claim, lab, labName, onStatus}: {
                 }}><label>المستند<input type="file" name="file" className={field} accept="application/pdf,image/jpeg,image/png" required/></label><button className={button} disabled={busy}>رفع مرفق</button></form>
                 <ClaimLineForm files={data.files} busy={busy} onSave={(raw,amount,fileId) => run(() => addClaimLine(claim, Math.max(0,...data.lines.map(item => item.line_no)) + 1,raw,amount,fileId),'تم حفظ البند')}/>
             </div>
-        </details>
+        </details>}
         {feedback && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-emerald-950">{feedback}</p>}
         {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-900">{error}</p>}
         <div className="flex flex-wrap gap-2">
             <input className="min-w-36 flex-1 rounded-lg border p-2" value={search} onChange={event => setSearch(event.target.value)} placeholder="بحث بالاسم أو الخدمة أو مرجع الشيت" aria-label="بحث البنود"/>
             <select className="rounded-lg border bg-white p-2" value={filter} onChange={event => setFilter(event.target.value)} aria-label="تصفية البنود"><option value="all">كل البنود</option><option value="pending">تحتاج مراجعة</option><option value="reviewed">تم حسمها</option><option value="differences">فروق مسجلة</option></select>
-            <button className={button} onClick={() => {setGroupMode(!groupMode);setChecked([]);}}>{groupMode ? 'إلغاء التحديد' : 'تجميع بنود يدويًا'}</button>
+            <button className={button} disabled={monthLocked} onClick={() => {setGroupMode(!groupMode);setChecked([]);}}>{groupMode ? 'إلغاء التحديد' : 'تجميع بنود يدويًا'}</button>
             {activeGroup.length > 0 && <button className={button} onClick={() => setActiveGroup([])}>كل بنود المطالبة</button>}
-            {groupMode && <button className={primary} disabled={busy || checked.length < 2} onClick={() => {
+            {groupMode && <button className={primary} disabled={busy || monthLocked || checked.length < 2} onClick={() => {
                 void run(async () => {
                     await groupClaimLines(claim.id,checked);
                     openGroup(checked);setGroupMode(false);setChecked([]);
@@ -237,7 +240,7 @@ function ClaimReview({claim, lab, labName, onStatus}: {
                         {accepted(line) === null ? conflicts.has(line.id) ? 'راجع التكرار' : 'يحتاج مراجعة' : differences.includes(line) ? 'فرق مسجل' : 'تمت المراجعة'}</span>
                 </button>
             </div>)}{!visible.length && <p>لا توجد بنود في هذا العرض.</p>}</nav>
-            {active && <LineReview key={active.id} line={active} claim={claim} file={original} latest={saved.get(active.id)} busy={busy} conflict={conflicts.has(active.id)} labName={labName}
+            {active && <LineReview key={active.id} line={active} claim={claim} file={original} latest={saved.get(active.id)} busy={busy || monthLocked} conflict={conflicts.has(active.id)} labName={labName}
                 onSave={(id,type,amount,reason,details) => run(() => saveClaimDecision(active,id,type,amount,reason,details,saved.get(active.id)?.id ?? null),'تم حفظ قرار البند')}/>}
         </div>
     </div>;
