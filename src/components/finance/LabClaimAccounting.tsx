@@ -1,49 +1,149 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import {
+    AlertTriangle,
+    ArrowLeftRight,
+    CalendarClock,
+    CheckCircle2,
+    Download,
+    ExternalLink,
+    Landmark,
+    Lock,
+    RotateCcw,
+    Scale,
+    Unlock,
+    Wallet,
+    X,
+} from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { renderInvoiceCloseoutReport } from '../../lib/invoiceCloseoutReport';
 import type { Claim, ClaimLine } from '../../services/supabase/labClaims';
+import {
+    ClaimsAlertBanner,
+    ClaimsBadge,
+    ClaimsEmptyState,
+    ClaimsLoadingState,
+    ClaimsMetricTile,
+} from './claimsUi';
+import {
+    claimsButtonDanger,
+    claimsButtonPrimary,
+    claimsButtonSecondary,
+    claimsCardClass,
+    claimsFieldClass,
+    claimsSubCardClass,
+    formatEgp,
+    formatMonthAr,
+} from './claimsUiTokens';
 
-type Payment = {id:string; date:string; amount:number; description?:string; allocated?:number};
-type CarryItem = {obligation_id:string; case_id:string; patient_name:string; accounting_date:string; remaining:number; candidateLine?:number};
-type MoneyEvent = {id:string;kind:string;reason:string;occurred_at:string;reversed:boolean;transfer?:{amount:number;from_obligation:string;to_obligation:string}};
+type Payment = { id: string; date: string; amount: number; description?: string; allocated?: number };
+type CarryItem = {
+    obligation_id: string;
+    case_id: string;
+    patient_name: string;
+    accounting_date: string;
+    remaining: number;
+    candidateLine?: number;
+};
+type MoneyEvent = {
+    id: string;
+    kind: string;
+    reason: string;
+    occurred_at: string;
+    reversed: boolean;
+    transfer?: { amount: number; from_obligation: string; to_obligation: string };
+};
 type Statement = {
-    opening:number; claimed:number|null; accepted:number; paid:number; closing:number; remainder:number; allocated:number;
-    locked:boolean; closeId:string|null; cutoffDays:number; pending:CarryItem[]; settlementCandidates:CarryItem[];
-    decisions:{line:number;patient:string;decision:string;amount:number|null;reason:string}[];
-    settlementEntries:{id:string;eventId:string;amount:number;reason:string;reversed:boolean}[]; payments:Payment[];
+    opening: number;
+    claimed: number | null;
+    accepted: number;
+    paid: number;
+    closing: number;
+    remainder: number;
+    allocated: number;
+    locked: boolean;
+    closeId: string | null;
+    cutoffDays: number;
+    pending: CarryItem[];
+    settlementCandidates: CarryItem[];
+    decisions: { line: number; patient: string; decision: string; amount: number | null; reason: string }[];
+    settlementEntries: { id: string; eventId: string; amount: number; reason: string; reversed: boolean }[];
+    payments: Payment[];
 };
 type MoneyView = {
-    available:Payment[]; linked:Payment[]; events:MoneyEvent[];
-    allocations:{payment_id:string;line_id:string;amount:number}[];
+    available: Payment[];
+    linked: Payment[];
+    events: MoneyEvent[];
+    allocations: { payment_id: string; line_id: string; amount: number }[];
 };
-type MoneyRequest = {p_action:string;p_payment:string|null;p_line:string|null;p_from:string|null;p_amount:number|null;p_reverse:string|null;p_reason:string};
-const field = 'block w-full rounded-lg border border-slate-300 p-2';
-const button = 'rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50';
-const money = (value:number|null|undefined) => value == null ? '—' : value.toLocaleString('ar-EG')+' ج.م';
-const decisions:Record<string,string> = {accept:'قبول',adjust:'تعديل',reject:'استبعاد',query:'استيضاح'};
-const eventLabels:Record<string,string> = {link:'ربط دفعة',unlink:'فك الربط',allocate:'تخصيص',transfer:'نقل تخصيص',reverse:'عكس التخصيص'};
+type MoneyRequest = {
+    p_action: string;
+    p_payment: string | null;
+    p_line: string | null;
+    p_from: string | null;
+    p_amount: number | null;
+    p_reverse: string | null;
+    p_reason: string;
+};
 
-export default function LabClaimAccounting({claim,lab,lines,revision,onLock,onBalance}:{
-    claim:Claim;lab:string;lines:ClaimLine[];revision:object;onLock:(locked:boolean)=>void;
-    onBalance:(balance:{paid:number;remainder:number})=>void;
+const decisions: Record<string, string> = {
+    accept: 'قبول',
+    adjust: 'تعديل',
+    reject: 'استبعاد',
+    query: 'استيضاح',
+};
+const eventLabels: Record<string, string> = {
+    link: 'ربط دفعة',
+    unlink: 'فك الربط',
+    allocate: 'تخصيص',
+    transfer: 'نقل تخصيص',
+    reverse: 'عكس التخصيص',
+};
+const monthActionLabels: Record<string, string> = {
+    close: 'إقفال الشهر',
+    reopen: 'عكس الإقفال',
+    cutoff: 'تغيير القطع',
+    settle: 'تسوية القائمة',
+    reverse_settlement: 'عكس التسوية',
+};
+
+export default function LabClaimAccounting({
+    claim,
+    lab,
+    lines,
+    revision,
+    onLock,
+    onBalance,
+}: {
+    claim: Claim;
+    lab: string;
+    lines: ClaimLine[];
+    revision: object;
+    onLock: (locked: boolean) => void;
+    onBalance: (balance: { paid: number; remainder: number }) => void;
 }) {
-    const [statement,setStatement] = useState<Statement>();
-    const [moneyView,setMoneyView] = useState<MoneyView>();
-    const [error,setError] = useState('');
-    const [busy,setBusy] = useState(false);
-    const [refresh,setRefresh] = useState(0);
-    const [action,setAction] = useState('link');
-    const [payment,setPayment] = useState('');
-    const [source,setSource] = useState('');
-    const [moneyRequest,setMoneyRequest] = useState<{key:string;request:MoneyRequest}>();
-    const [monthRequest,setMonthRequest] = useState<{key:string;action:string;reason:string;data:Record<string,unknown>}>();
-    const {id,lab_id,period} = claim;
+    const [statement, setStatement] = useState<Statement>();
+    const [moneyView, setMoneyView] = useState<MoneyView>();
+    const [error, setError] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [refresh, setRefresh] = useState(0);
+    const [action, setAction] = useState('link');
+    const [payment, setPayment] = useState('');
+    const [source, setSource] = useState('');
+    const [moneyRequest, setMoneyRequest] = useState<{ key: string; request: MoneyRequest }>();
+    const [monthRequest, setMonthRequest] = useState<{
+        key: string;
+        action: string;
+        reason: string;
+        data: Record<string, unknown>;
+    }>();
+    const { id, lab_id, period } = claim;
+
     useEffect(() => {
         let active = true;
         void Promise.all([
-            supabase.rpc('lab_month_statement',{p_lab:lab_id,p_period:period}),
-            supabase.rpc('lab_claim_money_view',{p_claim:id}),
-        ]).then(([month,finance]) => {
+            supabase.rpc('lab_month_statement', { p_lab: lab_id, p_period: period }),
+            supabase.rpc('lab_claim_money_view', { p_claim: id }),
+        ]).then(([month, finance]) => {
             if (!active) return;
             if (month.error || finance.error) {
                 setError('تعذر تحميل الحسابات الشهرية.');
@@ -52,156 +152,619 @@ export default function LabClaimAccounting({claim,lab,lines,revision,onLock,onBa
             setStatement(month.data);
             setMoneyView(finance.data);
             onLock(Boolean(month.data.locked));
-            onBalance({paid:month.data.paid,remainder:month.data.remainder});
+            onBalance({ paid: month.data.paid, remainder: month.data.remainder });
         });
-        return () => {active=false;};
-    },[id,lab_id,period,onLock,onBalance,refresh,revision]);
+        return () => {
+            active = false;
+        };
+    }, [id, lab_id, period, onLock, onBalance, refresh, revision]);
 
-    async function confirm(actionType:'money'|'month') {
+    async function confirm(actionType: 'money' | 'month') {
         setBusy(true);
         setError('');
         try {
-            const result = actionType==='money' && moneyRequest
-                ? await supabase.rpc('lab_claim_money',{p_claim:id,p_key:moneyRequest.key,...moneyRequest.request})
-                : monthRequest && await supabase.rpc('lab_month_action',{
-                    p_lab:lab_id,p_period:period,p_key:monthRequest.key,
-                    p_action:monthRequest.action,p_reason:monthRequest.reason,p_data:monthRequest.data,
-                });
+            const result =
+                actionType === 'money' && moneyRequest
+                    ? await supabase.rpc('lab_claim_money', { p_claim: id, p_key: moneyRequest.key, ...moneyRequest.request })
+                    : monthRequest &&
+                      (await supabase.rpc('lab_month_action', {
+                          p_lab: lab_id,
+                          p_period: period,
+                          p_key: monthRequest.key,
+                          p_action: monthRequest.action,
+                          p_reason: monthRequest.reason,
+                          p_data: monthRequest.data,
+                      }));
             if (result && result.error) throw new Error(result.error.message);
             setMoneyRequest(undefined);
             setMonthRequest(undefined);
-            setRefresh(version=>version+1);
+            setRefresh((version) => version + 1);
         } catch (failure) {
             setError(failure instanceof Error ? failure.message : 'تعذر تنفيذ الإجراء.');
-        } finally {setBusy(false);}
+        } finally {
+            setBusy(false);
+        }
     }
 
-    function prepareMoney(event:FormEvent<HTMLFormElement>) {
+    function prepareMoney(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         const values = new FormData(event.currentTarget);
-        const value = (name:string) => String(values.get(name) ?? '') || null;
-        setMoneyRequest({key:crypto.randomUUID(),request:{
-            p_action:action,p_payment:payment || null,p_line:value('line'),p_from:source || null,
-            p_amount:value('amount') == null ? null : Number(value('amount')),p_reverse:null,p_reason:value('reason') ?? '',
-        }});
+        const value = (name: string) => String(values.get(name) ?? '') || null;
+        setMoneyRequest({
+            key: crypto.randomUUID(),
+            request: {
+                p_action: action,
+                p_payment: payment || null,
+                p_line: value('line'),
+                p_from: source || null,
+                p_amount: value('amount') == null ? null : Number(value('amount')),
+                p_reverse: null,
+                p_reason: value('reason') ?? '',
+            },
+        });
     }
-    function prepareMonth(event:FormEvent<HTMLFormElement>,kind:string,data:Record<string,unknown>) {
+
+    function prepareMonth(event: FormEvent<HTMLFormElement>, kind: string, data: Record<string, unknown>) {
         event.preventDefault();
         const values = new FormData(event.currentTarget);
-        setMonthRequest({key:crypto.randomUUID(),action:kind,reason:String(values.get('reason') ?? ''),data});
+        setMonthRequest({ key: crypto.randomUUID(), action: kind, reason: String(values.get('reason') ?? ''), data });
     }
+
     function printStatement() {
         if (!statement) return;
-        const totals:[string,number|null][] = [
-            ['رصيد افتتاحي',statement.opening],['المطالبة',statement.claimed],['المقبول',statement.accepted],
-            ['المدفوع',statement.paid],['رصيد الإقفال',statement.closing],
+        const totals: [string, number | null][] = [
+            ['رصيد افتتاحي', statement.opening],
+            ['المطالبة', statement.claimed],
+            ['المقبول', statement.accepted],
+            ['المدفوع', statement.paid],
+            ['رصيد الإقفال', statement.closing],
         ];
         const rows = [
-            ...statement.decisions.map(item=>['قرار',item.line,item.patient || '—',money(item.amount),decisions[item.decision] ?? item.decision,item.reason]),
-            ...statement.payments.map(item=>['دفعة',item.date,item.id,money(item.amount),'','']),
-            ...statement.settlementEntries.map(item=>['تسوية','',item.id,money(item.amount),'',item.reason]),
-            ...statement.pending.map(item=>['بانتظار المطالبة',item.accounting_date,item.case_id,money(item.remaining),'',item.patient_name]),
+            ...statement.decisions.map((item) => [
+                'قرار',
+                item.line,
+                item.patient || '—',
+                formatEgp(item.amount),
+                decisions[item.decision] ?? item.decision,
+                item.reason,
+            ]),
+            ...statement.payments.map((item) => ['دفعة', item.date, item.id, formatEgp(item.amount), '', '']),
+            ...statement.settlementEntries.map((item) => [
+                'تسوية',
+                '',
+                item.id,
+                formatEgp(item.amount),
+                '',
+                item.reason,
+            ]),
+            ...statement.pending.map((item) => [
+                'بانتظار المطالبة',
+                item.accounting_date,
+                item.case_id,
+                formatEgp(item.remaining),
+                '',
+                item.patient_name,
+            ]),
         ];
-        const content = renderInvoiceCloseoutReport(`كشف ${lab} · ${period.slice(0,7)}`,totals.map(([label,value])=>`${label} ${money(value)}`),
-            ['الحركة','التاريخ أو البند','المرجع','المبلغ','القرار','السبب'],rows);
-        const href = URL.createObjectURL(new Blob([content],{type:'text/html;charset=utf-8'}));
+        const content = renderInvoiceCloseoutReport(
+            `كشف ${lab} · ${period.slice(0, 7)}`,
+            totals.map(([label, value]) => `${label} ${formatEgp(value)}`),
+            ['الحركة', 'التاريخ أو البند', 'المرجع', 'المبلغ', 'القرار', 'السبب'],
+            rows,
+        );
+        const href = URL.createObjectURL(new Blob([content], { type: 'text/html;charset=utf-8' }));
         const link = document.createElement('a');
-        link.href=href;
-        link.download=`lab-statement-${period.slice(0,7)}.html`;
+        link.href = href;
+        link.download = `lab-statement-${period.slice(0, 7)}.html`;
         link.click();
-        setTimeout(()=>URL.revokeObjectURL(href),1000);
+        setTimeout(() => URL.revokeObjectURL(href), 1000);
     }
 
-    if (!statement || !moneyView) return <p role={error?'alert':'status'}>{error || 'جارٍ تحميل حساب المعمل…'}</p>;
-    const sourceChoices = moneyView.allocations.filter(item=>item.payment_id===payment);
-    return <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4" aria-label="حساب المعمل الشهري">
-        <header className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-bold">كشف {lab} <bdi>{period.slice(0,7)}</bdi></h2>
-            <span className={`rounded-full px-3 py-1 text-sm ${statement.locked?'bg-amber-100 text-amber-900':'bg-emerald-100 text-emerald-900'}`}>
-                {statement.locked?'الشهر مقفول':'الشهر مفتوح'}
-            </span>
-        </header>
-        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {([['الرصيد الافتتاحي',statement.opening],['المطالبة',statement.claimed],['المقبول',statement.accepted],
-                ['المدفوع',statement.paid],['المخصص',statement.allocated],['رصيد الإقفال',statement.closing]] satisfies [string,number|null][])
-                .map(([label,amount])=><div className="rounded-lg bg-slate-50 p-2" key={label}><dt className="text-sm">{label}</dt><dd className="font-bold">{money(amount)}</dd></div>)}
-        </dl>
-        {statement.remainder!==0 && <p>{statement.remainder>0?'المتبقي على المطالبة':'الرصيد غير المستهلك من المدفوع'} {money(Math.abs(statement.remainder))}</p>}
-        <button type="button" className={button} onClick={printStatement}>تنزيل الكشف المستقل</button>
-        <details open className="space-y-3 rounded-lg border border-slate-200 p-3">
-            <summary className="cursor-pointer font-semibold">الدفعات والتخصيص</summary>
-            {moneyView.linked.length===0 ? <p className="text-sm">لا توجد دفعات مرتبطة.</p> :
-                <ul className="space-y-2">{moneyView.linked.map(item=><li key={item.id} className="rounded bg-slate-50 p-2">
-                    <bdi>{item.date}</bdi> · {money(item.amount)} · مخصص {money(item.allocated)} · غير مخصص {money(item.amount-(item.allocated??0))}
-                </li>)}</ul>}
-            {!statement.locked && <form className="space-y-2" onSubmit={prepareMoney}>
-                <a className="text-sm text-teal-700 underline" href="/finance/transactions">تسجيل دفعة في الحركات المالية</a>
-                <label>الإجراء<select className={field} value={action} onChange={event=>{setAction(event.target.value);setPayment('');setSource('');}}>
-                    <option value="link">ربط دفعة موجودة</option><option value="allocate">تخصيص دفعة لبند</option>
-                    <option value="transfer">نقل تخصيص بين أوردرين</option><option value="unlink">فك ربط دفعة</option>
-                </select></label>
-                <label>الدفعة<select required className={field} value={payment} onChange={event=>{setPayment(event.target.value);setSource('');}}>
-                    <option value="">اختر دفعة</option>{(action==='link'?moneyView.available:moneyView.linked).map(item=>
-                        <option key={item.id} value={item.id}>{item.date} · {money(item.amount)} {item.description}</option>)}
-                </select></label>
-                {action==='transfer' && <label>من بند<select required className={field} value={source} onChange={event=>setSource(event.target.value)}>
-                    <option value="">اختر بندًا مخصصًا</option>{sourceChoices.map(item=><option key={item.line_id} value={item.line_id}>
-                        {lines.find(line=>line.id===item.line_id)?.raw_text.patientName} · {money(item.amount)}
-                    </option>)}
-                </select></label>}
-                {(action==='allocate'||action==='transfer') && <>
-                    <label>إلى بند<select required className={field} name="line"><option value="">اختر بندًا</option>{lines.filter(line=>line.id!==source).map(line=>
-                        <option key={line.id} value={line.id}>{line.line_no} · {line.raw_text.patientName || 'بدون اسم'} · {money(line.claimed_amount)}</option>)}</select></label>
-                    <label>المبلغ<input required name="amount" type="number" min="0.01" step="0.01" className={field}/></label>
-                </>}
-                <label>السبب<input required name="reason" className={field}/></label>
-                <button className={button}>مراجعة الإجراء</button>
-            </form>}
-            {moneyView.events.length>0 && <ul className="space-y-2 text-sm">{moneyView.events.map(entry=><li key={entry.id} className="border-t py-2">
-                {eventLabels[entry.kind]} · {entry.reason}{entry.transfer && <> · {money(entry.transfer.amount)} بين مستحقين لنفس المعمل</>}
-                {!statement.locked && !entry.reversed && ['allocate','transfer'].includes(entry.kind) &&
-                    <form className="mt-2 flex gap-2" onSubmit={event=>{event.preventDefault();const form=new FormData(event.currentTarget);
-                        setMoneyRequest({key:crypto.randomUUID(),request:{p_action:'reverse',p_payment:null,p_line:null,p_from:null,p_amount:null,p_reverse:entry.id,p_reason:String(form.get('reason')??'')}});
-                    }}><input required aria-label="سبب العكس" name="reason" className={field}/><button className={button}>عكس</button></form>}
-            </li>)}</ul>}
-        </details>
-        <details className="space-y-2 rounded-lg border border-slate-200 p-3">
-            <summary className="cursor-pointer font-semibold">بانتظار المطالبة · {statement.pending.length}</summary>
-            <p className="text-sm">آخر {statement.cutoffDays} أيام حسب التاريخ المحاسبي.</p>
-            <ul className="space-y-1 text-sm">{statement.pending.map(item=><li key={item.obligation_id}>
-                <bdi>{item.case_id}</bdi> · {item.patient_name} · {money(item.remaining)}{item.candidateLine!=null && <> · مرشح للبند {item.candidateLine}</>}
-            </li>)}</ul>
-            {!statement.locked && <form className="space-y-2" onSubmit={event=>{
-                const form=new FormData(event.currentTarget);prepareMonth(event,'cutoff',{days:Number(form.get('days'))});
-            }}><label>عدد أيام القطع<input required name="days" type="number" min="0" max="31" defaultValue={statement.cutoffDays} className={field}/></label>
-                <label>سبب تغيير القطع<input required name="reason" className={field}/></label><button className={button}>مراجعة الإعداد</button></form>}
-        </details>
-        <details className="space-y-2 rounded-lg border border-slate-200 p-3">
-            <summary className="cursor-pointer font-semibold">تسوية الأرصدة الأقدم · {statement.settlementCandidates.length}</summary>
-            <ul className="space-y-1 text-sm">{statement.settlementCandidates.map(item=><li key={item.obligation_id}>
-                <bdi>{item.case_id}</bdi> · {item.accounting_date} · {money(item.remaining)}
-            </li>)}</ul>
-            {statement.settlementEntries.map((item,index)=><p key={index} className="text-sm">{money(item.amount)} · {item.reason}</p>)}
-            {!statement.locked && [...new Map(statement.settlementEntries.filter(item=>item.amount>0&&!item.reversed)
-                .map(item=>[item.eventId,item])).values()].map(item=><form key={item.eventId} className="space-y-2"
-                onSubmit={event=>prepareMonth(event,'reverse_settlement',{settlementId:item.eventId})}>
-                <label>سبب عكس التسوية<input required name="reason" className={field}/></label>
-                <button className={button}>مراجعة عكس التسوية</button>
-            </form>)}
-            {!statement.locked && statement.settlementCandidates.length>0 && <form className="space-y-2" onSubmit={event=>prepareMonth(event,'settle',{
-                items:statement.settlementCandidates.map(item=>({id:item.obligation_id,v:item.remaining})),
-            })}><label>سبب التسوية<input required name="reason" className={field}/></label><button className={button}>مراجعة تسوية القائمة</button></form>}
-        </details>
-        {(!statement.locked || statement.closeId) && <form className="space-y-2" onSubmit={event=>prepareMonth(event,statement.locked?'reopen':'close',statement.closeId?{closeId:statement.closeId}:{})}>
-            <label>{statement.locked?'سبب عكس الإقفال':'سبب إقفال الشهر'}<input required name="reason" className={field}/></label>
-            <button className={button}>{statement.locked?'مراجعة إعادة الفتح':'مراجعة إقفال الشهر'}</button>
-        </form>}
-        {(moneyRequest || monthRequest) && <div role="alertdialog" aria-label="تأكيد الإجراء المالي" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3">
-            <p className="font-bold">تأكيد {moneyRequest ? eventLabels[moneyRequest.request.p_action] : ({close:'إقفال الشهر',reopen:'عكس الإقفال',cutoff:'تغيير القطع',settle:'تسوية القائمة',reverse_settlement:'عكس التسوية'}[monthRequest?.action??''])}</p>
-            <p>{moneyRequest?.request.p_reason ?? monthRequest?.reason} {moneyRequest?.request.p_amount != null && <>· {money(moneyRequest.request.p_amount)}</>}</p>
-            <div className="flex gap-2"><button className={button} disabled={busy} onClick={()=>void confirm(moneyRequest?'money':'month')}>تأكيد</button>
-                <button className={button} disabled={busy} onClick={()=>{setMoneyRequest(undefined);setMonthRequest(undefined);}}>إلغاء</button></div>
-        </div>}
-        {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
-    </section>;
+    if (!statement || !moneyView) {
+        if (error) return <ClaimsAlertBanner tone="error" message={error} />;
+        return <ClaimsLoadingState message="جارٍ تحميل حساب المعمل…" />;
+    }
+
+    const sourceChoices = moneyView.allocations.filter((item) => item.payment_id === payment);
+
+    return (
+        <section className={claimsCardClass + ' space-y-5'} aria-label="حساب المعمل الشهري">
+            <header className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-100 pb-4">
+                <div className="flex items-center gap-3">
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary-50 text-primary-600">
+                        <Landmark className="h-5 w-5" />
+                    </span>
+                    <div>
+                        <h2 className="text-base font-bold text-surface-900">
+                            كشف حساب {lab} · {formatMonthAr(period)}
+                        </h2>
+                        <p className="text-xs text-surface-500">
+                            الدفعات والتخصيص والتسويات وإقفال الشهر المحاسبي
+                        </p>
+                    </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                    <ClaimsBadge
+                        tone={statement.locked ? 'red' : 'emerald'}
+                        icon={statement.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+                    >
+                        {statement.locked ? 'الشهر مقفول' : 'الشهر مفتوح'}
+                    </ClaimsBadge>
+                    <button type="button" className={claimsButtonSecondary} onClick={printStatement}>
+                        <Download className="h-4 w-4" />
+                        <span>تنزيل الكشف المستقل</span>
+                    </button>
+                </div>
+            </header>
+
+            {statement.locked && (
+                <ClaimsAlertBanner
+                    tone="locked"
+                    message="هذا الشهر مقفول محاسبيًا. التعديلات على الدفعات والقرارات والتسويات متوقفة حتى إعادة الفتح."
+                />
+            )}
+
+            <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+                <ClaimsMetricTile label="الرصيد الافتتاحي" value={formatEgp(statement.opening)} tone="slate" />
+                <ClaimsMetricTile label="المطالبة" value={formatEgp(statement.claimed)} tone="primary" />
+                <ClaimsMetricTile label="المقبول" value={formatEgp(statement.accepted)} tone="emerald" />
+                <ClaimsMetricTile label="المدفوع" value={formatEgp(statement.paid)} tone="emerald" />
+                <ClaimsMetricTile label="المخصص" value={formatEgp(statement.allocated)} tone="blue" />
+                <ClaimsMetricTile
+                    label="رصيد الإقفال"
+                    value={formatEgp(statement.closing)}
+                    tone={statement.closing > 0 ? 'amber' : 'emerald'}
+                />
+            </dl>
+
+            {statement.remainder !== 0 && (
+                <div
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-sm font-bold ${
+                        statement.remainder > 0
+                            ? 'border-amber-200 bg-amber-50/80 text-amber-950'
+                            : 'border-emerald-200 bg-emerald-50/80 text-emerald-950'
+                    }`}
+                >
+                    <span>
+                        {statement.remainder > 0 ? 'المتبقي على المطالبة' : 'الرصيد غير المستهلك من المدفوع'}
+                    </span>
+                    <span className="tabular-nums">{formatEgp(Math.abs(statement.remainder))}</span>
+                </div>
+            )}
+
+            <details
+                open
+                className="space-y-4 rounded-2xl border border-surface-200/80 bg-surface-50/40 p-4"
+            >
+                <summary className="flex cursor-pointer items-center justify-between text-sm font-bold text-surface-900">
+                    <span className="flex items-center gap-2">
+                        <Wallet className="h-4 w-4 text-primary-600" />
+                        الدفعات والتخصيص
+                    </span>
+                    <ClaimsBadge tone="primary">{moneyView.linked.length} دفعة مرتبطة</ClaimsBadge>
+                </summary>
+
+                {moneyView.linked.length === 0 ? (
+                    <ClaimsEmptyState
+                        title="لا توجد دفعات مرتبطة"
+                        description="اربط دفعة مسجلة من الحركات المالية أو خصصها لبنود المطالبة."
+                        icon={<Wallet className="h-5 w-5" />}
+                    />
+                ) : (
+                    <ul className="grid gap-2 sm:grid-cols-2">
+                        {moneyView.linked.map((item) => (
+                            <li
+                                key={item.id}
+                                className="rounded-xl border border-surface-200/80 bg-white p-3 text-xs"
+                            >
+                                <div className="flex items-center justify-between gap-2">
+                                    <bdi className="font-mono font-semibold text-surface-500">{item.date}</bdi>
+                                    <strong className="text-sm font-extrabold tabular-nums text-surface-900">
+                                        {formatEgp(item.amount)}
+                                    </strong>
+                                </div>
+                                <div className="mt-2 flex flex-wrap gap-2 text-[11px]">
+                                    <ClaimsBadge tone="emerald">مخصص: {formatEgp(item.allocated)}</ClaimsBadge>
+                                    <ClaimsBadge tone="slate">
+                                        غير مخصص: {formatEgp(item.amount - (item.allocated ?? 0))}
+                                    </ClaimsBadge>
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+
+                {!statement.locked && (
+                    <form className={claimsSubCardClass + ' space-y-3'} onSubmit={prepareMoney}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-surface-800">إدارة ربط وتخصيص الدفعات</span>
+                            <a
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-primary-600 hover:underline"
+                                href="/finance/transactions"
+                            >
+                                <span>تسجيل دفعة في الحركات المالية</span>
+                                <ExternalLink className="h-3.5 w-3.5" />
+                            </a>
+                        </div>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <label className="text-xs font-semibold text-surface-700">
+                                الإجراء
+                                <select
+                                    className={claimsFieldClass + ' mt-1'}
+                                    value={action}
+                                    onChange={(event) => {
+                                        setAction(event.target.value);
+                                        setPayment('');
+                                        setSource('');
+                                    }}
+                                >
+                                    <option value="link">ربط دفعة موجودة</option>
+                                    <option value="allocate">تخصيص دفعة لبند</option>
+                                    <option value="transfer">نقل تخصيص بين أوردرين</option>
+                                    <option value="unlink">فك ربط دفعة</option>
+                                </select>
+                            </label>
+                            <label className="text-xs font-semibold text-surface-700">
+                                الدفعة
+                                <select
+                                    required
+                                    className={claimsFieldClass + ' mt-1'}
+                                    value={payment}
+                                    onChange={(event) => {
+                                        setPayment(event.target.value);
+                                        setSource('');
+                                    }}
+                                >
+                                    <option value="">اختر دفعة</option>
+                                    {(action === 'link' ? moneyView.available : moneyView.linked).map((item) => (
+                                        <option key={item.id} value={item.id}>
+                                            {item.date} · {formatEgp(item.amount)} {item.description ?? ''}
+                                        </option>
+                                    ))}
+                                </select>
+                            </label>
+                            {action === 'transfer' && (
+                                <label className="text-xs font-semibold text-surface-700">
+                                    من بند
+                                    <select
+                                        required
+                                        className={claimsFieldClass + ' mt-1'}
+                                        value={source}
+                                        onChange={(event) => setSource(event.target.value)}
+                                    >
+                                        <option value="">اختر بندًا مخصصًا</option>
+                                        {sourceChoices.map((item) => (
+                                            <option key={item.line_id} value={item.line_id}>
+                                                {lines.find((line) => line.id === item.line_id)?.raw_text.patientName ||
+                                                    'بدون اسم'}{' '}
+                                                · {formatEgp(item.amount)}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </label>
+                            )}
+                            {(action === 'allocate' || action === 'transfer') && (
+                                <>
+                                    <label className="text-xs font-semibold text-surface-700">
+                                        إلى بند
+                                        <select required className={claimsFieldClass + ' mt-1'} name="line">
+                                            <option value="">اختر بندًا</option>
+                                            {lines
+                                                .filter((line) => line.id !== source)
+                                                .map((line) => (
+                                                    <option key={line.id} value={line.id}>
+                                                        {line.line_no} · {line.raw_text.patientName || 'بدون اسم'} ·{' '}
+                                                        {formatEgp(line.claimed_amount)}
+                                                    </option>
+                                                ))}
+                                        </select>
+                                    </label>
+                                    <label className="text-xs font-semibold text-surface-700">
+                                        المبلغ
+                                        <input
+                                            required
+                                            name="amount"
+                                            type="number"
+                                            min="0.01"
+                                            step="0.01"
+                                            className={claimsFieldClass + ' mt-1'}
+                                        />
+                                    </label>
+                                </>
+                            )}
+                            <label className="text-xs font-semibold text-surface-700 sm:col-span-2">
+                                السبب
+                                <input required name="reason" placeholder="سبب الإجراء المالي..." className={claimsFieldClass + ' mt-1'} />
+                            </label>
+                        </div>
+                        <button type="submit" className={claimsButtonSecondary + ' w-full sm:w-auto'}>
+                            <ArrowLeftRight className="h-4 w-4" />
+                            <span>مراجعة الإجراء</span>
+                        </button>
+                    </form>
+                )}
+
+                {moneyView.events.length > 0 && (
+                    <ul className="space-y-2 text-xs">
+                        {moneyView.events.map((entry) => (
+                            <li
+                                key={entry.id}
+                                className="space-y-2 rounded-xl border border-surface-200/80 bg-white p-3"
+                            >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <ClaimsBadge tone={entry.reversed ? 'slate' : 'primary'}>
+                                            {eventLabels[entry.kind] ?? entry.kind}
+                                        </ClaimsBadge>
+                                        <span className="font-semibold text-surface-800">{entry.reason}</span>
+                                        {entry.transfer && (
+                                            <span className="text-surface-500">
+                                                · {formatEgp(entry.transfer.amount)} بين مستحقين لنفس المعمل
+                                            </span>
+                                        )}
+                                    </div>
+                                    {entry.reversed && <ClaimsBadge tone="red">معكوس</ClaimsBadge>}
+                                </div>
+                                {!statement.locked && !entry.reversed && ['allocate', 'transfer'].includes(entry.kind) && (
+                                    <form
+                                        className="flex flex-col gap-2 sm:flex-row"
+                                        onSubmit={(event) => {
+                                            event.preventDefault();
+                                            const form = new FormData(event.currentTarget);
+                                            setMoneyRequest({
+                                                key: crypto.randomUUID(),
+                                                request: {
+                                                    p_action: 'reverse',
+                                                    p_payment: null,
+                                                    p_line: null,
+                                                    p_from: null,
+                                                    p_amount: null,
+                                                    p_reverse: entry.id,
+                                                    p_reason: String(form.get('reason') ?? ''),
+                                                },
+                                            });
+                                        }}
+                                    >
+                                        <input
+                                            required
+                                            aria-label="سبب العكس"
+                                            placeholder="سبب عكس التخصيص..."
+                                            name="reason"
+                                            className={claimsFieldClass + ' flex-1'}
+                                        />
+                                        <button type="submit" className={claimsButtonDanger + ' w-full sm:w-auto'}>
+                                            <RotateCcw className="h-4 w-4" />
+                                            <span>عكس</span>
+                                        </button>
+                                    </form>
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </details>
+
+            <div className="grid gap-3 md:grid-cols-2">
+                <details className="space-y-3 rounded-2xl border border-surface-200/80 bg-surface-50/40 p-4">
+                    <summary className="flex cursor-pointer items-center justify-between text-sm font-bold text-surface-900">
+                        <span className="flex items-center gap-2">
+                            <CalendarClock className="h-4 w-4 text-amber-600" />
+                            بانتظار المطالبة
+                        </span>
+                        <ClaimsBadge tone={statement.pending.length > 0 ? 'amber' : 'slate'}>
+                            {statement.pending.length}
+                        </ClaimsBadge>
+                    </summary>
+                    <p className="text-xs text-surface-500">
+                        آخر {statement.cutoffDays} أيام حسب التاريخ المحاسبي.
+                    </p>
+                    {statement.pending.length > 0 && (
+                        <ul className="space-y-1.5 text-xs">
+                            {statement.pending.map((item) => (
+                                <li
+                                    key={item.obligation_id}
+                                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-200/70 bg-white px-3 py-2"
+                                >
+                                    <div>
+                                        <span className="font-bold text-surface-900">{item.patient_name}</span>
+                                        <bdi className="mr-2 font-mono text-[11px] text-surface-500">{item.case_id}</bdi>
+                                        {item.candidateLine != null && (
+                                            <span className="mr-2 text-[11px] text-primary-600">
+                                                · مرشح للبند {item.candidateLine}
+                                            </span>
+                                        )}
+                                    </div>
+                                    <span className="font-bold tabular-nums">{formatEgp(item.remaining)}</span>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    {!statement.locked && (
+                        <form
+                            className="space-y-2 border-t border-surface-200/70 pt-3"
+                            onSubmit={(event) => {
+                                const form = new FormData(event.currentTarget);
+                                prepareMonth(event, 'cutoff', { days: Number(form.get('days')) });
+                            }}
+                        >
+                            <label className="block text-xs font-semibold text-surface-700">
+                                عدد أيام القطع
+                                <input
+                                    required
+                                    name="days"
+                                    type="number"
+                                    min="0"
+                                    max="31"
+                                    defaultValue={statement.cutoffDays}
+                                    className={claimsFieldClass + ' mt-1'}
+                                />
+                            </label>
+                            <label className="block text-xs font-semibold text-surface-700">
+                                سبب تغيير القطع
+                                <input required name="reason" className={claimsFieldClass + ' mt-1'} />
+                            </label>
+                            <button type="submit" className={claimsButtonSecondary + ' w-full sm:w-auto'}>
+                                مراجعة الإعداد
+                            </button>
+                        </form>
+                    )}
+                </details>
+
+                <details className="space-y-3 rounded-2xl border border-surface-200/80 bg-surface-50/40 p-4">
+                    <summary className="flex cursor-pointer items-center justify-between text-sm font-bold text-surface-900">
+                        <span className="flex items-center gap-2">
+                            <Scale className="h-4 w-4 text-primary-600" />
+                            تسوية الأرصدة الأقدم
+                        </span>
+                        <ClaimsBadge tone={statement.settlementCandidates.length > 0 ? 'amber' : 'slate'}>
+                            {statement.settlementCandidates.length}
+                        </ClaimsBadge>
+                    </summary>
+                    {statement.settlementCandidates.length > 0 && (
+                        <ul className="space-y-1.5 text-xs">
+                            {statement.settlementCandidates.map((item) => (
+                                <li
+                                    key={item.obligation_id}
+                                    className="flex items-center justify-between gap-2 rounded-lg border border-surface-200/70 bg-white px-3 py-2"
+                                >
+                                    <span>
+                                        <bdi className="font-mono font-semibold">{item.case_id}</bdi> ·{' '}
+                                        <span className="text-surface-500">{item.accounting_date}</span>
+                                    </span>
+                                    <span className="font-bold tabular-nums">{formatEgp(item.remaining)}</span>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    {statement.settlementEntries.map((item, index) => (
+                        <p key={index} className="rounded-lg bg-white px-3 py-2 text-xs text-surface-700">
+                            <strong className="tabular-nums">{formatEgp(item.amount)}</strong> · {item.reason}
+                        </p>
+                    ))}
+                    {!statement.locked &&
+                        [
+                            ...new Map(
+                                statement.settlementEntries
+                                    .filter((item) => item.amount > 0 && !item.reversed)
+                                    .map((item) => [item.eventId, item]),
+                            ).values(),
+                        ].map((item) => (
+                            <form
+                                key={item.eventId}
+                                className="space-y-2 border-t border-surface-200/70 pt-3"
+                                onSubmit={(event) => prepareMonth(event, 'reverse_settlement', { settlementId: item.eventId })}
+                            >
+                                <label className="block text-xs font-semibold text-surface-700">
+                                    سبب عكس التسوية
+                                    <input required name="reason" className={claimsFieldClass + ' mt-1'} />
+                                </label>
+                                <button type="submit" className={claimsButtonDanger + ' w-full sm:w-auto'}>
+                                    مراجعة عكس التسوية
+                                </button>
+                            </form>
+                        ))}
+                    {!statement.locked && statement.settlementCandidates.length > 0 && (
+                        <form
+                            className="space-y-2 border-t border-surface-200/70 pt-3"
+                            onSubmit={(event) =>
+                                prepareMonth(event, 'settle', {
+                                    items: statement.settlementCandidates.map((item) => ({
+                                        id: item.obligation_id,
+                                        v: item.remaining,
+                                    })),
+                                })
+                            }
+                        >
+                            <label className="block text-xs font-semibold text-surface-700">
+                                سبب التسوية
+                                <input required name="reason" className={claimsFieldClass + ' mt-1'} />
+                            </label>
+                            <button type="submit" className={claimsButtonSecondary + ' w-full sm:w-auto'}>
+                                مراجعة تسوية القائمة
+                            </button>
+                        </form>
+                    )}
+                </details>
+            </div>
+
+            {(!statement.locked || statement.closeId) && (
+                <form
+                    className={claimsSubCardClass + ' flex flex-col gap-3 sm:flex-row sm:items-end'}
+                    onSubmit={(event) =>
+                        prepareMonth(
+                            event,
+                            statement.locked ? 'reopen' : 'close',
+                            statement.closeId ? { closeId: statement.closeId } : {},
+                        )
+                    }
+                >
+                    <label className="flex-1 text-xs font-semibold text-surface-700">
+                        {statement.locked ? 'سبب عكس الإقفال' : 'سبب إقفال الشهر'}
+                        <input
+                            required
+                            name="reason"
+                            placeholder={statement.locked ? 'سبب إعادة فتح الشهر...' : 'مثال: اكتمال مراجعة وسداد الشهر'}
+                            className={claimsFieldClass + ' mt-1'}
+                        />
+                    </label>
+                    <button
+                        type="submit"
+                        className={(statement.locked ? claimsButtonDanger : claimsButtonPrimary) + ' w-full sm:w-auto'}
+                    >
+                        {statement.locked ? <Unlock className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+                        <span>{statement.locked ? 'مراجعة إعادة الفتح' : 'مراجعة إقفال الشهر'}</span>
+                    </button>
+                </form>
+            )}
+
+            {(moneyRequest || monthRequest) && (
+                <div
+                    role="alertdialog"
+                    aria-label="تأكيد الإجراء المالي"
+                    className="space-y-3 rounded-2xl border-2 border-amber-300 bg-amber-50/90 p-4"
+                >
+                    <div className="flex items-center gap-2 font-bold text-amber-950">
+                        <AlertTriangle className="h-5 w-5 text-amber-600" />
+                        <span>
+                            تأكيد{' '}
+                            {moneyRequest
+                                ? eventLabels[moneyRequest.request.p_action] ?? moneyRequest.request.p_action
+                                : monthActionLabels[monthRequest?.action ?? ''] ?? monthRequest?.action}
+                        </span>
+                    </div>
+                    <p className="text-sm text-amber-900">
+                        {moneyRequest?.request.p_reason ?? monthRequest?.reason}
+                        {moneyRequest?.request.p_amount != null && (
+                            <strong className="mr-2 tabular-nums">· {formatEgp(moneyRequest.request.p_amount)}</strong>
+                        )}
+                    </p>
+                    <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                        <button
+                            type="button"
+                            className={claimsButtonSecondary + ' w-full sm:w-auto'}
+                            disabled={busy}
+                            onClick={() => {
+                                setMoneyRequest(undefined);
+                                setMonthRequest(undefined);
+                            }}
+                        >
+                            <X className="h-4 w-4" />
+                            <span>إلغاء</span>
+                        </button>
+                        <button
+                            type="button"
+                            className={claimsButtonPrimary + ' w-full sm:w-auto'}
+                            disabled={busy}
+                            onClick={() => void confirm(moneyRequest ? 'money' : 'month')}
+                        >
+                            <CheckCircle2 className="h-4 w-4" />
+                            <span>تأكيد</span>
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            {error && <ClaimsAlertBanner tone="error" message={error} />}
+        </section>
+    );
 }
