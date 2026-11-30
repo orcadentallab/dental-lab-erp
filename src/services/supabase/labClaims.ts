@@ -74,6 +74,7 @@ export interface ClaimLine {
     match_status: 'no_candidate' | 'review_required' | 'matched' | 'zero_charge';
 }
 export interface DecisionDetails {
+    applyId?: string;
     importedReview?: boolean;
     legacyLineId?: string;
     linkedCaseId?: string;

@@ -11,6 +11,7 @@ import { createTryInDraft } from '../lib/invoiceTryInDraft';
 import ClaimCostApplyPreview from '../components/finance/ClaimCostApplyPreview';
 import LabClaimAccounting from '../components/finance/LabClaimAccounting';
 import ClaimIntelligence from '../components/finance/ClaimIntelligence';
+import ClaimFinancialApply from '../components/finance/ClaimFinancialApply';
 
 const card = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm';
 const field = 'block w-full rounded-md border border-slate-300 bg-white px-2 py-2';
@@ -251,6 +252,7 @@ function ClaimReview({claim, lab, labName, onStatus}: {
                 </button>
             </div>)}{!visible.length && <p>لا توجد بنود في هذا العرض.</p>}</nav>
             {active && <LineReview key={active.id} line={active} claim={claim} preferredOrder={suggestedChoice?.lineId===active.id?suggestedChoice.orderId:undefined} file={original} latest={saved.get(active.id)} busy={busy || monthLocked} conflict={conflicts.has(active.id)} labName={labName}
+                onFinancialChanged={async()=>setData(await loadClaim(claim))}
                 onSave={(id,type,amount,reason,details) => run(() => saveClaimDecision(active,id,type,amount,reason,details,saved.get(active.id)?.id ?? null),'تم حفظ قرار البند')}/>}
         </div>
     </div>;
@@ -302,9 +304,10 @@ function SourceDocument({file}: {file: ClaimFile}) {
     </details>;
 }
 
-function LineReview({line,claim,preferredOrder,file,latest,busy,conflict,labName,onSave}: {
+function LineReview({line,claim,preferredOrder,file,latest,busy,conflict,labName,onSave,onFinancialChanged}: {
     line: ClaimLine;claim: Claim;preferredOrder?:string;file?: ClaimFile;latest?: ClaimDecision;busy: boolean;conflict: boolean;labName: (id: string) => string;
     onSave:(id:string|null,type:DecisionType,amount:number|null,reason:string,details:DecisionDetails)=>Promise<void>;
+    onFinancialChanged:()=>Promise<void>;
 }) {
     const candidates = line.raw_text.candidates ?? [];
     const [chosenOrder, setOrderId] = useState<{forSuggestion:string|undefined;id:string}>();
@@ -316,7 +319,7 @@ function LineReview({line,claim,preferredOrder,file,latest,busy,conflict,labName
     const [amount, setAmount] = useState(latest?.decided_amount?.toString() ?? line.claimed_amount?.toString() ?? '');
     const [reason, setReason] = useState(latest?.reason ?? '');
     const [action, setAction] = useState(latest?.details.tryInAmount ? 'try_in'
-        : latest?.details.separateWork ? 'separate_work' : ['correct_order','agreed_amount'].find(value => value === latest?.details.costDecision) ?? '');
+        : latest?.details.separateWork ? 'separate_work' : ['correct_order','agreed_amount','try_in','rejection'].find(value => value === latest?.details.costDecision) ?? '');
     const [description, setDescription] = useState(latest?.details.separateWork?.description ?? '');
     const [orders, setOrders] = useState<Order[]>([]);
     const candidateKeys = [...new Set([preferredOrder,line.matched_order_id,line.suggested_order_id,...candidates.map(item => item.orderId)].filter(Boolean))].join(',');
@@ -402,12 +405,16 @@ function LineReview({line,claim,preferredOrder,file,latest,busy,conflict,labName
                     }
                 }}>{Object.entries(decisionsAr).map(([value,title]) => <option key={value} value={value}>{title}</option>)}</select></label>
                 {type === 'adjust' && <label>المبلغ المقبول<input className={field} type="number" min="0" step=".01" value={amount} onChange={event => setAmount(event.target.value)} required/></label>}
-                {(type === 'accept' || type === 'adjust') && <label>نوع المراجعة<select className={field} value={action} onChange={event => setAction(event.target.value)}><option value="">مراجعة مبلغ المطالبة فقط</option><option value="agreed_amount">مبلغ متفق عليه لتعديل التكلفة</option><option value="correct_order">تصحيح تكلفة</option><option value="try_in">تراي إن مستقل</option><option value="separate_work">شغل مستقل لنفس الأوردر</option></select></label>}
+                {(type === 'accept' || type === 'adjust') && <label>نوع المراجعة<select className={field} value={action} onChange={event => setAction(event.target.value)}><option value="">تكلفة المطالبة</option><option value="agreed_amount">مبلغ متفق عليه لتعديل التكلفة</option><option value="correct_order">تصحيح تكلفة</option><option value="rejection">تكلفة الرفض أو الإعادة</option><option value="try_in">تراي إن مستقل</option><option value="separate_work">شغل مستقل لنفس الأوردر</option></select></label>}
                 {action === 'separate_work' && <label>وصف الشغل<input required className={field} value={description} onChange={event => setDescription(event.target.value)}/></label>}
             </div>
             <label className="block">السبب أو الملاحظة<textarea className={field} value={reason} onChange={event => setReason(event.target.value)}/></label>
             {message && <p role="alert" className="text-red-800">{message}</p>}
-            <button className={primary} disabled={busy}>حفظ القرار</button>
+            <button className={button} disabled={busy||Boolean(latest?.details.applyId)}>حفظ للمراجعة</button>
         </form>
+        <ClaimFinancialApply claimId={claim.id} lineId={line.id} orderId={orderId} reason={reason} disabled={busy} conflict={conflict}
+            kind={type==='query'||action==='separate_work'?null:type==='reject'?'zero':action==='rejection'?'rejection':action==='try_in'?'try_in':'cost'}
+            amount={type==='reject'?0:type==='accept'?line.claimed_amount:type==='adjust'&&amount.trim()?Number(amount):null}
+            onChanged={onFinancialChanged}/>
     </div>;
 }
