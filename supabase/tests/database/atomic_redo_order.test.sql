@@ -52,18 +52,23 @@ VALUES (
 
 INSERT INTO public.orders (
     id, case_id, doctor_id, patient_name, items, discount, total_price, shade,
-    delivery_date, actual_delivery_date, cost, supplier_id,
+    delivery_date, cost, supplier_id,
     workflow_type, designer_id, design_status, design_price,
     production_status, issue_state, is_registered
 ) VALUES (
     '40000000-0000-0000-0000-000000000101', 'DBREDO-ORIGINAL',
     '10000000-0000-0000-0000-000000000101', 'Redo patient',
     '[{"serviceType":"Zr","teethNumbers":["11","12"],"price":1000}]'::jsonb,
-    50, 1000, 'A1', CURRENT_DATE, CURRENT_DATE, 400,
+    50, 1000, 'A1', CURRENT_DATE, 400,
     '20000000-0000-0000-0000-000000000101', 'split',
     '30000000-0000-0000-0000-000000000102', 'completed', 100,
-    'final_delivered', 'none', TRUE
+    'final_ready', 'none', TRUE
 );
+
+UPDATE public.orders
+SET production_status = 'final_delivered',
+    actual_delivery_date = CURRENT_DATE
+WHERE id = '40000000-0000-0000-0000-000000000101';
 
 INSERT INTO public.order_items (
     order_id, product_type, teeth_numbers, shade, price, count
