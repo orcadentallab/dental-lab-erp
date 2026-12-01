@@ -1,6 +1,7 @@
 import { supabase } from '../../lib/supabase';
 import { previewInvoiceMatches, type InvoicePilotCandidate } from '../../lib/invoiceMatchingPreview';
-import type { ImportLine } from '../../lib/claimImport/model';
+import type { MonthLabSummary } from '../../lib/claimMonthOverview';
+import { claimWorkDate, type ImportLine } from '../../lib/claimImport/model';
 import { db } from '../db';
 
 export type ClaimStatus = 'draft' | 'in_review' | 'reviewed';
@@ -33,6 +34,7 @@ export interface ClaimLineText {
     voidAtSource?: boolean;
     sourceCorrection?: string;
     sourceLineNo?: number;
+    importAmounts?: {unitPrice:number|null;gross:number|null;discount:number|null};
     candidates?: Array<{orderId: string | null; caseId: string; reasons: string[]; warnings: string[]}>;
 }
 
@@ -175,6 +177,12 @@ export async function claimFileHash(file: File) {
     return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2,'0')).join('');
 }
 
+export async function hasClaimFileHash(sha256: string) {
+    const {data,error} = await supabase.from('lab_claim_files').select('id').eq('sha256',sha256).limit(1);
+    if (error) throw error;
+    return data.length>0;
+}
+
 export async function uploadClaimFile(claimId: string, file: File) {
     if (!['application/pdf','image/jpeg','image/png'].includes(file.type) || file.size === 0 || file.size > 20 * 1024 * 1024) {
         throw new Error('استخدم PDF أو JPG أو PNG بحجم أقل من ٢٠ ميجابايت.');
@@ -200,7 +208,7 @@ export async function importClaimLines(claim: Claim, file: File, total: number, 
             amount:row.charge,
             raw:{
                 patientName:row.patient.trim(), service:row.service.trim(), units:row.units,
-                date:row.date || undefined, externalReference:useSerial ? row.serial.trim() || undefined : undefined,
+                date:claimWorkDate(row.date,claim.period), externalReference:useSerial ? row.serial.trim() || undefined : undefined,
                 sourceLineNo:row.sourceRow ?? index+1, sourceWarning:row.notes || undefined, includedTryIn:row.included,
                 teeth:row.teeth || undefined, importAmounts:{unitPrice:row.unitPrice,gross:row.gross,discount:row.discount},
             },
@@ -266,4 +274,10 @@ export async function acceptHighConfidenceMatches(claimId: string): Promise<numb
 
 export async function refreshClaimMatches(claimId: string) {
     return writeClaimSuggestion(claimId,crypto.randomUUID(),'generate',null,null,null,'مطابقة بنود المستند المستورد');
+}
+
+export async function loadClaimMonthOverview(month:string): Promise<MonthLabSummary[]> {
+    const {data,error}=await supabase.rpc('lab_claim_month_overview',{p_period:month+'-01'});
+    if(error) throw error;
+    return data;
 }

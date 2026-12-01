@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import {
     AlertTriangle,
     ArrowRight,
-    Building2,
     CheckCircle2,
     Clock,
     Download,
@@ -12,7 +11,6 @@ import {
     Layers,
     Link2,
     Lock,
-    PlusCircle,
     Receipt,
     Search,
     Sparkles,
@@ -47,6 +45,8 @@ import ClaimCostApplyPreview from '../components/finance/ClaimCostApplyPreview';
 import LabClaimAccounting from '../components/finance/LabClaimAccounting';
 import ClaimIntelligence from '../components/finance/ClaimIntelligence';
 import { ClaimAttachments, SourceDocument } from '../components/finance/ClaimAttachments';
+import ClaimMonthOverview from '../components/finance/ClaimMonthOverview';
+import { previousClaimMonth } from '../lib/claimMonthOverview';
 import { ClaimReviewTabs, type ClaimReviewTab } from '../components/finance/ClaimReviewTabs';
 import ClaimStatementImport from '../components/finance/ClaimStatementImport';
 import ClaimFinancialApply from '../components/finance/ClaimFinancialApply';
@@ -119,6 +119,7 @@ export default function InvoicePilotReview() {
     const [claims, setClaims] = useState<Claim[]>([]);
     const [suppliers, setSuppliers] = useState<Supplier[]>([]);
     const [selected, setSelected] = useState('');
+    const [month,setMonth] = useState(previousClaimMonth);
     const [newLab, setNewLab] = useState('');
     const [newMonth, setNewMonth] = useState('');
     const [newTotal, setNewTotal] = useState('');
@@ -164,6 +165,9 @@ export default function InvoicePilotReview() {
             }
             await importClaimLines(next,file,total,rows,serial);
             await refreshClaimMatches(next.id).catch(()=>setError('تم حفظ البنود. أعد تشغيل اقتراحات المطابقة من صفحة المراجعة.'));
+            setMonth(newMonth);
+            setNewLab('');
+            setNewTotal('');
             setSelected(next.id);
         } finally {
             setBusy(false);
@@ -185,7 +189,7 @@ export default function InvoicePilotReview() {
                 {claim && (
                     <button type="button" className={claimsButtonSecondary} onClick={() => setSelected('')}>
                         <ArrowRight className="h-4 w-4" />
-                        <span>كل المطالبات</span>
+                        <span>مطالبات الشهر</span>
                     </button>
                 )}
             </header>
@@ -208,13 +212,13 @@ export default function InvoicePilotReview() {
             ) : (
                 !loading && (
                     <div className="space-y-5">
-                        <details className={claimsCardClass}>
-                            <summary className="flex cursor-pointer items-center justify-between text-sm font-bold text-surface-900">
-                                <span className="flex items-center gap-2">
-                                    <PlusCircle className="h-5 w-5 text-primary-600" />
-                                    إنشاء مطالبة جديدة
-                                </span>
-                              </summary>
+                        <ClaimMonthOverview month={month} onMonth={value=>{setMonth(value);setNewLab('');}}
+                            onOpen={id=>setSelected(id)} onCreate={id=>{setNewLab(id);setNewMonth(month);setNewTotal('');}} />
+                        {newLab && <section className={claimsCardClass+' space-y-3'} aria-label="إنشاء مطالبة">
+                            <div className="flex items-center justify-between">
+                                <h2 className="text-base font-bold">رفع مطالبة</h2>
+                                <button type="button" className={claimsButtonSecondary} onClick={()=>setNewLab('')}>إلغاء</button>
+                            </div>
                             <div className="mt-4 grid items-end gap-3 sm:grid-cols-3">
                                 <label className="text-xs font-semibold text-surface-700">
                                     المعمل
@@ -249,60 +253,11 @@ export default function InvoicePilotReview() {
                                 </label>
                             </div>
                             {newLab && newMonth && piasters(newTotal) !== null && (
-                                <ClaimStatementImport key={newLab+'-'+newMonth} lab={labName(newLab)} busy={busy}
+                                <ClaimStatementImport key={newLab+'-'+newMonth} lab={labName(newLab)} period={newMonth} busy={busy}
                                     typedTotal={claimLabPolicy(labName(newLab)).kind==='harmony-photo' ? undefined : (piasters(newTotal) ?? undefined)}
                                     onSave={onCreate} />
                             )}
-                        </details>
-
-                        <section className={claimsCardClass + ' space-y-3'} aria-label="قائمة المطالبات">
-                            <div className="flex items-center justify-between gap-2">
-                                <h2 className="text-base font-bold text-surface-900">المطالبات المحفوظة</h2>
-                                <ClaimsBadge tone="primary">{claims.length} مطالبة</ClaimsBadge>
-                            </div>
-
-                            {!claims.length ? (
-                                <ClaimsEmptyState
-                                    title="لا توجد مطالبات محفوظة"
-                                    description="أنشئ مطالبة جديدة للمعمل والشهر المطلوب للبدء في مراجعة البنود."
-                                />
-                            ) : (
-                                <ul className="divide-y divide-surface-100">
-                                    {claims.map((item) => {
-                                        const meta = statusMeta[item.status];
-                                        return (
-                                            <li key={item.id}>
-                                                <button
-                                                    type="button"
-                                                    className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl px-3 py-3.5 text-start transition-colors hover:bg-primary-50/60"
-                                                    onClick={() => setSelected(item.id)}
-                                                >
-                                                    <div className="flex items-center gap-3">
-                                                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-surface-100 text-surface-600">
-                                                            <Building2 className="h-5 w-5" />
-                                                        </span>
-                                                        <div>
-                                                            <strong className="block text-sm font-bold text-surface-900">
-                                                                {labName(item.lab_id)}
-                                                            </strong>
-                                                            <span className="text-xs font-medium text-surface-500">
-                                                                {formatMonthAr(item.period)}
-                                                            </span>
-                                                        </div>
-                                                    </div>
-                                                    <div className="flex items-center gap-3">
-                                                        <span className="text-sm font-extrabold tabular-nums text-surface-900">
-                                                            {formatEgp(item.claimed_total)}
-                                                        </span>
-                                                        <ClaimsBadge tone={meta.tone}>{meta.label}</ClaimsBadge>
-                                                    </div>
-                                                </button>
-                                            </li>
-                                        );
-                                    })}
-                                </ul>
-                            )}
-                        </section>
+                        </section>}
                     </div>
                 )
             )}
@@ -494,6 +449,9 @@ function ClaimReview({
     }
 
     const claimStatus = statusMeta[claim.status];
+    const imported = data.lines.some(line=>line.raw_text.importAmounts);
+    const completeImport = !imported || (claim.claimed_total !== null &&
+        Math.round(claim.claimed_total*100) === data.lines.reduce((sum,line)=>sum+Math.round((line.claimed_amount??0)*100),0));
 
     return (
         <div className="space-y-5">
@@ -572,7 +530,7 @@ function ClaimReview({
                             }}
                         >
                             {Object.entries(statusMeta).map(([value, meta]) => (
-                                <option key={value} value={value}>
+                                <option key={value} value={value} disabled={value==='reviewed' && !completeImport}>
                                     {meta.label}
                                 </option>
                             ))}
@@ -580,6 +538,7 @@ function ClaimReview({
                     </label>
                 </div>
 
+                {!completeImport && <ClaimsAlertBanner tone="warning" message="مجموع البنود المستوردة يحتاج أن يساوي إجمالي المطالبة قبل إنهاء المراجعة." />}
                 <dl className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
                     <ClaimsMetricTile
                         label="إجمالي المستند"
@@ -687,7 +646,7 @@ function ClaimReview({
             )}
 
             {!monthLocked && claim.status !== 'reviewed' && (
-                <ClaimStatementImport lab={lab} busy={busy}
+                <ClaimStatementImport lab={lab} period={claim.period} busy={busy}
                     knownHashes={data.files.filter(file=>data.lines.some(line=>line.source_file_id===file.id)).flatMap(file=>file.sha256?[file.sha256]:[])}
                     onSave={async (file,total,rows,serial)=>{
                         await importClaimLines(claim,file,total,rows,serial);

@@ -75,6 +75,7 @@ type MoneyView = {
     events: MoneyEvent[];
     allocations: { payment_id: string; line_id: string; amount: number }[];
 };
+type MonthEvent = {id:string; kind:string; reason:string; occurred_at:string};
 type MoneyRequest = {
     p_action: string;
     p_payment: string | null;
@@ -124,6 +125,7 @@ export default function LabClaimAccounting({
     onBalance: (balance: { paid: number; remainder: number }) => void;
 }) {
     const [statement, setStatement] = useState<Statement>();
+    const [monthHistory,setMonthHistory] = useState<MonthEvent[]>();
     const [moneyView, setMoneyView] = useState<MoneyView>();
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
@@ -145,13 +147,16 @@ export default function LabClaimAccounting({
         void Promise.all([
             supabase.rpc('lab_month_statement', { p_lab: lab_id, p_period: period }),
             supabase.rpc('lab_claim_money_view', { p_claim: id }),
-        ]).then(([month, finance]) => {
+            supabase.from('lab_month_events').select('id,kind,reason,occurred_at').eq('lab_id',lab_id)
+                .eq('period',period).order('occurred_at',{ascending:false}).order('id',{ascending:false}),
+        ]).then(([month, finance, history]) => {
             if (!active) return;
             if (month.error || finance.error) {
                 setError('تعذر تحميل الحسابات الشهرية.');
                 return;
             }
             setStatement(month.data);
+            setMonthHistory(history.error ? undefined : history.data);
             setMoneyView(finance.data);
             onLock(Boolean(month.data.locked));
             onBalance({ paid: month.data.paid, remainder: month.data.remainder });
@@ -722,6 +727,20 @@ export default function LabClaimAccounting({
                 </form>
             )}
 
+            <section className={claimsSubCardClass} aria-label="سجل الشهر">
+                <h3 className="text-sm font-bold">سجل الشهر</h3>
+                {monthHistory === undefined ? <p className="text-sm">تعذر تحميل سجل الشهر.</p>
+                    : !monthHistory.length ? <p className="text-sm">لا توجد إجراءات مسجلة.</p>
+                    : <ul className="divide-y divide-surface-200">
+                        {monthHistory.map(event=><li key={event.id} className="py-2 text-sm">
+                            <strong>{monthActionLabels[event.kind]??event.kind}</strong>
+                            <time className="mr-2 text-xs" dateTime={event.occurred_at}>
+                                {new Date(event.occurred_at).toLocaleString('ar-EG',{timeZone:'Africa/Cairo'})}
+                            </time>
+                            <p>{event.reason}</p>
+                        </li>)}
+                    </ul>}
+            </section>
             </div>
 
             {(moneyRequest || monthRequest) && (

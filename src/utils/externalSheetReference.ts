@@ -1,6 +1,8 @@
+import { claimLabPolicy } from '../lib/claimImport/model';
+
 export const SHEET_NUMBER_REQUIRED_MESSAGE = 'سجّل رقم الحالة في شيت المعمل الخارجي قبل إنشاء الأوردر.';
 export function requiresExternalSheetNumber(name: string): boolean {
-    return ['allstars','drm','drmlab'].includes(name.toLowerCase().replace(/[^a-z]/g,''));
+    return claimLabPolicy(name).serial;
 }
 export function normalizeSheetNumber(value: string): string {
     const number = value.trim().replace(/[٠-٩]/g, c => String(c.charCodeAt(0)-1632));

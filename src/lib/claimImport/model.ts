@@ -56,7 +56,23 @@ export function piasters(value: string): number | null {
     return Number.isSafeInteger(result) && result <= 999_999_999_999 ? result : null;
 }
 
-export function validateStatement(draft: StatementDraft, typedTotal: number | null) {
+export function claimWorkDate(input:string, period:string): string | undefined {
+    const value=asciiDigits(input).trim();
+    if (!value) return undefined;
+    const iso=/^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    const short=/^(\d{1,2})[/-](\d{1,2})$/.exec(value);
+    const month=/^(\d{4})-(\d{2})/.exec(period);
+    if (!iso && (!short || !month)) return undefined;
+    const year=Number(iso?.[1] ?? month?.[1]);
+    const day=Number(iso?.[3] ?? short?.[1]);
+    const monthNumber=Number(iso?.[2] ?? short?.[2]);
+    const referenceMonth=Number(month?.[2]);
+    const adjustedYear=iso ? year : year+(referenceMonth===12&&monthNumber===1?1:referenceMonth===1&&monthNumber===12?-1:0);
+    const date=new Date(Date.UTC(adjustedYear,monthNumber-1,day));
+    return date.getUTCDate()===day && date.getUTCMonth()===monthNumber-1 ? date.toISOString().slice(0,10) : undefined;
+}
+
+export function validateStatement(draft: StatementDraft, typedTotal: number | null, period = '') {
     const issues: string[] = [];
     const total = draft.lines.reduce((sum, row) => sum + (row.charge ?? 0), 0);
     const units = draft.lines.reduce((sum, row) => sum + (row.units ?? 0), 0);
@@ -65,6 +81,7 @@ export function validateStatement(draft: StatementDraft, typedTotal: number | nu
         const problems: string[] = [];
         if (!row.patient.trim()) problems.push('اسم الحالة');
         if (!row.service.trim()) problems.push('الخدمة');
+        if (row.date.trim() && !claimWorkDate(row.date,period)) problems.push('التاريخ');
         if (row.charge === null || !Number.isSafeInteger(row.charge) || row.charge < 0) problems.push('المبلغ');
         if (row.units === null || !Number.isSafeInteger(row.units) || row.units <= 0) problems.push('عدد الوحدات');
         if (draft.kind === 'table-pdf' && !/^\d+$/.test(row.serial)) problems.push('رقم الحالة');

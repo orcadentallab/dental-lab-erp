@@ -1479,7 +1479,24 @@ export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, o
                                         <option value="">اختر المعمل الخارجي...</option>
                                         {visibleSuppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                                     </select>
-{needsSheetNumber && <div className="mt-4 rounded-xl border border-teal-300 bg-teal-50 p-4"><label htmlFor="external-sheet-number" className="font-bold text-teal-950">رقم الحالة في شيت المعمل الخارجي <span className="text-red-700">*</span></label><input id="external-sheet-number" inputMode="numeric" required value={sheetNumbers[selectedSupplier] || ''} onChange={e=>setSheetNumbers(previous=>({...previous,[selectedSupplier]:e.target.value}))} onInvalid={e=>e.currentTarget.setCustomValidity(SHEET_NUMBER_REQUIRED_MESSAGE)} onInput={e=>e.currentTarget.setCustomValidity('')} className="block w-full border rounded-lg bg-white p-3 mt-2" placeholder="مثال: 614"/></div>}
+                                    {needsSheetNumber && (
+                                        <div className="mt-4 rounded-xl border border-teal-300 bg-teal-50 p-4">
+                                            <label htmlFor="external-sheet-number" className="font-bold text-teal-950">
+                                                رقم الحالة في شيت المعمل الخارجي <span className="text-red-700">*</span>
+                                            </label>
+                                            <input
+                                                key={selectedSupplier}
+                                                id="external-sheet-number"
+                                                inputMode="numeric"
+                                                required
+                                                value={sheetNumbers[selectedSupplier] ?? ''}
+                                                onChange={event=>setSheetNumbers(previous=>({...previous,[selectedSupplier]:event.target.value}))}
+                                                onInvalid={event=>event.currentTarget.setCustomValidity(SHEET_NUMBER_REQUIRED_MESSAGE)}
+                                                onInput={event=>event.currentTarget.setCustomValidity('')}
+                                                className="mt-2 block w-full rounded-lg border bg-white p-3"
+                                            />
+                                        </div>
+                                    )}
                                     {!selectedSupplier && hasTriedSubmit && (
                                         <p className="text-[10px] text-red-600 font-bold">يرجى اختيار المعمل الخارجي</p>
                                     )}

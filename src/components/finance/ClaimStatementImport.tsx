@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { claimFileHash } from '../../services/supabase/labClaims';
+import { claimFileHash, hasClaimFileHash } from '../../services/supabase/labClaims';
 import { extractClaimStatement } from '../../lib/claimImport/extract';
 import { readHarmonyPilot } from '../../lib/claimImport/harmony';
 import { claimLabPolicy, emptyImportLine, piasters, validateStatement, type ImportLine, type StatementDraft } from '../../lib/claimImport/model';
@@ -9,8 +9,9 @@ import { claimsButtonPrimary, claimsButtonSecondary, claimsCardClass, claimsFiel
 const textColumns = [['patient','الحالة'],['serial','رقم الشيت'],['date','التاريخ'],['service','الخدمة'],['teeth','الأسنان'],['notes','ملاحظات']] as const;
 const numberColumns = [['units','عدد'],['unitPrice','سعر الوحدة'],['gross','الإجمالي'],['discount','الخصم'],['charge','المبلغ']] as const;
 
-export default function ClaimStatementImport({lab, busy, typedTotal, knownHashes = [], onSave}: {
+export default function ClaimStatementImport({lab, period, busy, typedTotal, knownHashes = [], onSave}: {
     lab: string;
+    period: string;
     busy: boolean;
     typedTotal?: number;
     knownHashes?: string[];
@@ -21,13 +22,17 @@ export default function ClaimStatementImport({lab, busy, typedTotal, knownHashes
     const [draft,setDraft] = useState<StatementDraft>();
     const [sheetTotal,setSheetTotal] = useState('');
     const [sheet,setSheet] = useState(1);
+    const fileInput = useRef<HTMLInputElement>(null);
     const [reading,setReading] = useState(false);
     const [saving,setSaving] = useState(false);
     const saveLock = useRef(false);
     const [message,setMessage] = useState('');
     const [hash,setHash] = useState('');
+    const [savedHash,setSavedHash] = useState('');
     const [preview,setPreview] = useState('');
     const [rotation,setRotation] = useState(0);
+    const [photoRatio,setPhotoRatio] = useState(1);
+    const sideways = rotation % 180 !== 0;
     const [zoom,setZoom] = useState(100);
     const [contrast,setContrast] = useState(false);
     const [currentRow,setCurrentRow] = useState(0);
@@ -37,7 +42,7 @@ export default function ClaimStatementImport({lab, busy, typedTotal, knownHashes
     const imageScroller = useRef<HTMLDivElement>(null);
     const duplicate = knownHashes.includes(hash);
     const total = typedTotal ?? piasters(sheetTotal);
-    const issues = draft ? validateStatement(draft,total) : [];
+    const issues = draft ? validateStatement(draft,total,period) : [];
 
     useEffect(() => {
         if (!file) return;
@@ -51,8 +56,12 @@ export default function ClaimStatementImport({lab, busy, typedTotal, knownHashes
         setFile(selected);
         setDraft(undefined);
         setHash('');
+        setSavedHash('');
         setMessage('');
         setVerified(false);
+        setRotation(0);
+        setZoom(100);
+        setPhotoRatio(1);
         setReading(Boolean(selected));
         if (!selected) return;
         if (!['application/pdf','image/jpeg','image/png'].includes(selected.type) || !selected.size || selected.size > 20*1024*1024) {
@@ -61,11 +70,17 @@ export default function ClaimStatementImport({lab, busy, typedTotal, knownHashes
             setReading(false);
             return;
         }
+        const pageNumber = /^(1|2|3)\.[^.]+$/.exec(selected.name);
+        if (pageNumber) setSheet(Number(pageNumber[1]));
         try {
             const nextHash = await claimFileHash(selected);
-            const result = await extractClaimStatement(policy.kind, selected);
             if (generation !== request.current) return;
             setHash(nextHash);
+            void hasClaimFileHash(nextHash).then(found=>{
+                if (found && generation === request.current) setSavedHash(nextHash);
+            }).catch(()=>{});
+            const result = await extractClaimStatement(policy.kind, selected);
+            if (generation !== request.current) return;
             setDraft(result);
         } catch {
             if (generation !== request.current) return;
@@ -106,6 +121,7 @@ export default function ClaimStatementImport({lab, busy, typedTotal, knownHashes
             setFile(undefined);
             setDraft(undefined);
             setSheetTotal('');
+            if (fileInput.current) fileInput.current.value='';
         } catch (error) {
             const detail = typeof error === 'object' && error && 'message' in error ? String(error.message) : '';
             setMessage(detail || 'تعذر حفظ البنود. أعِد فتح المطالبة للتحقق قبل المحاولة.');
@@ -119,7 +135,7 @@ export default function ClaimStatementImport({lab, busy, typedTotal, knownHashes
         <section className={claimsCardClass + ' space-y-3'} aria-label="استيراد بنود المطالبة">
             <label className="block text-sm font-semibold">
                 مستند المطالبة
-                <input type="file" disabled={saving} accept="application/pdf,image/jpeg,image/png" className={claimsFieldClass + ' mt-1'}
+                <input ref={fileInput} type="file" disabled={saving} accept="application/pdf,image/jpeg,image/png" className={claimsFieldClass + ' mt-1'}
                     onChange={event => void selectFile(event.target.files?.[0])} />
             </label>
             {typedTotal === undefined && <label className="block text-sm font-semibold">
@@ -130,6 +146,8 @@ export default function ClaimStatementImport({lab, busy, typedTotal, knownHashes
             {reading && <p role="status">جارٍ قراءة المستند…</p>}
             {message && <ClaimsAlertBanner tone="warning" message={message} />}
             {duplicate && <ClaimsAlertBanner tone="warning" message="سبق تسجيل بنود هذا المستند في المطالبة." />}
+            {file && !duplicate && savedHash && savedHash===hash &&
+                <ClaimsAlertBanner tone="warning" message="توجد نسخة محفوظة من هذا الملف. راجع المطالبة قبل إضافة البنود." />}
             {draft && file && (
                 <>
                     {draft.kind === 'harmony-photo' && (
@@ -150,8 +168,13 @@ export default function ClaimStatementImport({lab, busy, typedTotal, knownHashes
                                         <button type="button" className={claimsButtonSecondary} onClick={()=>{setContrast(!contrast);}}>تباين</button>
                                     </div>
                                     <div className="max-h-[32rem] overflow-auto" ref={imageScroller}>
-                                        <img alt="صورة الشيت" src={preview} className="mx-auto max-w-none"
-                                            style={{width:zoom+'%',transform:`rotate(${rotation}deg)`,filter:contrast?'grayscale(1) contrast(1.65)':undefined}} />
+                                        <div className="relative mx-auto" style={{width:zoom+'%',aspectRatio:sideways?1/photoRatio:photoRatio}}>
+                                            <img alt="صورة الشيت" src={preview} className="absolute left-1/2 top-1/2 max-w-none"
+                                                onLoad={event=>setPhotoRatio(event.currentTarget.naturalWidth/event.currentTarget.naturalHeight)}
+                                                style={{width:(sideways?100*photoRatio:100)+'%',
+                                                    transform:`translate(-50%, -50%) rotate(${rotation}deg)`,
+                                                    filter:contrast?'grayscale(1) contrast(1.65)':undefined}} />
+                                        </div>
                                     </div>
                                     <p className="text-xs">السطر المحدد {currentRow+1}</p>
                                 </>
@@ -170,6 +193,7 @@ export default function ClaimStatementImport({lab, busy, typedTotal, knownHashes
                                     <th>{index+1}</th>
                                     {textColumns.filter(([key])=>key!=='serial'||policy.serial).map(([key,label])=><td key={key} className={row.aiFields?.[key] ? 'bg-amber-50' : ''}>
                                         <input className="min-w-24 w-full border p-1" aria-label={`${label} ${index+1}`} title={row.aiFields?.[key]?'قراءة أولية تحتاج مراجعة':undefined}
+                                            placeholder={key==='date'?'يوم/شهر':undefined}
                                             value={row[key]} onChange={e=>patchRow(index,{[key]:e.target.value})} />
                                     </td>)}
                                     {numberColumns.map(([key,label])=><td key={key} className={row.aiFields?.[key] ? 'bg-amber-50' : ''}>
