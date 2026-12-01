@@ -257,3 +257,13 @@ export async function groupClaimLines(claimId: string, lineIds: string[]) {
         .update({review_group_id:crypto.randomUUID()}).eq('claim_id',claimId).in('id',lineIds);
     if (error) throw error;
 }
+
+export async function acceptHighConfidenceMatches(claimId: string): Promise<number> {
+    const {data,error} = await supabase.rpc('accept_lab_claim_high_matches',{p_claim:claimId});
+    if (error) throw error;
+    return data;
+}
+
+export async function refreshClaimMatches(claimId: string) {
+    return writeClaimSuggestion(claimId,crypto.randomUUID(),'generate',null,null,null,'مطابقة بنود المستند المستورد');
+}

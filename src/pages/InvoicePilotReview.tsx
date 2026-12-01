@@ -20,12 +20,14 @@ import {
 } from 'lucide-react';
 import { db, type Order, type Supplier } from '../services/db';
 import {
+    acceptHighConfidenceMatches,
     addClaimLine,
     createClaim,
     groupClaimLines,
     importClaimLines,
     listClaims,
     loadClaim,
+    refreshClaimMatches,
     saveClaimDecision,
     updateClaimStatus,
     uploadClaimFile,
@@ -37,6 +39,7 @@ import {
     type DecisionDetails,
     type DecisionType,
 } from '../services/supabase/labClaims';
+import { claimLabPolicy, piasters, type ImportLine } from '../lib/claimImport/model';
 import { renderInvoiceCloseoutReport } from '../lib/invoiceCloseoutReport';
 import { groupCompetingInvoiceLines } from '../lib/invoiceRepeatReview';
 import { createTryInDraft } from '../lib/invoiceTryInDraft';
@@ -44,6 +47,7 @@ import ClaimCostApplyPreview from '../components/finance/ClaimCostApplyPreview';
 import LabClaimAccounting from '../components/finance/LabClaimAccounting';
 import ClaimIntelligence from '../components/finance/ClaimIntelligence';
 import { ClaimAttachments, SourceDocument } from '../components/finance/ClaimAttachments';
+import { ClaimReviewTabs, type ClaimReviewTab } from '../components/finance/ClaimReviewTabs';
 import ClaimStatementImport from '../components/finance/ClaimStatementImport';
 import ClaimFinancialApply from '../components/finance/ClaimFinancialApply';
 import {
@@ -115,6 +119,9 @@ export default function InvoicePilotReview() {
     const [claims, setClaims] = useState<Claim[]>([]);
     const [suppliers, setSuppliers] = useState<Supplier[]>([]);
     const [selected, setSelected] = useState('');
+    const [newLab, setNewLab] = useState('');
+    const [newMonth, setNewMonth] = useState('');
+    const [newTotal, setNewTotal] = useState('');
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
@@ -141,21 +148,23 @@ export default function InvoicePilotReview() {
     const claim = claims.find((item) => item.id === selected);
     const labName = (id: string) => suppliers.find((item) => item.id === id)?.name ?? 'معمل خارجي';
 
-    async function onCreate(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
-        const fields = new FormData(event.currentTarget);
+    async function onCreate(file: File, total: number, rows: ImportLine[], serial: boolean) {
+        const claimTotal = piasters(newTotal);
+        if (!newLab || !/^\d{4}-\d{2}$/.test(newMonth) || claimTotal === null) {
+            throw new Error('اختر المعمل والشهر وأدخل إجمالي المطالبة.');
+        }
         setBusy(true);
         setError('');
         try {
-            const next = await createClaim(
-                String(fields.get('lab') ?? ''),
-                String(fields.get('month') ?? ''),
-                moneyInput(fields.get('total')),
-            );
-            setClaims((previous) => [next, ...previous]);
+            let next = claims.find(item=>item.lab_id===newLab && item.period===newMonth+'-01');
+            if (!next) {
+                const created = await createClaim(newLab,newMonth,claimTotal/100);
+                setClaims(previous=>[created,...previous]);
+                next = created;
+            }
+            await importClaimLines(next,file,total,rows,serial);
+            await refreshClaimMatches(next.id).catch(()=>setError('تم حفظ البنود. أعد تشغيل اقتراحات المطابقة من صفحة المراجعة.'));
             setSelected(next.id);
-        } catch {
-            setError('تعذر إنشاء المطالبة. تأكد من بياناتها ومن عدم وجود مطالبة لنفس المعمل والشهر.');
         } finally {
             setBusy(false);
         }
@@ -205,12 +214,11 @@ export default function InvoicePilotReview() {
                                     <PlusCircle className="h-5 w-5 text-primary-600" />
                                     إنشاء مطالبة جديدة
                                 </span>
-                                <span className="text-xs font-medium text-surface-500">اضغط لفتح النموذج</span>
-                            </summary>
-                            <form className="mt-4 grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4" onSubmit={onCreate}>
+                              </summary>
+                            <div className="mt-4 grid items-end gap-3 sm:grid-cols-3">
                                 <label className="text-xs font-semibold text-surface-700">
                                     المعمل
-                                    <select className={claimsFieldClass + ' mt-1'} name="lab" required defaultValue="">
+                                    <select className={claimsFieldClass + ' mt-1'} value={newLab} onChange={event=>setNewLab(event.target.value)}>
                                         <option value="">اختر المعمل</option>
                                         {suppliers
                                             .filter(
@@ -227,7 +235,7 @@ export default function InvoicePilotReview() {
                                 </label>
                                 <label className="text-xs font-semibold text-surface-700">
                                     شهر الشغل
-                                    <input className={claimsFieldClass + ' mt-1'} type="month" name="month" required />
+                                    <input className={claimsFieldClass + ' mt-1'} type="month" value={newMonth} onChange={event=>setNewMonth(event.target.value)} />
                                 </label>
                                 <label className="text-xs font-semibold text-surface-700">
                                     إجمالي المستند (ج.م)
@@ -236,14 +244,15 @@ export default function InvoicePilotReview() {
                                         type="number"
                                         min="0"
                                         step="0.01"
-                                        name="total"
+                                        value={newTotal} onChange={event=>setNewTotal(event.target.value)}
                                     />
                                 </label>
-                                <button type="submit" className={claimsButtonPrimary + ' w-full'} disabled={busy}>
-                                    <PlusCircle className="h-4 w-4" />
-                                    <span>إنشاء مطالبة</span>
-                                </button>
-                            </form>
+                            </div>
+                            {newLab && newMonth && piasters(newTotal) !== null && (
+                                <ClaimStatementImport key={newLab+'-'+newMonth} lab={labName(newLab)} busy={busy}
+                                    typedTotal={claimLabPolicy(labName(newLab)).kind==='harmony-photo' ? undefined : (piasters(newTotal) ?? undefined)}
+                                    onSave={onCreate} />
+                            )}
                         </details>
 
                         <section className={claimsCardClass + ' space-y-3'} aria-label="قائمة المطالبات">
@@ -322,6 +331,7 @@ function ClaimReview({
     const [groupMode, setGroupMode] = useState(false);
     const [showCostPreview, setShowCostPreview] = useState(false);
     const [monthLocked, setMonthLocked] = useState(false);
+    const [tab,setTab] = useState<ClaimReviewTab>('lines');
     const [claimBalance, setClaimBalance] = useState<{ paid: number; remainder: number }>();
     const [suggestedChoice, setSuggestedChoice] = useState<{ lineId: string; orderId: string }>();
     const [showStickySummary, setShowStickySummary] = useState(false);
@@ -359,14 +369,14 @@ function ClaimReview({
         return () => observer.disconnect();
     }, [data]);
 
-    async function run(action: () => Promise<void>, success: string) {
+    async function run(action: () => Promise<void | string>, success: string) {
         setBusy(true);
         setError('');
         setFeedback('');
         try {
-            await action();
+            const message=await action();
             setData(await loadClaim(claim));
-            setFeedback(success);
+            setFeedback(message ?? success);
         } catch {
             setError('تعذر تنفيذ الإجراء. أعد فتح المطالبة للتحقق من آخر حالة قبل المحاولة.');
         } finally {
@@ -487,6 +497,8 @@ function ClaimReview({
 
     return (
         <div className="space-y-5">
+            <ClaimReviewTabs current={tab} onChange={setTab} />
+            <div hidden={tab!=='lines'} id="claim-panel-lines" role="tabpanel" aria-labelledby="claim-tab-lines" className="space-y-5">
             {/* Compact Sticky Month Summary — appears ONLY after the main summary card scrolls out of view */}
             {showStickySummary && (
                 <div
@@ -625,7 +637,17 @@ function ClaimReview({
                 )}
             </section>
 
+            {!monthLocked && claim.status!=='reviewed' && lines.some(line=>!line.matched_order_id) && (
+                <button type="button" className={claimsButtonSecondary} disabled={busy} onClick={()=>{
+                    if (!window.confirm('تأكيد روابط البنود عالية الثقة. سيظل قرار المبلغ مستقلًا.')) return;
+                    void run(async ()=>{
+                        const count=await acceptHighConfidenceMatches(claim.id);
+                        return count ? `تم ربط ${count} بند.` : 'لا توجد روابط عالية الثقة جاهزة.';
+                    },'');
+                }}>قبول كل المطابقات عالية الثقة</button>
+            )}
             <ClaimIntelligence
+                key={data.lines.length}
                 claim={claim}
                 activeId={active?.id ?? ''}
                 matched={lines.filter((line) => accepted(line) !== null && accepted(line) === line.claimed_amount).length}
@@ -639,15 +661,6 @@ function ClaimReview({
                     openGroup([lineId]);
                     requestAnimationFrame(() => reviewArea.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
                 }}
-            />
-
-            <LabClaimAccounting
-                claim={claim}
-                lab={lab}
-                lines={data.lines}
-                revision={data}
-                onLock={setMonthLocked}
-                onBalance={setClaimBalance}
             />
 
             {data.datedOrders.length > 0 && (
@@ -678,8 +691,13 @@ function ClaimReview({
                     knownHashes={data.files.filter(file=>data.lines.some(line=>line.source_file_id===file.id)).flatMap(file=>file.sha256?[file.sha256]:[])}
                     onSave={async (file,total,rows,serial)=>{
                         await importClaimLines(claim,file,total,rows,serial);
+                        try {
+                            await refreshClaimMatches(claim.id);
+                            setFeedback('تم حفظ البنود وتحديث اقتراحات المطابقة.');
+                        } catch {
+                            setFeedback('تم حفظ البنود. أعد تشغيل اقتراحات المطابقة.');
+                        }
                         setData(await loadClaim(claim));
-                        setFeedback('تم حفظ بنود المستند للمراجعة.');
                     }} />
             )}
             <ClaimAttachments files={data.files} />
@@ -961,6 +979,19 @@ function ClaimReview({
                         />
                     )}
                 </div>
+            </div>
+            </div>
+            <div hidden={tab==='lines'} id={'claim-panel-'+(tab==='month'?'month':'accounts')} role="tabpanel" aria-labelledby={'claim-tab-'+(tab==='month'?'month':'accounts')}>
+            <LabClaimAccounting
+                claim={claim}
+                lab={lab}
+                lines={data.lines}
+                revision={data}
+                view={tab==='month'?'month':'accounts'}
+                onLock={setMonthLocked}
+                onBalance={setClaimBalance}
+            />
+
             </div>
         </div>
     );

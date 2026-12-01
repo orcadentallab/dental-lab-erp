@@ -22,6 +22,8 @@ export default function ClaimStatementImport({lab, busy, typedTotal, knownHashes
     const [sheetTotal,setSheetTotal] = useState('');
     const [sheet,setSheet] = useState(1);
     const [reading,setReading] = useState(false);
+    const [saving,setSaving] = useState(false);
+    const saveLock = useRef(false);
     const [message,setMessage] = useState('');
     const [hash,setHash] = useState('');
     const [preview,setPreview] = useState('');
@@ -95,7 +97,9 @@ export default function ClaimStatementImport({lab, busy, typedTotal, knownHashes
     }
 
     async function save() {
-        if (!file || !draft || total === null || duplicate || issues.length) return;
+        if (saveLock.current || !verified || !file || !draft || total === null || duplicate || issues.length) return;
+        saveLock.current = true;
+        setSaving(true);
         try {
             setMessage('');
             await onSave(file,total,draft.lines,policy.serial);
@@ -105,6 +109,9 @@ export default function ClaimStatementImport({lab, busy, typedTotal, knownHashes
         } catch (error) {
             const detail = typeof error === 'object' && error && 'message' in error ? String(error.message) : '';
             setMessage(detail || 'تعذر حفظ البنود. أعِد فتح المطالبة للتحقق قبل المحاولة.');
+        } finally {
+            saveLock.current = false;
+            setSaving(false);
         }
     }
 
@@ -112,7 +119,7 @@ export default function ClaimStatementImport({lab, busy, typedTotal, knownHashes
         <section className={claimsCardClass + ' space-y-3'} aria-label="استيراد بنود المطالبة">
             <label className="block text-sm font-semibold">
                 مستند المطالبة
-                <input type="file" accept="application/pdf,image/jpeg,image/png" className={claimsFieldClass + ' mt-1'}
+                <input type="file" disabled={saving} accept="application/pdf,image/jpeg,image/png" className={claimsFieldClass + ' mt-1'}
                     onChange={event => void selectFile(event.target.files?.[0])} />
             </label>
             {typedTotal === undefined && <label className="block text-sm font-semibold">
@@ -190,7 +197,7 @@ export default function ClaimStatementImport({lab, busy, typedTotal, knownHashes
                     <p>مجموع البنود {formatEgp(draft.lines.reduce((sum,row)=>sum+(row.charge??0),0)/100)}</p>
                     {issues.length>0 && <ul className="text-sm text-red-800">{issues.map(issue=><li key={issue}>{issue}</li>)}</ul>}
                     <label className="flex gap-2 text-sm"><input type="checkbox" checked={verified} onChange={e=>setVerified(e.target.checked)} /> راجعت البنود والإجمالي مع المستند</label>
-                    <button type="button" className={claimsButtonPrimary} disabled={busy||duplicate||issues.length>0||!verified} onClick={()=>void save()}>حفظ البنود للمراجعة</button>
+                    <button type="button" className={claimsButtonPrimary} disabled={busy||saving||duplicate||issues.length>0||!verified} onClick={()=>void save()}>حفظ البنود للمراجعة</button>
                 </>
             )}
         </section>

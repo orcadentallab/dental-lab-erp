@@ -113,11 +113,13 @@ export default function LabClaimAccounting({
     revision,
     onLock,
     onBalance,
+    view,
 }: {
     claim: Claim;
     lab: string;
     lines: ClaimLine[];
     revision: object;
+    view: 'accounts' | 'month';
     onLock: (locked: boolean) => void;
     onBalance: (balance: { paid: number; remainder: number }) => void;
 }) {
@@ -332,6 +334,7 @@ export default function LabClaimAccounting({
                 </div>
             )}
 
+            <div hidden={view!=='accounts'}>
             <details
                 open
                 className="space-y-4 rounded-2xl border border-surface-200/80 bg-surface-50/40 p-4"
@@ -543,7 +546,9 @@ export default function LabClaimAccounting({
                     </ul>
                 )}
             </details>
+            </div>
 
+            <div hidden={view!=='month'} className="space-y-4">
             <div className="grid gap-3 md:grid-cols-2">
                 <details className="space-y-3 rounded-2xl border border-surface-200/80 bg-surface-50/40 p-4">
                     <summary className="flex cursor-pointer items-center justify-between text-sm font-bold text-surface-900">
@@ -716,6 +721,8 @@ export default function LabClaimAccounting({
                     </button>
                 </form>
             )}
+
+            </div>
 
             {(moneyRequest || monthRequest) && (
                 <div
