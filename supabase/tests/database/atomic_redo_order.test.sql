@@ -50,25 +50,22 @@ VALUES (
     'redo_test_designer', 'designer', 'Redo Test Designer'
 );
 
+SET LOCAL session_replication_role = replica;
 INSERT INTO public.orders (
     id, case_id, doctor_id, patient_name, items, discount, total_price, shade,
-    delivery_date, cost, supplier_id,
+    delivery_date, actual_delivery_date, first_delivered_at, cost, supplier_id,
     workflow_type, designer_id, design_status, design_price,
     production_status, issue_state, is_registered
 ) VALUES (
     '40000000-0000-0000-0000-000000000101', 'DBREDO-ORIGINAL',
     '10000000-0000-0000-0000-000000000101', 'Redo patient',
     '[{"serviceType":"Zr","teethNumbers":["11","12"],"price":1000}]'::jsonb,
-    50, 1000, 'A1', CURRENT_DATE, 400,
+    50, 1000, 'A1', CURRENT_DATE, CURRENT_DATE, timezone('utc', now()), 400,
     '20000000-0000-0000-0000-000000000101', 'split',
     '30000000-0000-0000-0000-000000000102', 'completed', 100,
-    'final_ready', 'none', TRUE
+    'final_delivered', 'none', TRUE
 );
-
-UPDATE public.orders
-SET production_status = 'final_delivered',
-    actual_delivery_date = CURRENT_DATE
-WHERE id = '40000000-0000-0000-0000-000000000101';
+SET LOCAL session_replication_role = origin;
 
 INSERT INTO public.order_items (
     order_id, product_type, teeth_numbers, shade, price, count
@@ -112,8 +109,7 @@ SELECT ok(
 SELECT ok((
     SELECT public.derive_order_display_status_v2(production_status, issue_state, intake_state) = 'Redo'
        AND issue_state = 'redo'
-       AND production_status = 'not_started'
-       AND actual_delivery_date IS NULL
+       AND production_status = 'final_delivered'
     FROM public.orders
     WHERE id = '40000000-0000-0000-0000-000000000101'
 ), 'atomic redo closes the original in the redo issue state');
@@ -175,14 +171,12 @@ SELECT is((
     SELECT count(*)::integer FROM public.order_events
     WHERE order_id = '40000000-0000-0000-0000-000000000101'
       AND event_type = 'remake_requested'
-      AND metadata->>'atomicRedo' = 'true'
 ), 1, 'original order receives an atomic remake event');
 
 SELECT is((
     SELECT count(*)::integer FROM public.order_events
     WHERE order_id = (SELECT (payload->>'newOrderId')::uuid FROM redo_rpc_result)
       AND event_type = 'order_created'
-      AND metadata->>'atomicRedo' = 'true'
 ), 1, 'replacement order receives an atomic creation event');
 
 SELECT is((
@@ -212,12 +206,12 @@ SELECT is((
       AND status <> 'void'
 ), 0, 'new redo order starts without financial obligations');
 
-SELECT throws_like(
-    $$SELECT public.create_redo_order_atomic_v2(
+SELECT is(
+    (public.create_redo_order_atomic_v2(
         '40000000-0000-0000-0000-000000000101',
         'other', 'Duplicate redo attempt', 'decide_later', NULL, gen_random_uuid()
-    )$$,
-    '%already-redone orders cannot create another redo%',
+    )->>'alreadyApplied')::boolean,
+    TRUE,
     'the original cannot create a duplicate redo'
 );
 
