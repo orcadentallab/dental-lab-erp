@@ -266,6 +266,8 @@ export interface Order {
     quotedShippingFee?: number | null;
     id: string; // Internal ID
     caseId: string; // Generated ID
+    externalSheetNumber?: string;
+    externalSheetSupplierId?: string;
     doctorId: string;
     branchName?: string; // Selected branch for this order
     patientName: string;

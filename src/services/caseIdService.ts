@@ -1,5 +1,6 @@
 import { type Doctor, db } from './db';
 import { generateCaseId, getCaseIdYearRange } from '../utils/caseId';
+import { normalizeSheetNumber } from '../utils/externalSheetReference';
 
 function resolveCaseOwner(doctor: Doctor, doctors: Doctor[]) {
     const ownerDoctor = doctor.parentId
@@ -41,9 +42,14 @@ async function getNextYearlySequence(doctorIds: string[], date = new Date()): Pr
 export async function generateNextCaseIdForDoctor(
     doctor: Doctor,
     doctors: Doctor[],
-    date = new Date()
+    date = new Date(),
+    externalSheetNumber?: string
 ): Promise<string> {
     const { ownerDoctor, relatedDoctorIds } = resolveCaseOwner(doctor, doctors);
+    if (externalSheetNumber !== undefined) {
+        const base = generateCaseId(ownerDoctor.doctorCode || 'UKN', 1, date);
+        return base.replace(/[^-]+$/, normalizeSheetNumber(externalSheetNumber));
+    }
     const yearlySequence = await getNextYearlySequence(relatedDoctorIds, date);
     return generateCaseId(ownerDoctor.doctorCode || 'UKN', yearlySequence, date);
 }

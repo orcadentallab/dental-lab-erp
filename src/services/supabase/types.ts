@@ -51,6 +51,8 @@ export interface DbOrder {
     quoted_shipping_fee?: number | null;
     id: string;
     case_id: string;
+    external_sheet_number?: string | null;
+    external_sheet_supplier_id?: string | null;
     doctor_id: string;
     branch_name?: string | null;
     delivery_address?: string | null;

@@ -1,5 +1,6 @@
 import { supabase } from '../../lib/supabase';
 import { previewInvoiceMatches, type InvoicePilotCandidate } from '../../lib/invoiceMatchingPreview';
+import type { ImportLine } from '../../lib/claimImport/model';
 import { db } from '../db';
 
 export type ClaimStatus = 'draft' | 'in_review' | 'reviewed';
@@ -14,6 +15,7 @@ export interface Claim {
 export interface ClaimFile {
     id: string;
     storage_path: string;
+    sha256?: string;
     original_name: string;
     mime: string;
 }
@@ -129,7 +131,7 @@ export async function loadClaim({ id, lab_id, period }: Pick<Claim, 'id' | 'lab_
     nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
     const [lines, files, datedOrders] = await Promise.all([
         supabase.from('lab_claim_lines').select('*').eq('claim_id', id).order('line_no'),
-        supabase.from('lab_claim_files').select('id,storage_path,original_name,mime').eq('claim_id', id).order('uploaded_at'),
+        supabase.from('lab_claim_files').select('id,storage_path,original_name,mime,sha256').eq('claim_id', id).order('uploaded_at'),
         supabase.from('orders').select('id,case_id,patient_name,accounting_delivery_date,lab_cost')
             .eq('supplier_id', lab_id).eq('is_deleted', false)
             .gte('accounting_delivery_date', period).lt('accounting_delivery_date', nextMonth.toISOString().slice(0, 10))
@@ -168,12 +170,16 @@ export async function signedClaimFile(file: ClaimFile) {
     return data.signedUrl;
 }
 
+export async function claimFileHash(file: File) {
+    const hash = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2,'0')).join('');
+}
+
 export async function uploadClaimFile(claimId: string, file: File) {
     if (!['application/pdf','image/jpeg','image/png'].includes(file.type) || file.size === 0 || file.size > 20 * 1024 * 1024) {
         throw new Error('استخدم PDF أو JPG أو PNG بحجم أقل من ٢٠ ميجابايت.');
     }
-    const hash = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-    const sha256 = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2,'0')).join('');
+    const sha256 = await claimFileHash(file);
     const path = claimId + '/' + sha256;
     const upload = await supabase.storage.from(bucket).upload(path, file, {contentType:file.type, upsert:false});
     if (upload.error && !('statusCode' in upload.error && String(upload.error.statusCode) === '409')) throw upload.error;
@@ -181,6 +187,26 @@ export async function uploadClaimFile(claimId: string, file: File) {
         claim_id:claimId, storage_path:path, original_name:file.name, mime:file.type, sha256,
     }, { onConflict:'claim_id,sha256', ignoreDuplicates:true });
     if (error) throw error;
+    const saved = await supabase.from('lab_claim_files').select('id').eq('claim_id', claimId).eq('sha256', sha256).single();
+    if (saved.error) throw saved.error;
+    return saved.data.id;
+}
+
+export async function importClaimLines(claim: Claim, file: File, total: number, lines: ImportLine[], useSerial: boolean) {
+    const id = await uploadClaimFile(claim.id, file);
+    const {error} = await supabase.rpc('import_lab_claim_lines', {
+        p_claim:claim.id, p_file:id, p_total:total,
+        p_rows:lines.map((row,index) => ({
+            amount:row.charge,
+            raw:{
+                patientName:row.patient.trim(), service:row.service.trim(), units:row.units,
+                date:row.date || undefined, externalReference:useSerial ? row.serial.trim() || undefined : undefined,
+                sourceLineNo:row.sourceRow ?? index+1, sourceWarning:row.notes || undefined, includedTryIn:row.included,
+                teeth:row.teeth || undefined, importAmounts:{unitPrice:row.unitPrice,gross:row.gross,discount:row.discount},
+            },
+        })),
+    });
+    if(error) throw error;
 }
 
 async function suggest(claim: Claim, raw: ClaimLineText, amount: number | null) {

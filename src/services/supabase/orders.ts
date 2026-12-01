@@ -999,6 +999,8 @@ function dbToOrder(dbOrder: DbOrderWithRelations): Order {
     return {
         id: dbOrder.id,
         caseId: dbOrder.case_id,
+        externalSheetNumber: dbOrder.external_sheet_number || undefined,
+        externalSheetSupplierId: dbOrder.external_sheet_supplier_id || undefined,
         doctorId: dbOrder.doctor_id,
         branchName: dbOrder.branch_name || undefined,
         patientName: dbOrder.patient_name,
@@ -1077,6 +1079,7 @@ function dbToOrder(dbOrder: DbOrderWithRelations): Order {
 function orderToDb(order: Omit<Order, 'id' | 'createdAt'>): Omit<DbOrderInsert, 'status'> {
     return {
         case_id: order.caseId,
+        ...(order.externalSheetNumber ? { external_sheet_number: order.externalSheetNumber, external_sheet_supplier_id: order.externalSheetSupplierId } : {}),
         doctor_id: order.doctorId,
         branch_name: order.branchName || null,
         patient_name: order.patientName,

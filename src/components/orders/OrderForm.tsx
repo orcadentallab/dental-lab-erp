@@ -2,6 +2,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { db, type Doctor, type Order, type Service, type ServiceFamily, type OrderItem, type User, type Supplier } from '../../services/db';
 import { generateNextCaseIdForDoctor } from '../../services/caseIdService';
+import { requiresExternalSheetNumber, normalizeSheetNumber, SHEET_NUMBER_REQUIRED_MESSAGE } from '../../utils/externalSheetReference';
 import { getPostedOrderShippingFee } from '../../services/financeService';
 import { Plus, Trash2, AlertTriangle, Truck, Settings, Link as LinkIcon, Box, DollarSign, X, CheckCircle, Image, Lock, Printer } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -314,6 +315,8 @@ export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, o
     const [deliveryDate, setDeliveryDate] = useState(initialData?.deliveryDate || getDefaultDate());
     const [instructions, setInstructions] = useState(initialData?.instructions || '');
     const [selectedSupplier, setSelectedSupplier] = useState(initialData?.supplierId || '');
+    const [sheetNumbers,setSheetNumbers]=useState<Record<string,string>>({});
+    const needsSheetNumber=!initialData && requiresExternalSheetNumber(suppliers.find(s=>s.id===selectedSupplier)?.name || '');
     const [executionMode, setExecutionMode] = useState<'internal' | 'external'>(
         !initialData || (initialData.supplierId && !isExplicitProductionRoute(initialData.routeOverrideId)) ? 'external' : 'internal'
     );
@@ -773,12 +776,14 @@ export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, o
 
         setIsSubmitting(true);
         try {
+            const sheetNumber=executionMode==='external' && needsSheetNumber ? normalizeSheetNumber(sheetNumbers[selectedSupplier] || '') : undefined;
             const caseId = initialData?.caseId || (finalDoctor
-                ? await generateNextCaseIdForDoctor(finalDoctor, doctors)
+                ? await generateNextCaseIdForDoctor(finalDoctor, doctors, new Date(), sheetNumber)
                 : 'UNKNOWN');
 
             const payload = {
                 caseId,
+                ...(!initialData && sheetNumber ? {externalSheetNumber:sheetNumber,externalSheetSupplierId:selectedSupplier}:{}),
                 doctorId: activeDoctorId,
                 branchName: branchName || undefined,
                 patientName,
@@ -1474,6 +1479,7 @@ export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, o
                                         <option value="">اختر المعمل الخارجي...</option>
                                         {visibleSuppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                                     </select>
+{needsSheetNumber && <div className="mt-4 rounded-xl border border-teal-300 bg-teal-50 p-4"><label htmlFor="external-sheet-number" className="font-bold text-teal-950">رقم الحالة في شيت المعمل الخارجي <span className="text-red-700">*</span></label><input id="external-sheet-number" inputMode="numeric" required value={sheetNumbers[selectedSupplier] || ''} onChange={e=>setSheetNumbers(previous=>({...previous,[selectedSupplier]:e.target.value}))} onInvalid={e=>e.currentTarget.setCustomValidity(SHEET_NUMBER_REQUIRED_MESSAGE)} onInput={e=>e.currentTarget.setCustomValidity('')} className="block w-full border rounded-lg bg-white p-3 mt-2" placeholder="مثال: 614"/></div>}
                                     {!selectedSupplier && hasTriedSubmit && (
                                         <p className="text-[10px] text-red-600 font-bold">يرجى اختيار المعمل الخارجي</p>
                                     )}

@@ -23,6 +23,7 @@ import {
     addClaimLine,
     createClaim,
     groupClaimLines,
+    importClaimLines,
     listClaims,
     loadClaim,
     saveClaimDecision,
@@ -43,6 +44,7 @@ import ClaimCostApplyPreview from '../components/finance/ClaimCostApplyPreview';
 import LabClaimAccounting from '../components/finance/LabClaimAccounting';
 import ClaimIntelligence from '../components/finance/ClaimIntelligence';
 import { ClaimAttachments, SourceDocument } from '../components/finance/ClaimAttachments';
+import ClaimStatementImport from '../components/finance/ClaimStatementImport';
 import ClaimFinancialApply from '../components/finance/ClaimFinancialApply';
 import {
     ClaimsAlertBanner,
@@ -671,6 +673,15 @@ function ClaimReview({
                 </section>
             )}
 
+            {!monthLocked && claim.status !== 'reviewed' && (
+                <ClaimStatementImport lab={lab} busy={busy}
+                    knownHashes={data.files.filter(file=>data.lines.some(line=>line.source_file_id===file.id)).flatMap(file=>file.sha256?[file.sha256]:[])}
+                    onSave={async (file,total,rows,serial)=>{
+                        await importClaimLines(claim,file,total,rows,serial);
+                        setData(await loadClaim(claim));
+                        setFeedback('تم حفظ بنود المستند للمراجعة.');
+                    }} />
+            )}
             <ClaimAttachments files={data.files} />
 
             {!monthLocked && (
