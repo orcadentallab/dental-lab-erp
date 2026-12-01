@@ -1,4 +1,5 @@
 import { getDoctorReceivableAmount, getEffectiveOrderDisplayStatus, getOfficialStatementDate, isDoctorStatementIncluded } from '../../constants/orderLifecycle';
+import { deriveOrderDisplayStatusV2 } from '../../constants/orderDerivedStatusV2';
 import { ErrorHandler } from '../../lib/errorHandler';
 import type { Adjustment } from '../financeService';
 import type { Order } from '../db';
@@ -132,7 +133,7 @@ type OrderRow = {
     doctor_id: string | null;
     supplier_id: string | null;
     designer_id: string | null;
-    status: string;
+    intake_state: string | null;
     total_price: number | null;
     cost: number | null;
     design_price: number | null;
@@ -211,13 +212,14 @@ function getDoctorSummaryId(doctorId: string, parentByDoctorId: Map<string, stri
 }
 
 function toLifecycleOrder(row: OrderRow) {
+    const derivedStatus = deriveOrderDisplayStatusV2(row.production_status, row.issue_state, row.intake_state);
     return {
         id: row.id,
         caseId: row.case_id || row.id,
         doctorId: row.doctor_id || '',
         supplierId: row.supplier_id || undefined,
         designerId: row.designer_id || undefined,
-        status: row.status as Order['status'],
+        status: (derivedStatus === 'Redo' ? 'Doctor Rejected' : (derivedStatus ?? undefined)) as Order['status'],
         totalPrice: row.total_price || 0,
         cost: row.cost || 0,
         designPrice: row.design_price || undefined,
@@ -358,7 +360,7 @@ export async function previewFinancialReconciliation(
         ] = await Promise.all([
             supabase.from('doctors').select('id, name, parent_id, is_center'),
             supabase.from('suppliers').select('id, name'),
-            fetchAllRows<OrderRow>('orders', 'id, case_id, doctor_id, supplier_id, designer_id, status, total_price, cost, design_price, manual_cost, workflow_type, design_status, delivery_date, accounting_delivery_date, actual_delivery_date, first_delivered_at, first_delivered_source, created_at, is_archived, is_deleted, rejected_lab_cost, rejected_designer_cost, rejection_doctor_decision, rejected_doctor_amount, rejection_financial_review_status, production_status, issue_state'),
+            fetchAllRows<OrderRow>('orders', 'id, case_id, doctor_id, supplier_id, designer_id, intake_state, total_price, cost, design_price, manual_cost, workflow_type, design_status, delivery_date, accounting_delivery_date, actual_delivery_date, first_delivered_at, first_delivered_source, created_at, is_archived, is_deleted, rejected_lab_cost, rejected_designer_cost, rejection_doctor_decision, rejected_doctor_amount, rejection_financial_review_status, production_status, issue_state'),
             fetchAllRows<TransactionRow>('transactions', 'id, type, amount, date, category, description, entity_id, entity_type'),
             fetchAllRows<ObligationRow>('financial_obligations', 'order_id, entity_type, entity_id, direction, trigger_type, net_amount, trigger_date, status, source'),
             fetchAllRows<Adjustment>('adjustments', 'entity_type, entity_id, amount, type, date'),

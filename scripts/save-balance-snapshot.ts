@@ -14,33 +14,6 @@
 
 import { readFileSync, existsSync, writeFileSync, mkdirSync } from 'fs';
 import { join } from 'path';
-import { createClient } from '@supabase/supabase-js';
-
-// ─── Load .env ────────────────────────────────────────────────────────────────
-function loadEnv(filePath: string) {
-    if (!existsSync(filePath)) return;
-    for (const line of readFileSync(filePath, 'utf-8').split('\n')) {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith('#')) continue;
-        const eqIdx = trimmed.indexOf('=');
-        if (eqIdx === -1) continue;
-        const key = trimmed.slice(0, eqIdx).trim();
-        const val = trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, '');
-        process.env[key] = process.env[key] ?? val;
-    }
-}
-loadEnv(join(process.cwd(), '.env'));
-loadEnv(join(process.cwd(), '.env.local'));
-
-const SUPABASE_URL = process.env.VITE_SUPABASE_URL || '';
-const SUPABASE_KEY = process.env.VITE_SUPABASE_ANON_KEY || '';
-
-if (!SUPABASE_URL || !SUPABASE_KEY) {
-    console.error('❌ Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY in .env');
-    process.exit(1);
-}
-
-const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface EntityBalance {
@@ -127,57 +100,14 @@ function getDesignerCost(order: any): number {
 // ─── Data Fetching ─────────────────────────────────────────────────────────────
 
 async function fetchAll() {
-    console.log('⏳ جاري سحب البيانات من Supabase...\n');
-
-    const [
-        doctorsRes,
-        suppliersRes,
-        designersRes,
-        ordersRes,
-        transactionsRes,
-        adjustmentsRes,
-    ] = await Promise.all([
-        supabase.from('doctors').select('id, name, parent_id').order('name'),
-        supabase.from('suppliers').select('id, name').order('name'),
-        supabase.from('users').select('id, name, role, custom_permissions').order('name'),
-        supabase.from('orders').select(
-            'id, doctor_id, supplier_id, designer_id, status, workflow_type, ' +
-            'design_status, total_price, cost, design_price, rejected_lab_cost'
-        ).order('created_at', { ascending: false }),
-        supabase.from('transactions').select(
-            'id, type, amount, entity_type, entity_id, date'
-        ).order('date', { ascending: false }),
-        supabase.from('adjustments').select(
-            'id, type, amount, entity_type, entity_id'
-        ),
-    ]);
-
-    const errors = [
-        doctorsRes.error, suppliersRes.error, designersRes.error,
-        ordersRes.error, transactionsRes.error, adjustmentsRes.error,
-    ].filter(Boolean);
-
-    if (errors.length > 0) {
-        console.error('❌ أخطاء في سحب البيانات:');
-        errors.forEach(e => console.error(' -', e?.message));
-        process.exit(1);
+    const path = process.env.PHASE6_PRIVATE_BALANCE_ARCHIVE;
+    if (!path) throw new Error('Set PHASE6_PRIVATE_BALANCE_ARCHIVE to the private archive JSON export.');
+    const archive = JSON.parse(readFileSync(path, 'utf-8')) as Record<string, unknown>;
+    const keys = ['doctors', 'suppliers', 'designers', 'orders', 'transactions', 'adjustments'] as const;
+    if (archive.format !== 'phase6-balance-v1' || keys.some(key => !Array.isArray(archive[key]))) {
+        throw new Error('Invalid Phase 6 balance archive.');
     }
-
-    // Filter designers (users with designer role)
-    const allUsers = (designersRes.data || []) as any[];
-    const designers = allUsers.filter(u =>
-        u.role === 'designer' ||
-        (u.custom_permissions && JSON.stringify(u.custom_permissions).includes('designer'))
-    );
-
-    return {
-        doctors: (doctorsRes.data || []) as any[],
-        suppliers: (suppliersRes.data || []) as any[],
-        designers,
-        orders: (ordersRes.data || []) as any[],
-        transactions: (transactionsRes.data || []) as any[],
-        adjustments: (adjustmentsRes.data || []) as any[],
-    };
+    return archive as Record<(typeof keys)[number], any[]>;
 }
 
 // ─── Calculate Balances ────────────────────────────────────────────────────────

@@ -52,14 +52,14 @@ VALUES (
 
 INSERT INTO public.orders (
     id, case_id, doctor_id, patient_name, items, discount, total_price, shade,
-    status, delivery_date, actual_delivery_date, cost, supplier_id,
+    delivery_date, actual_delivery_date, cost, supplier_id,
     workflow_type, designer_id, design_status, design_price,
     production_status, issue_state, is_registered
 ) VALUES (
     '40000000-0000-0000-0000-000000000101', 'DBREDO-ORIGINAL',
     '10000000-0000-0000-0000-000000000101', 'Redo patient',
     '[{"serviceType":"Zr","teethNumbers":["11","12"],"price":1000}]'::jsonb,
-    50, 1000, 'A1', 'Delivered', CURRENT_DATE, CURRENT_DATE, 400,
+    50, 1000, 'A1', CURRENT_DATE, CURRENT_DATE, 400,
     '20000000-0000-0000-0000-000000000101', 'split',
     '30000000-0000-0000-0000-000000000102', 'completed', 100,
     'final_delivered', 'none', TRUE
@@ -74,12 +74,23 @@ INSERT INTO public.order_items (
 CREATE TEMP TABLE redo_rpc_result (payload jsonb);
 
 INSERT INTO redo_rpc_result (payload)
-SELECT public.create_redo_order_atomic(
+SELECT public.create_redo_order_atomic_v2(
     '40000000-0000-0000-0000-000000000101',
     'lab_error',
     'The remake must be atomic',
+    'decide_later',
+    NULL,
+    gen_random_uuid()
+);
+
+SELECT public.admin_update_rejection_financials_atomic(
+    '40000000-0000-0000-0000-000000000101',
+    0,
     120,
-    40
+    'resolved',
+    40,
+    'resolved',
+    'Settle remake supplier and designer costs'
 );
 
 SELECT ok(
@@ -105,7 +116,6 @@ SELECT ok((
 SELECT ok((
     SELECT is_redo
        AND original_order_id = '40000000-0000-0000-0000-000000000101'
-       AND status = 'New Case'
        AND issue_state = 'none'
        AND production_status = 'not_started'
     FROM public.orders
@@ -198,9 +208,9 @@ SELECT is((
 ), 0, 'new redo order starts without financial obligations');
 
 SELECT throws_like(
-    $$SELECT public.create_redo_order_atomic(
+    $$SELECT public.create_redo_order_atomic_v2(
         '40000000-0000-0000-0000-000000000101',
-        'other', 'Duplicate redo attempt', NULL, NULL
+        'other', 'Duplicate redo attempt', 'decide_later', NULL, gen_random_uuid()
     )$$,
     '%already-redone orders cannot create another redo%',
     'the original cannot create a duplicate redo'

@@ -12,8 +12,7 @@
 //   - Does not call mutating Supabase methods.
 //   - Does not create allocations, credits, events, obligations, transactions, or adjustments.
 
-import { execSync } from 'node:child_process';
-import { unlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
     getDoctorReceivableAmount,
@@ -208,39 +207,18 @@ function csvCell(value: unknown): string {
     return text;
 }
 
-function runLinkedJsonQuery<T>(sql: string, field: string): T {
-    const tempSqlPath = resolve(process.cwd(), 'scripts', '.historical-allocation-preview.query.sql');
-    writeFileSync(tempSqlPath, sql);
-    let stdout = '';
-    try {
-        stdout = execSync(`npx supabase db query --linked -o json -f "${tempSqlPath}"`, {
-            cwd: process.cwd(),
-            encoding: 'utf8',
-            maxBuffer: 128 * 1024 * 1024,
-            stdio: ['ignore', 'pipe', 'pipe'],
-        });
-    } finally {
-        try {
-            unlinkSync(tempSqlPath);
-        } catch {
-            // Best effort cleanup for the temporary read-only SQL file.
-        }
-    }
-    const parsed = JSON.parse(stdout) as { rows?: Array<Record<string, T>> };
-    if (!parsed.rows?.[0] || !(field in parsed.rows[0])) {
-        throw new Error(`Unexpected Supabase CLI response for field ${field}`);
-    }
-    return parsed.rows[0][field];
+function readArchive(): Record<string, unknown> {
+    const archivePath = process.env.PHASE6_PRIVATE_ALLOCATION_ARCHIVE;
+    if (!archivePath) throw new Error('Set PHASE6_PRIVATE_ALLOCATION_ARCHIVE to the private archive JSON.');
+    const archive = JSON.parse(readFileSync(archivePath, 'utf8')) as Record<string, unknown>;
+    if (archive.format !== 'phase6-allocation-v1') throw new Error('Invalid allocation archive format.');
+    return archive;
 }
 
-function fetchTable<T>(label: string, sql: string): T[] {
-    process.stderr.write(`Fetching ${label}...\n`);
-    const rows = runLinkedJsonQuery<T[]>(
-        `select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) as rows from (${sql}) t;`,
-        'rows'
-    );
-    process.stderr.write(`  ${label}: ${rows.length}\n`);
-    return rows;
+function fetchTable<T>(archive: Record<string, unknown>, label: string): T[] {
+    const rows = archive[label];
+    if (!Array.isArray(rows)) throw new Error(`Missing archive table: ${label}`);
+    return rows as T[];
 }
 
 function allocateEntity(input: {
@@ -509,18 +487,19 @@ function renderMarkdown(input: {
 async function main() {
     const generatedAt = new Date().toISOString();
 
-    const doctors = fetchTable<DoctorRow>('doctors', 'select id, name, parent_id, is_center from doctors order by name nulls last');
-    const suppliers = fetchTable<SupplierRow>('suppliers', 'select id, name from suppliers order by name nulls last');
-    const orders = fetchTable<OrderRow>('orders', 'select id, case_id, patient_name, doctor_id, supplier_id, status, total_price, cost, design_price, workflow_type, delivery_date, actual_delivery_date, created_at, is_archived, rejected_lab_cost from orders order by created_at, id');
-    const transactions = fetchTable<TransactionRow>('transactions', 'select id, type, amount, date, category, description, entity_id, entity_type from transactions order by date, id');
-    const obligations = fetchTable<ObligationRow>('financial_obligations', "select id, order_id, entity_type, entity_id, direction, trigger_type, gross_amount, net_amount, allocated_amount, remaining_amount, status, due_date, trigger_date, created_at, metadata from financial_obligations where status <> 'void' order by due_date nulls last, trigger_date nulls last, created_at, id");
-    const adjustments = fetchTable<AdjustmentRow>('adjustments', 'select id, entity_type, entity_id, type, amount, date from adjustments order by date, id');
+    const archive = readArchive();
+    const doctors = fetchTable<DoctorRow>(archive, 'doctors');
+    const suppliers = fetchTable<SupplierRow>(archive, 'suppliers');
+    const orders = fetchTable<OrderRow>(archive, 'orders');
+    const transactions = fetchTable<TransactionRow>(archive, 'transactions');
+    const obligations = fetchTable<ObligationRow>(archive, 'financial_obligations');
+    const adjustments = fetchTable<AdjustmentRow>(archive, 'adjustments');
 
     const protectedCounts = {
-        payment_allocations: fetchTable<{ id: string }>('payment_allocations', 'select id from payment_allocations').length,
-        account_credits: fetchTable<{ id: string }>('account_credits', 'select id from account_credits').length,
-        allocation_events: fetchTable<{ id: string }>('allocation_events', 'select id from allocation_events').length,
-        financial_exception_reviews: fetchTable<{ id: string }>('financial_exception_reviews', 'select id from financial_exception_reviews').length,
+        payment_allocations: fetchTable<{ id: string }>(archive, 'payment_allocations').length,
+        account_credits: fetchTable<{ id: string }>(archive, 'account_credits').length,
+        allocation_events: fetchTable<{ id: string }>(archive, 'allocation_events').length,
+        financial_exception_reviews: fetchTable<{ id: string }>(archive, 'financial_exception_reviews').length,
         transactions: transactions.length,
     };
 

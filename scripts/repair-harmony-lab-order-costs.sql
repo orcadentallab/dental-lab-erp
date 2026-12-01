@@ -136,7 +136,6 @@ SELECT
     orders.id AS order_id,
     orders.case_id,
     orders.patient_name,
-    orders.status,
     orders.production_status,
     orders.issue_state,
     orders.workflow_type,

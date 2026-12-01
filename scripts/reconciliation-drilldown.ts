@@ -14,7 +14,7 @@
 // Produces a markdown report per entity with Sections A-H matching
 // the user's requested format.
 
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { readFileSync } from 'node:fs';
 import {
     getDoctorReceivableAmount,
     getOfficialStatementDate,
@@ -427,67 +427,29 @@ function dumpError(table: string, err: unknown): never {
 // Read-only paginated fetcher. PostgREST defaults to a max of 1000 rows per
 // request, so we page through using `.range(from, to)` until we get a partial
 // page. Logs before/after each page, and dumps full error detail on failure.
-async function fetchTable<T>(
-    label: string,
-    fn: (range: { from: number; to: number }) => Promise<{ data: unknown; error: unknown }>,
-): Promise<T[]> {
-    process.stderr.write(`Fetching ${label}…\n`);
-    const PAGE = 1000;
-    const all: T[] = [];
-    let from = 0;
-    while (true) {
-        const to = from + PAGE - 1;
-        let result;
-        try {
-            result = await fn({ from, to });
-        } catch (err) {
-            dumpError(label, err);
-        }
-        if (result!.error) dumpError(label, result!.error);
-        const page = (result!.data || []) as T[];
-        all.push(...page);
-        if (page.length < PAGE) break;
-        process.stderr.write(`  · ${label}: page ${from}-${to} (${page.length} rows, running total ${all.length})\n`);
-        from += PAGE;
-    }
-    process.stderr.write(`  ↳ ${label}: ${all.length} rows total\n`);
-    return all;
-}
 
 async function main() {
-    const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-    if (!url || !key) throw new Error('Missing SUPABASE_URL + (SUPABASE_SERVICE_ROLE_KEY|VITE_SUPABASE_ANON_KEY).');
-    const supabase: SupabaseClient = createClient(url, key);
-
-    process.stderr.write(`Source: ${url}\n`);
-
-    // Sequential paginated fetches so a failing table is unambiguous in the log.
-    // STRICTLY READ-ONLY: only `.select()` is used below; no .insert/.update/.delete/.upsert/.rpc.
-    const allDoctors = await fetchTable<DoctorRow>('doctors', ({ from, to }) =>
-        supabase.from('doctors').select('id, name, parent_id, is_center').range(from, to));
-    const allSuppliers = await fetchTable<SupplierRow>('suppliers', ({ from, to }) =>
-        supabase.from('suppliers').select('id, name').range(from, to));
-    // NOTE: `production_status` and `issue_state` (WF-1 shadow columns) are
-    // intentionally NOT selected here so this drill-down works against
-    // databases where migration 086 has not yet been applied (e.g. production
-    // before WF-1.5 sign-off).
-    const allOrders = await fetchTable<OrderRow>('orders', ({ from, to }) =>
-        supabase.from('orders').select('id, case_id, doctor_id, supplier_id, status, total_price, cost, design_price, workflow_type, delivery_date, actual_delivery_date, created_at, is_archived, rejected_lab_cost, patient_name').range(from, to));
-    const allTxs = await fetchTable<TxRow>('transactions', ({ from, to }) =>
-        supabase.from('transactions').select('id, type, amount, date, category, description, entity_id, entity_type').range(from, to));
-    const allObligs = await fetchTable<ObligRow>('financial_obligations', ({ from, to }) =>
-        supabase.from('financial_obligations').select('id, order_id, entity_type, entity_id, direction, trigger_type, gross_amount, net_amount, status, metadata').neq('status', 'void').range(from, to));
-    // `adjustments.notes` column does not exist on production yet — drop it from the SELECT.
-    const allAdjs = await fetchTable<AdjRow>('adjustments', ({ from, to }) =>
-        supabase.from('adjustments').select('id, entity_type, entity_id, type, amount, date').range(from, to));
+    const path = process.env.PHASE6_PRIVATE_ALLOCATION_ARCHIVE;
+    if (!path) throw new Error('Set PHASE6_PRIVATE_ALLOCATION_ARCHIVE to the private archive JSON.');
+    const archive = JSON.parse(readFileSync(path,'utf8')) as Record<string,unknown>;
+    if (archive.format !== 'phase6-allocation-v1') throw new Error('Invalid allocation archive.');
+    function rows<T>(key: string): T[] {
+        if (!Array.isArray(archive[key])) throw new Error(`Missing archive table: ${key}`);
+        return archive[key] as T[];
+    }
+    const allDoctors = rows<DoctorRow>('doctors');
+    const allSuppliers = rows<SupplierRow>('suppliers');
+    const allOrders = rows<OrderRow>('orders');
+    const allTxs = rows<TxRow>('transactions');
+    const allObligs = rows<ObligRow>('financial_obligations');
+    const allAdjs = rows<AdjRow>('adjustments');
 
     process.stderr.write(`Loaded: ${allDoctors.length} doctors, ${allSuppliers.length} suppliers, ${allOrders.length} orders, ${allTxs.length} transactions, ${allObligs.length} active obligations, ${allAdjs.length} adjustments.\n`);
 
     const out: string[] = [];
     out.push(`# WF-1.5 Reconciliation Drill-Down (read-only)`);
     out.push(`Generated: ${new Date().toISOString()}`);
-    out.push(`Source: \`${url}\`\n`);
+    out.push('Source: private Phase 6 allocation archive\n');
     out.push(`---\n`);
     out.push(`# Doctors\n`);
     for (const name of DOCTOR_NAMES) {

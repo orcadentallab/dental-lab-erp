@@ -157,7 +157,7 @@ async function checkDesignerPayableObligations() {
     // Try to query orders with designer info
     const { data: eligibleOrders, error: ordError } = await supabase
         .from('orders')
-        .select('id, case_id, designer_id, design_price, design_status, workflow_type, status')
+        .select('id, case_id, designer_id, design_price, design_status, workflow_type, issue_state')
         .eq('workflow_type', 'split')
         .eq('design_status', 'completed')
         .not('designer_id', 'is', null)
@@ -174,7 +174,7 @@ async function checkDesignerPayableObligations() {
 
     // Filter out cancelled/rejected in JS to avoid RLS issues with operator
     const eligible = (eligibleOrders || []).filter(
-        (o: any) => o.status !== 'Cancelled' && o.status !== 'Rejected'
+        (o: any) => !['cancelled', 'doctor_rejected', 'lab_rejected', 'redo'].includes(o.issue_state || 'none')
     );
 
     if (!eligible.length) {

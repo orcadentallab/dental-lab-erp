@@ -18,7 +18,7 @@
 //   $env:SUPABASE_SERVICE_ROLE_KEY = "<service-role-key>"
 //   npx tsx scripts/root-cause-yellow.ts > root-cause-yellow-group.md
 
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { readFileSync } from 'node:fs';
 import {
     getDoctorReceivableAmount,
     isDoctorStatementIncluded,
@@ -121,27 +121,6 @@ function dumpError(table: string, err: unknown): never {
     throw err;
 }
 
-async function fetchTable<T>(
-    label: string,
-    fn: (range: { from: number; to: number }) => Promise<{ data: unknown; error: unknown }>,
-): Promise<T[]> {
-    process.stderr.write(`Fetching ${label}…\n`);
-    const PAGE = 1000;
-    const all: T[] = [];
-    let from = 0;
-    while (true) {
-        const to = from + PAGE - 1;
-        let result;
-        try { result = await fn({ from, to }); } catch (err) { dumpError(label, err); }
-        if (result!.error) dumpError(label, result!.error);
-        const page = (result!.data || []) as T[];
-        all.push(...page);
-        if (page.length < PAGE) break;
-        from += PAGE;
-    }
-    process.stderr.write(`  ↳ ${label}: ${all.length} rows total\n`);
-    return all;
-}
 
 // ─── Per-entity report ──────────────────────────────────────────────────────
 function reportEntity(
@@ -343,33 +322,26 @@ function reportEntity(
 
 // ─── Main ───────────────────────────────────────────────────────────────────
 async function main() {
-    const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-    if (!url || !key) throw new Error('Missing SUPABASE_URL + (SUPABASE_SERVICE_ROLE_KEY|VITE_SUPABASE_ANON_KEY).');
-    const supabase: SupabaseClient = createClient(url, key);
-    process.stderr.write(`Source: ${url}\n`);
-
-    // STRICTLY READ-ONLY: only `.select()` is used below.
-    const allDoctors = await fetchTable<DoctorRow>('doctors', ({ from, to }) =>
-        supabase.from('doctors').select('id, name, parent_id').range(from, to));
-    const allOrders = await fetchTable<OrderRow>('orders', ({ from, to }) =>
-        supabase.from('orders').select('id, case_id, doctor_id, supplier_id, status, total_price, cost, manual_cost, design_price, discount, workflow_type, delivery_date, actual_delivery_date, created_at, is_archived, rejected_lab_cost, patient_name').range(from, to));
-    const allObligs = await fetchTable<ObligRow>('financial_obligations', ({ from, to }) =>
-        supabase.from('financial_obligations').select('id, order_id, entity_type, entity_id, direction, trigger_type, gross_amount, net_amount, status, metadata, created_at').neq('status', 'void').range(from, to));
-    // NOTE: `description` and `created_at` columns do not exist on the
-    // production `adjustments` table — keep this SELECT minimal to match the
-    // proven pattern in scripts/reconciliation-drilldown.ts.
-    const allAdjs = await fetchTable<AdjRow>('adjustments', ({ from, to }) =>
-        supabase.from('adjustments').select('id, entity_type, entity_id, type, amount, date').range(from, to));
-    const allTxs = await fetchTable<TxRow>('transactions', ({ from, to }) =>
-        supabase.from('transactions').select('id, type, amount, date, category, description, entity_id, entity_type').range(from, to));
+    const path = process.env.PHASE6_PRIVATE_ALLOCATION_ARCHIVE;
+    if (!path) throw new Error('Set PHASE6_PRIVATE_ALLOCATION_ARCHIVE to the private archive JSON.');
+    const archive = JSON.parse(readFileSync(path,'utf8')) as Record<string,unknown>;
+    if (archive.format !== 'phase6-allocation-v1') throw new Error('Invalid allocation archive.');
+    function rows<T>(key: string): T[] {
+        if (!Array.isArray(archive[key])) throw new Error(`Missing archive table: ${key}`);
+        return archive[key] as T[];
+    }
+    const allDoctors = rows<DoctorRow>('doctors');
+    const allOrders = rows<OrderRow>('orders');
+    const allObligs = rows<ObligRow>('financial_obligations');
+    const allAdjs = rows<AdjRow>('adjustments');
+    const allTxs = rows<TxRow>('transactions');
 
     process.stderr.write(`Loaded: ${allDoctors.length} doctors, ${allOrders.length} orders, ${allObligs.length} non-void obligations, ${allAdjs.length} adjustments, ${allTxs.length} transactions.\n`);
 
     const out: string[] = [];
     out.push(`# WF-1.5 Root-Cause Investigation — Yellow Group (read-only)`);
     out.push(`Generated: ${new Date().toISOString()}`);
-    out.push(`Source: \`${url}\`\n`);
+    out.push('Source: private Phase 6 allocation archive\n');
     out.push(`> Scope: per-order drill-down for the 6 doctors whose reconciliation diff is NEGATIVE (official > obligation). Goal is to decide between (a) creating missing obligations, (b) correcting obligation amounts, or (c) leaving adjustments official-only. **No write actions executed.**\n`);
     out.push(`---\n`);
 

@@ -24,9 +24,8 @@ SELECT ok(
     'timing constraint remains rollout-gated and accepts reviewed legacy delivery evidence'
 );
 SELECT ok(
-    pg_get_functiondef('public.apply_workflow_v2_backfill(text)'::regprocedure)
-        LIKE '%workflow_v2_backfill_effective_review%',
-    'backfill gate uses the effective reviewed timing report'
+    to_regprocedure('public.apply_workflow_v2_backfill(text)') IS NULL,
+    'historical backfill writer is retired in Phase 6'
 );
 
 SELECT ok(
@@ -59,9 +58,8 @@ SELECT has_function('public', 'request_designer_rejection_v2', ARRAY['uuid','tex
 SELECT has_function('public', 'review_designer_rejection_v2', ARRAY['uuid','text','text','uuid','text','text'], 'designer rejection review RPC exists');
 SELECT has_function('public', 'admin_reject_order_from_tech_status_v2', ARRAY['uuid','text','uuid','text','text'], 'admin technician-status lab rejection RPC exists');
 SELECT ok(
-    pg_get_functiondef('public.apply_workflow_v2_backfill(text)'::regprocedure)
-        LIKE '%Unresolved lifecycle timing rows must be reviewed before backfill%',
-    'backfill refuses to mutate while lifecycle timing is unresolved'
+    to_regprocedure('public.create_redo_order_atomic(uuid,text,text,numeric,numeric)') IS NULL,
+    'legacy redo writer is retired in Phase 6'
 );
 
 SELECT ok(
@@ -138,43 +136,43 @@ INSERT INTO public.suppliers (id, name, phone) VALUES
     ('28000000-0000-0000-0000-000000000002', 'Issue V2 Supplier Two', '01000000002');
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, technician_status, designer_id, production_status, issue_state
 ) VALUES (
     '48000000-0000-0000-0000-000000000001', 'ISSUE-V2-TECH-REJECT',
     '18000000-0000-0000-0000-000000000001', 'Issue V2 Patient', '[]',
-    500, 'A1', 'New Case', CURRENT_DATE, 100, 'Pending',
+    500, 'A1', CURRENT_DATE, 100, 'Pending',
     '38000000-0000-0000-0000-000000000003', 'not_started', 'none'
 );
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, technician_status, production_status, issue_state
 ) VALUES (
     '48000000-0000-0000-0000-000000000002', 'ISSUE-V2-LEGACY-DELIVERY',
     '18000000-0000-0000-0000-000000000001', 'Legacy Delivery Patient', '[]',
-    500, 'A1', 'Doctor Rejected', CURRENT_DATE, 100, 'Pending',
+    500, 'A1', CURRENT_DATE, 100, 'Pending',
     'final_ready', 'none'
 );
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, technician_status, designer_id, production_status,
     issue_state, rejected_designer_cost
 ) VALUES (
     '48000000-0000-0000-0000-000000000003', 'ISSUE-V2-REP-CANCEL',
     '18000000-0000-0000-0000-000000000001', 'Representative Cancel Patient', '[]',
-    500, 'A1', 'New Case', CURRENT_DATE, 100, 'Pending',
+    500, 'A1', CURRENT_DATE, 100, 'Pending',
     '38000000-0000-0000-0000-000000000003', 'not_started', 'none', 75
 );
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, supplier_id, technician_status, production_status, issue_state
 ) VALUES (
     '48000000-0000-0000-0000-000000000004', 'ISSUE-V2-REP-SUPPLIER',
     '18000000-0000-0000-0000-000000000001', 'Representative Supplier Patient', '[]',
-    450, 'A1', 'New Case', CURRENT_DATE, 100,
+    450, 'A1', CURRENT_DATE, 100,
     '28000000-0000-0000-0000-000000000001', 'Pending', 'designing', 'none'
 );
 
@@ -376,13 +374,13 @@ SET value = 'on'
 WHERE key = 'workflow_accounting_audit_v2';
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, technician_status, production_status, issue_state,
     is_registered
 ) VALUES (
     '48000000-0000-0000-0000-000000000005', 'ISSUE-V2-ACCOUNTING-AUDIT',
     '18000000-0000-0000-0000-000000000001', 'Accounting Audit Patient', '[]',
-    700, 'A1', 'Delivered', CURRENT_DATE, 200, 'Approved',
+    700, 'A1', CURRENT_DATE, 200, 'Approved',
     'final_delivered', 'none', TRUE
 );
 

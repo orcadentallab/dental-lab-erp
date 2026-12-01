@@ -37,7 +37,7 @@ SET LOCAL session_replication_role = replica;
 -- resolved" financial-review state. Set both explicitly so this test passes
 -- regardless of that flag's current value.
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, first_delivered_at, cost, production_status, issue_state, is_redo,
     rejection_doctor_decision, rejected_doctor_amount, rejection_financial_review_status,
     rejected_lab_cost, rejected_designer_cost, rejected_lab_cost_status, rejected_designer_cost_status
@@ -45,14 +45,14 @@ INSERT INTO public.orders (
     (
         '40000000-0000-0000-0000-000000000301', 'ANLT-DOC-REJECTED',
         '10000000-0000-0000-0000-000000000301', 'Doctor rejected case', '[]',
-        1000, 'A1', 'Doctor Rejected', CURRENT_DATE, timezone('utc', now()), 400,
+        1000, 'A1', CURRENT_DATE, timezone('utc', now()), 400,
         'final_delivered', 'doctor_rejected', FALSE,
         NULL, NULL, NULL, NULL, NULL, NULL, NULL
     ),
     (
         '40000000-0000-0000-0000-000000000302', 'ANLT-LAB-REJECTED',
         '10000000-0000-0000-0000-000000000301', 'Lab rejected case', '[]',
-        1000, 'A1', 'Lab Rejected', CURRENT_DATE, NULL, 0,
+        1000, 'A1', CURRENT_DATE, NULL, 0,
         'not_started', 'lab_rejected', FALSE,
         'zero', 0, 'resolved', 0, 0, 'not_applicable', 'not_applicable'
     );
@@ -60,12 +60,12 @@ INSERT INTO public.orders (
 SET LOCAL session_replication_role = origin;
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, production_status, issue_state, is_redo
 ) VALUES (
     '40000000-0000-0000-0000-000000000303', 'ANLT-REDO-ACTIVE',
     '10000000-0000-0000-0000-000000000301', 'Active redo case', '[]',
-    1000, 'A1', 'Under Production', CURRENT_DATE, 400,
+    1000, 'A1', CURRENT_DATE, 400,
     'in_production', 'none', TRUE
 );
 
@@ -110,19 +110,19 @@ INSERT INTO public.doctors (
 );
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, production_status, issue_state
 ) VALUES
     (
         '40000000-0000-0000-0000-000000000304', 'ANLT-FIFO-OLD',
         '10000000-0000-0000-0000-000000000302', 'Old paid order', '[]',
-        500, 'A1', 'Delivered', CURRENT_DATE - 100, 0,
+        500, 'A1', CURRENT_DATE - 100, 0,
         'final_delivered', 'none'
     ),
     (
         '40000000-0000-0000-0000-000000000305', 'ANLT-FIFO-NEW',
         '10000000-0000-0000-0000-000000000302', 'Recent unpaid order', '[]',
-        500, 'A1', 'Delivered', CURRENT_DATE - 10, 0,
+        500, 'A1', CURRENT_DATE - 10, 0,
         'final_delivered', 'none'
     );
 
@@ -162,12 +162,12 @@ INSERT INTO public.doctors (
 );
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, production_status, issue_state
 ) VALUES (
     '40000000-0000-0000-0000-000000000306', 'ANLT-CHG-ORDER',
     '10000000-0000-0000-0000-000000000303', 'Charged order', '[]',
-    1000, 'A1', 'Delivered', CURRENT_DATE - 40, 0,
+    1000, 'A1', CURRENT_DATE - 40, 0,
     'final_delivered', 'none'
 );
 

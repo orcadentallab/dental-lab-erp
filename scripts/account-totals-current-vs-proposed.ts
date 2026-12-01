@@ -1,5 +1,4 @@
-import { execSync } from 'node:child_process';
-import { unlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
     getDoctorReceivableAmount,
@@ -98,28 +97,18 @@ const fmt = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2,
 const num = (n: number | null | undefined) => Number(n || 0);
 const day = (s?: string | null) => (s || '').split('T')[0];
 
-function query<T>(sql: string, field: string): T {
-    const temp = resolve(process.cwd(), 'scripts', '.account-totals.query.sql');
-    writeFileSync(temp, sql);
-    try {
-        const stdout = execSync(`npx supabase db query --linked -o json -f "${temp}"`, {
-            cwd: process.cwd(),
-            encoding: 'utf8',
-            maxBuffer: 128 * 1024 * 1024,
-            stdio: ['ignore', 'pipe', 'pipe'],
-        });
-        const parsed = JSON.parse(stdout) as { rows?: Array<Record<string, T>> };
-        return parsed.rows?.[0]?.[field] as T;
-    } finally {
-        try { unlinkSync(temp); } catch { /* temp cleanup only */ }
-    }
+function readArchive(): Record<string, unknown> {
+    const path = process.env.PHASE6_PRIVATE_ALLOCATION_ARCHIVE;
+    if (!path) throw new Error('Set PHASE6_PRIVATE_ALLOCATION_ARCHIVE to the private archive JSON.');
+    const archive = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+    if (archive.format !== 'phase6-allocation-v1') throw new Error('Invalid allocation archive.');
+    return archive;
 }
 
-function table<T>(label: string, sql: string): T[] {
-    process.stderr.write(`Reading ${label}...\n`);
-    const rows = query<T[]>(`select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) as rows from (${sql}) t;`, 'rows');
-    process.stderr.write(`  ${label}: ${rows.length}\n`);
-    return rows;
+function table<T>(archive: Record<string, unknown>, label: string): T[] {
+    const rows = archive[label];
+    if (!Array.isArray(rows)) throw new Error(`Missing archive table: ${label}`);
+    return rows as T[];
 }
 
 function toOrder(o: OrderRow): Partial<Order> {
@@ -265,13 +254,17 @@ function render(rows: AccountRow[], counts: Record<string, number>) {
 }
 
 async function main() {
-    const doctors = table<DoctorRow>('doctors', 'select id, name, parent_id from doctors');
-    const suppliers = table<SupplierRow>('suppliers', 'select id, name from suppliers');
-    const orders = table<OrderRow>('orders', 'select id, case_id, patient_name, doctor_id, supplier_id, status, total_price, cost, design_price, workflow_type, delivery_date, actual_delivery_date, created_at, is_archived, rejected_lab_cost from orders');
-    const txs = table<TxRow>('transactions', 'select id, type, amount, date, category, description, entity_id, entity_type from transactions');
-    const obligations = table<ObligationRow>('financial_obligations', "select id, order_id, entity_type, entity_id, direction, trigger_type, net_amount, allocated_amount, remaining_amount, status, due_date, trigger_date, created_at from financial_obligations where status <> 'void'");
-    const adjustments = table<AdjustmentRow>('adjustments', 'select entity_type, entity_id, type, amount, date from adjustments');
-    const protectedCounts = query<Record<string, number>>("select jsonb_build_object('financial_obligations',(select count(*) from financial_obligations),'payment_allocations',(select count(*) from payment_allocations),'account_credits',(select count(*) from account_credits),'allocation_events',(select count(*) from allocation_events),'financial_exception_reviews',(select count(*) from financial_exception_reviews),'transactions',(select count(*) from transactions)) as counts;", 'counts');
+    const archive = readArchive();
+    const doctors = table<DoctorRow>(archive, 'doctors');
+    const suppliers = table<SupplierRow>(archive, 'suppliers');
+    const orders = table<OrderRow>(archive, 'orders');
+    const txs = table<TxRow>(archive, 'transactions');
+    const obligations = table<ObligationRow>(archive, 'financial_obligations');
+    const adjustments = table<AdjustmentRow>(archive, 'adjustments');
+    const protectedCounts = archive.protected_counts as Record<string, number>;
+    if (!protectedCounts || typeof protectedCounts.financial_obligations !== 'number') {
+        throw new Error('Missing protected counts in allocation archive.');
+    }
 
     const parentByDoctor = new Map(doctors.map(d => [d.id, d.parent_id || d.id]));
     const doctorName = new Map(doctors.map(d => [d.id, d.name]));

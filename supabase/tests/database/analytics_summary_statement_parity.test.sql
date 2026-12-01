@@ -32,21 +32,21 @@ SET LOCAL session_replication_role = replica;
 -- constraint is checked on the inserted row itself, so bypassing the triggers
 -- above does not bypass it.
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, production_status, issue_state,
     rejection_doctor_decision, rejected_doctor_amount, first_delivered_at
 ) VALUES
     (
         '40000000-0000-0000-0000-000000000401', 'PARITY-DECIDED-REJECT',
         '10000000-0000-0000-0000-000000000401', 'Decided rejection', '[]',
-        1000, 'A1', 'Doctor Rejected', CURRENT_DATE, 400,
+        1000, 'A1', CURRENT_DATE, 400,
         'final_delivered', 'doctor_rejected',
         'custom_amount', 400, timezone('utc', now())
     ),
     (
         '40000000-0000-0000-0000-000000000402', 'PARITY-UNDECIDED-REJECT',
         '10000000-0000-0000-0000-000000000401', 'Undecided rejection', '[]',
-        1000, 'A1', 'Doctor Rejected', CURRENT_DATE, 400,
+        1000, 'A1', CURRENT_DATE, 400,
         'final_delivered', 'doctor_rejected',
         NULL, NULL, timezone('utc', now())
     );
@@ -89,7 +89,7 @@ INSERT INTO public.users (id, username, role, name, custom_permissions) VALUES
 
 INSERT INTO public.orders (
     id, case_id, doctor_id, supplier_id, designer_id, patient_name, items,
-    total_price, shade, status, delivery_date, cost, workflow_type,
+    total_price, shade, delivery_date, cost, workflow_type,
     design_price, design_status, production_status, issue_state
 ) VALUES
     (
@@ -97,7 +97,7 @@ INSERT INTO public.orders (
         '10000000-0000-0000-0000-000000000402',
         '20000000-0000-0000-0000-000000000401',
         '30000000-0000-0000-0000-000000000401',
-        'Split non-salaried', '[]', 1200, 'A1', 'Delivered', CURRENT_DATE,
+        'Split non-salaried', '[]', 1200, 'A1', CURRENT_DATE,
         1000, 'split', 200, 'completed', 'final_delivered', 'none'
     ),
     (
@@ -105,7 +105,7 @@ INSERT INTO public.orders (
         '10000000-0000-0000-0000-000000000402',
         '20000000-0000-0000-0000-000000000402',
         '30000000-0000-0000-0000-000000000402',
-        'Split salaried', '[]', 1200, 'A1', 'Delivered', CURRENT_DATE,
+        'Split salaried', '[]', 1200, 'A1', CURRENT_DATE,
         1000, 'split', 200, 'completed', 'final_delivered', 'none'
     );
 

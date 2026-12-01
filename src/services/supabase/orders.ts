@@ -2250,32 +2250,7 @@ export async function createRedoOrderAtomic(
         throw new ValidationError('بيانات إعادة الإنتاج غير مكتملة');
     }
 
-    if (!await isWorkflowV2WriteEnabled()) {
-        const { data, error } = await supabase.rpc('create_redo_order_atomic', {
-            p_original_order_id: input.originalOrderId,
-            p_reason_code: input.reasonCode,
-            p_notes: input.notes.trim(),
-            p_rejected_lab_cost: null,
-            p_rejected_designer_cost: null,
-        });
-        if (error) throw ErrorHandler.handle(error, 'createRedoOrderAtomicLegacy');
-        const result = data as CreateRedoOrderResult;
-        if (input.doctorDecision !== 'decide_later') {
-            const original = await getOrder(input.originalOrderId);
-            const doctorAmount = input.doctorDecision === 'full_price'
-                ? original?.totalPrice || 0
-                : input.doctorDecision === 'zero' ? 0 : input.customDoctorAmount ?? 0;
-            await updateRejectedOrderFinancials(result.originalOrderId, {
-                doctorAmount,
-                labCost: null,
-                labCostStatus: original?.supplierId ? 'pending' : 'not_applicable',
-                designerCost: null,
-                designerCostStatus: original?.designerId ? 'pending' : 'not_applicable',
-                reason: 'قرار إعادة إنتاج أثناء مرحلة التوافق',
-            });
-        }
-        return result;
-    }
+    // Redo is V2-only; never retry against the retired legacy writer.
 
     const { data, error } = await supabase.rpc('create_redo_order_atomic_v2', {
         p_original_order_id: input.originalOrderId,
@@ -2288,8 +2263,9 @@ export async function createRedoOrderAtomic(
         p_responsible_stage: input.responsibleStage || null,
     });
 
-    if (error) {
-        throw ErrorHandler.handle(error, 'createRedoOrderAtomic');
+    if (error || !data) {
+        const cause = ErrorHandler.handle(error ?? new Error('Empty V2 redo response'), 'createRedoOrderAtomic');
+        throw new ValidationError(`تعذّر إنشاء طلب إعادة الإنتاج. راجع بيانات الطلب وحاول مرة أخرى. (${cause.message})`);
     }
 
     return data as CreateRedoOrderResult;

@@ -11,6 +11,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ProductionStatus, IssueState } from '../../constants/workflow';
+import { deriveOrderDisplayStatusV2 } from '../../constants/orderDerivedStatusV2';
 
 export interface WorkflowAuditRow {
     orderId: string;
@@ -35,7 +36,7 @@ export interface WorkflowAuditRow {
 interface OrderAuditRecord {
     id: string;
     case_id: string | null;
-    status: string | null;
+    intake_state: string | null;
     delivery_type: string | null;
     production_status: ProductionStatus | null;
     issue_state: IssueState | null;
@@ -69,16 +70,16 @@ function deriveCaseLocation(prod: ProductionStatus | null, issue: IssueState | n
 
 function computeSuspiciousFlags(rec: OrderAuditRecord): string[] {
     const flags: string[] = [];
-    if (rec.status === 'Delivered' && rec.delivery_type === 'TryIn') flags.push('delivered_but_tryin');
-    if (rec.status === 'Ready' && rec.delivery_type === 'TryIn')     flags.push('ready_tryin');
-    if (rec.status === 'Try In') {
+    if (rec.production_status === 'final_delivered' && rec.delivery_type === 'TryIn') flags.push('delivered_but_tryin');
+    if (rec.production_status === 'final_ready' && rec.delivery_type === 'TryIn')     flags.push('ready_tryin');
+    if (rec.production_status === 'try_in_ready') {
         const len = Array.isArray(rec.status_history) ? rec.status_history.length : 0;
         if (len <= 1) flags.push('tryin_no_history');
     }
-    if (rec.status === 'Returned for Adjustments') flags.push('legacy_returned');
-    if (rec.status === 'Rejected')                  flags.push('legacy_rejected');
-    if (rec.status === 'Cancelled')                 flags.push('legacy_cancelled');
-    if (rec.delivery_type === null)                  flags.push('null_delivery_type');
+    if (rec.issue_state === 'returned')        flags.push('legacy_returned');
+    if (rec.issue_state === 'doctor_rejected') flags.push('legacy_rejected');
+    if (rec.issue_state === 'cancelled')       flags.push('legacy_cancelled');
+    if (rec.delivery_type === null)            flags.push('null_delivery_type');
     if (rec.production_status === 'final_delivered' && !rec.actual_delivery_date) {
         flags.push('delivered_missing_actual_date');
     }
@@ -122,7 +123,7 @@ export async function buildWorkflowAuditRows(supabase: SupabaseClient): Promise<
     while (true) {
         const { data, error } = await supabase
             .from('orders')
-            .select('id, case_id, status, delivery_type, production_status, issue_state, actual_delivery_date, supplier_id, cost, status_history')
+            .select('id, case_id, intake_state, delivery_type, production_status, issue_state, actual_delivery_date, supplier_id, cost, status_history')
             .order('id')
             .range(from, from + pageSize - 1);
         if (error) throw error;
@@ -164,7 +165,7 @@ export async function buildWorkflowAuditRows(supabase: SupabaseClient): Promise<
         const flags = computeSuspiciousFlags(rec);
         const financialFlag = computeFinancialFlag(rec, hasDoctorReceivable, hasLabPayable);
 
-        const isTerminal = ['Returned for Adjustments', 'Doctor Rejected', 'Lab Rejected', 'Rejected', 'Cancelled'].includes(rec.status || '');
+        const isTerminal = ['returned', 'doctor_rejected', 'lab_rejected', 'cancelled', 'redo'].includes(issueState || '');
         const statusHistoryUsed = isTerminal && Array.isArray(rec.status_history) && rec.status_history.length > 0;
 
         const workflowPath: 'final_only' | 'try_in' = rec.delivery_type === 'TryIn' ? 'try_in' : 'final_only';
@@ -180,7 +181,7 @@ export async function buildWorkflowAuditRows(supabase: SupabaseClient): Promise<
         return {
             orderId: rec.id,
             caseId: rec.case_id,
-            legacyStatus: rec.status,
+            legacyStatus: deriveOrderDisplayStatusV2(productionStatus, issueState, rec.intake_state ?? 'accepted'),
             deliveryType: rec.delivery_type,
             productionStatus,
             issueState,
