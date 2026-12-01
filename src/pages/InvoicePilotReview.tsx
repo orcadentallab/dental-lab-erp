@@ -33,6 +33,7 @@ import {
     type ClaimDecision,
     type ClaimFile,
     type ClaimLine,
+    type ClaimLinkException,
     type ClaimLineText,
     type DecisionDetails,
     type DecisionType,
@@ -110,6 +111,12 @@ const reasonLabels: Record<string, string> = {
     date_far_apart: 'فرق كبير في التاريخ',
     manual_transliteration_hint: 'الاسم منقول صوتيًا',
     included_stage_not_whole_case_cost: 'مرحلة مشمولة',
+};
+
+const linkExceptionLabels: Record<ClaimLinkException['reason'], string> = {
+    duplicate_serial: 'رقم الشيت مكرر داخل المطالبة.',
+    identity_conflict: 'بيانات الحالة لا تطابق الأوردر المسجل بهذا الرقم.',
+    equal_amount_without_verified_identity: 'المبلغ مكرر وهوية الحالة تحتاج تأكيد.',
 };
 
 const label = (value: string) => reasonLabels[value] ?? value;
@@ -345,8 +352,12 @@ function ClaimReview({
     }
 
     const saved = new Map(data.decisions.map((row) => [row.line_id, row]));
+    const linkExceptions = new Map<string, ClaimLinkException['reason'][]>();
+    for (const {line_id,reason} of data.linkExceptions) {
+        linkExceptions.set(line_id, [...(linkExceptions.get(line_id) ?? []), reason]);
+    }
     const isIncluded = (line: ClaimLine) =>
-        Boolean(line.raw_text.includedTryIn && (line.claimed_amount === null || line.claimed_amount === 0) && !saved.has(line.id));
+        Boolean(line.raw_text.includedTryIn && (line.claimed_amount === null || line.claimed_amount === 0) && !saved.has(line.id) && !linkExceptions.has(line.id));
     const lines = data.lines.filter((line) => !isIncluded(line));
     const groups = groupCompetingInvoiceLines(
         lines.map((line) => ({
@@ -370,6 +381,7 @@ function ClaimReview({
         if (decision?.decided_amount === 0) return 0;
         if (conflicts.has(line.id)) return null;
         if (decision) return decision.decided_amount;
+        if (linkExceptions.has(line.id)) return null;
         if (line.match_status === 'zero_charge') return 0;
         if (line.match_status === 'matched' && line.suggested_order_id) return line.claimed_amount;
         return null;
@@ -835,7 +847,7 @@ function ClaimReview({
                                 lineAccepted === null
                                     ? isConflict
                                         ? 'راجع التكرار'
-                                        : 'يحتاج مراجعة'
+                                        : linkExceptions.has(line.id) ? 'مراجعة يدوية' : 'يحتاج مراجعة'
                                     : isDiff
                                       ? 'فرق مسجل'
                                       : 'تمت المراجعة';
@@ -908,6 +920,9 @@ function ClaimReview({
                 </nav>
 
                 <div ref={lineDetailRef} className="min-w-0 scroll-mt-16">
+                    {active && !saved.has(active.id) && linkExceptions.get(active.id)?.map(reason=>(
+                        <ClaimsAlertBanner key={reason} tone="warning" message={linkExceptionLabels[reason]} />
+                    ))}
                     {active && (
                         <LineReview
                             key={active.id}
