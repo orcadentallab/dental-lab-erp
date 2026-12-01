@@ -35,6 +35,7 @@ import {
     formatMonthAr,
 } from './claimsUiTokens';
 
+type PaymentConflict = {payment_id:string; payment_date:string; allocated_period:string; allocated_amount:number; basis:string};
 type Payment = { id: string; date: string; amount: number; description?: string; allocated?: number };
 type CarryItem = {
     obligation_id: string;
@@ -122,11 +123,12 @@ export default function LabClaimAccounting({
     revision: object;
     view: 'accounts' | 'month';
     onLock: (locked: boolean) => void;
-    onBalance: (balance: { paid: number; remainder: number }) => void;
+    onBalance: (balance: { paid: number; remainder: number; allocated?: number }) => void;
 }) {
     const [statement, setStatement] = useState<Statement>();
     const [monthHistory,setMonthHistory] = useState<MonthEvent[]>();
     const [moneyView, setMoneyView] = useState<MoneyView>();
+    const [paymentConflicts,setPaymentConflicts] = useState<PaymentConflict[]>();
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
     const [refresh, setRefresh] = useState(0);
@@ -147,9 +149,10 @@ export default function LabClaimAccounting({
         void Promise.all([
             supabase.rpc('lab_month_statement', { p_lab: lab_id, p_period: period }),
             supabase.rpc('lab_claim_money_view', { p_claim: id }),
+            supabase.rpc('get_lab_claim_payment_conflicts',{p_claim:id}),
             supabase.from('lab_month_events').select('id,kind,reason,occurred_at').eq('lab_id',lab_id)
                 .eq('period',period).order('occurred_at',{ascending:false}).order('id',{ascending:false}),
-        ]).then(([month, finance, history]) => {
+        ]).then(([month, finance, conflicts, history]) => {
             if (!active) return;
             if (month.error || finance.error) {
                 setError('تعذر تحميل الحسابات الشهرية.');
@@ -158,8 +161,9 @@ export default function LabClaimAccounting({
             setStatement(month.data);
             setMonthHistory(history.error ? undefined : history.data);
             setMoneyView(finance.data);
+            setPaymentConflicts(conflicts.error?undefined:conflicts.data);
             onLock(Boolean(month.data.locked));
-            onBalance({ paid: month.data.paid, remainder: month.data.remainder });
+            onBalance({ paid: month.data.paid, remainder: month.data.remainder, allocated:month.data.allocated });
         });
         return () => {
             active = false;
@@ -382,6 +386,19 @@ export default function LabClaimAccounting({
                     </ul>
                 )}
 
+                {paymentConflicts===undefined ? (
+                    <ClaimsAlertBanner tone="warning" message="تعذر التحقق من تخصيصات الشهور الأخرى." />
+                ) : paymentConflicts.length>0&&(
+                    <section className={claimsSubCardClass} aria-label="تخصيصات على شهور أخرى">
+                        <h3 className="font-bold text-amber-800">تخصيصات مسجلة على شهور أخرى</h3>
+                        <ul className="space-y-1 text-sm">
+                            {paymentConflicts.map(row=><li key={row.payment_id+row.allocated_period+row.basis}>
+                                دفعة <bdi>{row.payment_date}</bdi> · {row.basis==='claim'?'مطالبة':'مستحق'} شهر {formatMonthAr(row.allocated_period)}
+                                {' · '}{formatEgp(row.allocated_amount)} · <bdi className="break-all">{row.payment_id}</bdi>
+                            </li>)}
+                        </ul>
+                    </section>
+                )}
                 {!statement.locked && (
                     <form className={claimsSubCardClass + ' space-y-3'} onSubmit={prepareMoney}>
                         <div className="flex flex-wrap items-center justify-between gap-2">

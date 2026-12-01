@@ -1,8 +1,12 @@
+import { isClaimCsv, readHarmonyCsv } from './harmonyCsv';
 import type { ImportKind, StatementDraft } from './model';
 import { emptyImportLine } from './model';
 import { readAllStars, readDrM, type WordBox } from './pdf';
 
 export async function extractClaimStatement(kind: ImportKind, file: File): Promise<StatementDraft> {
+    if (kind === 'harmony-photo' && isClaimCsv(file)) {
+        return readHarmonyCsv(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));
+    }
     if (kind === 'harmony-photo' || kind === 'manual') return { kind, lines:[emptyImportLine()],sourceTotal:null };
     if (file.type !== 'application/pdf') throw new Error('اختر ملف PDF لهذا المعمل.');
     const [{ getDocument, GlobalWorkerOptions }, { default: worker }] = await Promise.all([

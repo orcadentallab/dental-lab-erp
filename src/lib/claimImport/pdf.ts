@@ -72,7 +72,7 @@ export function readAllStars(pages: WordBox[][], visualOrder = false): Statement
             const modify = /\bmodify\b/i.test(patientCell);
             draft.lines.push({
                 ...emptyImportLine(), patient: normalizePatient(patientCell.replace(/\(modify\)/ig,'').replace(/\d+/g,'').trim(), visualOrder),
-                serial, service: wrapped(4), date: monthNo ? `${year}-${String(monthNo).padStart(2,'0')}-${day.padStart(2,'0')}` : '',
+                serial, sourceOrderReference:cell(1), service: wrapped(4), date: monthNo ? `${year}-${String(monthNo).padStart(2,'0')}-${day.padStart(2,'0')}` : '',
                 units: /^\d+$/.test(cell(5)) ? Number(cell(5)) : null, unitPrice: amount(cell(6)),
                 gross: amount(cell(9)), discount: amount(cell(10)), charge: amount(cell(11)), modify,
                 notes: modify ? 'Modify · بند بلا مقابل' : '', sourceRow:draft.lines.length+1,

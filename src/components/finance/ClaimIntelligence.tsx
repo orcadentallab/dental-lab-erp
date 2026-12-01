@@ -6,7 +6,6 @@ import {
     Clock,
     Eye,
     EyeOff,
-    FileWarning,
     HelpCircle,
     History,
     RefreshCw,
@@ -20,6 +19,7 @@ import {
     type Claim,
     type ClaimSuggestionSnapshot,
 } from '../../services/supabase/labClaims';
+import { UnmatchedClaimOrders } from './UnmatchedClaimOrders';
 import { ClaimsAlertBanner, ClaimsBadge, ClaimsMetricTile } from './claimsUi';
 import {
     claimsButtonSecondary,
@@ -49,11 +49,23 @@ const reasons: Record<string, string> = {
     date: 'تاريخ قريب',
     amount: 'نفس المبلغ',
     service: 'نفس الخدمة',
+    teeth: 'نفس الأسنان',
+    units: 'نفس العدد',
 };
 
 const warnings: Record<string, string> = {
     missing_order: 'بند بدون أوردر مرشح',
     different_lab: 'الأوردر عند معمل آخر',
+    missing_lab:'المعمل غير مسجل على الأوردر',
+    redo:'الأوردر إعادة شغل',
+    cancelled:'الأوردر ملغى',
+    written_price_difference:'المبلغ المكتوب لا يساوي العدد × سعر الوحدة',
+    different_units:'عدد الوحدات مختلف',
+    different_teeth:'الأسنان مختلفة',
+    different_service:'الخدمة مختلفة',
+    try_in_other_stage:'راجع معمل التراي إن ومرحلة الفاينال',
+    previous_month:'تاريخ أوركا في الشهر السابق',
+    next_month:'تاريخ أوركا في الشهر التالي',
     different_doctor: 'الطبيب مختلف',
     different_patient: 'اسم المريض مختلف',
     amount_difference: 'فرق عن تكلفة الأوردر',
@@ -91,6 +103,8 @@ export default function ClaimIntelligence({
     locked,
     onUse,
     onShow,
+    onSnapshot,
+    onDraft,
 }: {
     claim: Claim;
     activeId: string;
@@ -101,6 +115,8 @@ export default function ClaimIntelligence({
     locked: boolean;
     onUse: (lineId: string, orderId: string) => void;
     onShow: (lineId: string) => void;
+    onSnapshot: (snapshot:ClaimSuggestionSnapshot|null)=>void;
+    onDraft: (lineId:string|null)=>Promise<void>;
 }) {
     const [snapshot, setSnapshot] = useState<ClaimSuggestionSnapshot | null>(null);
     const [error, setError] = useState('');
@@ -122,6 +138,8 @@ export default function ClaimIntelligence({
             active = false;
         };
     }, [id]);
+
+    useEffect(()=>onSnapshot(snapshot),[snapshot,onSnapshot]);
 
     const active = snapshot?.lines.find((line) => line.lineId === activeId);
     const dismissal = active && snapshot?.dismissed[active.lineId];
@@ -280,17 +298,25 @@ export default function ClaimIntelligence({
                                                         {candidate.caseId}
                                                     </bdi>
                                                 </div>
-                                                <p className="text-xs text-surface-700">
-                                                    {candidate.reasons.map((key) => reasons[key] ?? key).join(' · ') ||
-                                                        'مرشح يحتاج مقارنة'}
+                                                <p className="text-xs text-surface-800">
+                                                    {candidate.patient??'—'} · {candidate.services?.join('، ')||'—'} · العدد {candidate.units??'—'}
+                                                    {' · '}الأسنان {candidate.teeth?.join('، ')||'—'} · {formatEgp(candidate.cost)}
                                                 </p>
+                                                <p className="text-xs">المعمل {candidate.sameLab?'مطابق':'يحتاج مراجعة'} · {candidate.status??'—'} {candidate.issue&&candidate.issue!=='none'?candidate.issue:''}</p>
+                                                <p className="text-xs">تاريخ المطالبة <bdi>{candidate.sourceDate??'—'}</bdi> · تاريخ أوركا <bdi>{candidate.orderDate??'—'}</bdi></p>
+                                                {(!candidate.sameLab || (candidate.sheetLabId && candidate.sheetLabId!==candidate.labId)) &&
+                                                    <p className="break-all text-xs text-red-800">معمل المطالبة {candidate.claimLabId??claim.lab_id} · معمل الأوردر {candidate.labId??'غير مسجل'} · معمل مرجع الشيت {candidate.sheetLabId??'—'}</p>}
+                                                <details className="text-xs">
+                                                    <summary className="cursor-pointer">أسباب الترشيح</summary>
+                                                    {candidate.reasons.map(key=>reasons[key]??key).join(' · ')||'مرشح يحتاج مقارنة'}
+                                                </details>
                                                 {candidate.amountDifference !== null && candidate.amountDifference !== 0 && (
                                                     <p className="text-xs font-bold text-amber-800">
                                                         فرق المبلغ: {formatEgp(candidate.amountDifference)}
                                                     </p>
                                                 )}
                                             </div>
-                                            {candidate.sameLab && !locked && (
+                                            {!locked && (
                                                 <button
                                                     type="button"
                                                     className={claimsButtonSecondary + ' w-full sm:w-auto'}
@@ -383,41 +409,12 @@ export default function ClaimIntelligence({
                         )}
                     </details>
 
-                    <details className="rounded-xl border border-surface-200/80 bg-surface-50/50 p-3">
-                        <summary className="flex cursor-pointer items-center justify-between text-xs font-bold text-surface-800">
-                            <span className="flex items-center gap-2">
-                                <FileWarning className="h-4 w-4 text-surface-500" />
-                                أوردرات مسلّمة بدون بند مرشح
-                            </span>
-                            <ClaimsBadge tone={snapshot.unclaimed.length > 0 ? 'amber' : 'slate'}>
-                                {snapshot.unclaimed.length}
-                            </ClaimsBadge>
-                        </summary>
-                        {snapshot.unclaimed.length === 0 ? (
-                            <p className="mt-2.5 text-xs text-surface-500">
-                                جميع الأوردرات المسلّمة مغطاة ببنود المطالبة.
-                            </p>
-                        ) : (
-                            <ul className="mt-2.5 space-y-1.5 text-xs">
-                                {snapshot.unclaimed.map((order) => (
-                                    <li
-                                        key={order.orderId}
-                                        className="flex items-center justify-between gap-2 rounded-lg border border-surface-200/70 bg-white px-3 py-2"
-                                    >
-                                        <span>
-                                            <bdi className="font-mono font-semibold text-surface-800">
-                                                {order.caseId}
-                                            </bdi>{' '}
-                                            <span className="text-surface-500">· {order.date}</span>
-                                        </span>
-                                        <span className="font-bold tabular-nums text-surface-900">
-                                            {order.cost === null ? '—' : formatEgp(order.cost)}
-                                        </span>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                    </details>
+                    <UnmatchedClaimOrders claimId={claim.id} orders={snapshot.unclaimed}
+                        locked={locked||claim.status==='reviewed'} onChanged={async lineId=>{
+                            await run({key:crypto.randomUUID(),action:'generate',generation:null,line:null,reverse:null,
+                                reason:'تحديث المطابقة بعد قرار أوردر غير مرتبط'});
+                            await onDraft(lineId);
+                        }} />
                 </div>
             )}
 

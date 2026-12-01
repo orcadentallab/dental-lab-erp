@@ -1,6 +1,6 @@
 begin;
 set search_path = public, extensions;
-select plan(10);
+select plan(12);
 
 insert into auth.users(id,email) values
  ('9ac00000-0000-4000-8000-000000000001','claims-link-guard@example.test');
@@ -29,7 +29,7 @@ insert into public.lab_claim_lines(id,claim_id,line_no,raw_text,claimed_amount) 
 create or replace function public.compute_lab_claim_suggestions(p_claim uuid) returns jsonb
 language sql stable security definer set search_path='' as $$
  select jsonb_build_object('lines',jsonb_agg(jsonb_build_object(
-   'lineId',l.id,'confidence','high','warnings','[]'::jsonb,
+   'lineId',l.id,'confidence','high','eligibleOrderCount',case when current_setting('test.bulk.eligible_override',true)='multiple' then 2 else 1 end,'warnings','[]'::jsonb,
    'candidates',jsonb_build_array(jsonb_build_object('sameLab',true,'amountDifference',0.00,
       'orderId',case when l.line_no=1 then '9ac00000-0000-4000-8000-000000000004'
                      else '9ac00000-0000-4000-8000-000000000005' end)))))
@@ -57,6 +57,11 @@ select is(public.accept_lab_claim_high_matches('9ac00000-0000-4000-8000-00000000
 
 update public.lab_claim_lines set raw_text=jsonb_set(raw_text,'{externalReference}',to_jsonb((700+line_no)::text))
 where claim_id='9ac00000-0000-4000-8000-000000000006';
+select set_config('test.bulk.eligible_override','multiple',true);
+select is(public.accept_lab_claim_high_matches('9ac00000-0000-4000-8000-000000000006'),0,'more than one eligible order stays manual even with high confidence');
+select is((select count(*) from public.lab_claim_lines where claim_id='9ac00000-0000-4000-8000-000000000006' and matched_order_id is not null),
+    0::bigint,'no links written for ambiguous eligible candidates');
+select set_config('test.bulk.eligible_override','single',true);
 select is(public.accept_lab_claim_high_matches('9ac00000-0000-4000-8000-000000000006'),2,'distinct verified identities can share a price safely');
 select is(public.accept_lab_claim_high_matches('9ac00000-0000-4000-8000-000000000006'),0,'bulk retry does not change the two links');
 select is((select count(*) from public.lab_claim_decisions d join public.lab_claim_lines l on l.id=d.line_id

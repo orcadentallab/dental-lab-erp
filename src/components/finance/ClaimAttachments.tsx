@@ -53,7 +53,7 @@ export function SourceDocument({ file }: { file: ClaimFile }) {
                             src={url}
                             className="h-[500px] w-full rounded-xl border border-surface-200"
                         />
-                    ) : (
+                    ) : file.mime==='text/csv' ? null : (
                         <>
                             <div className="flex flex-wrap items-center gap-4 text-xs font-semibold text-surface-700">
                                 <label className="flex items-center gap-2">

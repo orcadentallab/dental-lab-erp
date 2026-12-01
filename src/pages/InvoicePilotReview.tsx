@@ -24,6 +24,7 @@ import {
     groupClaimLines,
     importClaimLines,
     listClaims,
+    linkClaimOrder,
     loadClaim,
     refreshClaimMatches,
     saveClaimDecision,
@@ -34,6 +35,7 @@ import {
     type ClaimFile,
     type ClaimLine,
     type ClaimLinkException,
+    type ClaimSuggestionSnapshot,
     type ClaimLineText,
     type DecisionDetails,
     type DecisionType,
@@ -44,6 +46,7 @@ import { groupCompetingInvoiceLines } from '../lib/invoiceRepeatReview';
 import { createTryInDraft } from '../lib/invoiceTryInDraft';
 import ClaimCostApplyPreview from '../components/finance/ClaimCostApplyPreview';
 import LabClaimAccounting from '../components/finance/LabClaimAccounting';
+import { ClaimRepeatList } from '../components/finance/ClaimRepeatList';
 import ClaimIntelligence from '../components/finance/ClaimIntelligence';
 import { ClaimAttachments, SourceDocument } from '../components/finance/ClaimAttachments';
 import ClaimMonthOverview from '../components/finance/ClaimMonthOverview';
@@ -156,7 +159,7 @@ export default function InvoicePilotReview() {
     const claim = claims.find((item) => item.id === selected);
     const labName = (id: string) => suppliers.find((item) => item.id === id)?.name ?? 'معمل خارجي';
 
-    async function onCreate(file: File, total: number, rows: ImportLine[], serial: boolean) {
+    async function onCreate(file: File, total: number, rows: ImportLine[], serial: boolean, sheetTotals?: Record<string,number|null>) {
         const claimTotal = piasters(newTotal);
         if (!newLab || !/^\d{4}-\d{2}$/.test(newMonth) || claimTotal === null) {
             throw new Error('اختر المعمل والشهر وأدخل إجمالي المطالبة.');
@@ -170,7 +173,7 @@ export default function InvoicePilotReview() {
                 setClaims(previous=>[created,...previous]);
                 next = created;
             }
-            await importClaimLines(next,file,total,rows,serial);
+            await importClaimLines(next,file,total,rows,serial,sheetTotals);
             await refreshClaimMatches(next.id).catch(()=>setError('تم حفظ البنود. أعد تشغيل اقتراحات المطابقة من صفحة المراجعة.'));
             setMonth(newMonth);
             setNewLab('');
@@ -287,6 +290,7 @@ function ClaimReview({
     const [activeId, setActiveId] = useState('');
     const [search, setSearch] = useState('');
     const [filter, setFilter] = useState('all');
+    const [suggestions,setSuggestions]=useState<ClaimSuggestionSnapshot|null>(null);
     const [error, setError] = useState('');
     const [feedback, setFeedback] = useState('');
     const [busy, setBusy] = useState(false);
@@ -294,7 +298,7 @@ function ClaimReview({
     const [showCostPreview, setShowCostPreview] = useState(false);
     const [monthLocked, setMonthLocked] = useState(false);
     const [tab,setTab] = useState<ClaimReviewTab>('lines');
-    const [claimBalance, setClaimBalance] = useState<{ paid: number; remainder: number }>();
+    const [claimBalance, setClaimBalance] = useState<{ paid: number; remainder: number; allocated?: number }>();
     const [suggestedChoice, setSuggestedChoice] = useState<{ lineId: string; orderId: string }>();
     const [showStickySummary, setShowStickySummary] = useState(false);
     const summaryCardRef = useRef<HTMLElement>(null);
@@ -377,6 +381,7 @@ function ClaimReview({
     }
 
     const accepted = (line: ClaimLine): number | null => {
+        if (line.raw_text.voidAtSource) return null;
         const decision = saved.get(line.id);
         if (decision?.decided_amount === 0) return 0;
         if (conflicts.has(line.id)) return null;
@@ -390,9 +395,10 @@ function ClaimReview({
     const differences = lines.filter(
         (line) => accepted(line) !== null && line.claimed_amount !== null && line.claimed_amount !== accepted(line),
     );
-    const pending = lines.filter((line) => accepted(line) === null);
-    const acceptedTotal = lines.reduce((total, line) => total + (accepted(line) ?? 0), 0);
-    const netDifference = differences.reduce((total, line) => total + (line.claimed_amount ?? 0) - (accepted(line) ?? 0), 0);
+    const pending = lines.filter((line) => !line.raw_text.voidAtSource && accepted(line) === null);
+    const extractedTotal = lines.reduce((total,line)=>total+Math.round((line.claimed_amount??0)*100),0)/100;
+    const acceptedTotal = lines.reduce((total,line)=>total+Math.round((accepted(line)??0)*100),0)/100;
+    const netDifference = differences.reduce((total,line)=>total+Math.round((line.claimed_amount??0)*100)-Math.round((accepted(line)??0)*100),0)/100;
     const visible = lines.filter(
         (line) =>
             (!activeGroup.length || activeGroup.includes(line.id)) &&
@@ -401,7 +407,7 @@ function ClaimReview({
                     value?.includes(search.trim()),
                 )) &&
             (filter === 'all' ||
-                (filter === 'pending' && accepted(line) === null) ||
+                (filter === 'pending' && !line.raw_text.voidAtSource && accepted(line) === null) ||
                 (filter === 'differences' && differences.includes(line)) ||
                 (filter === 'reviewed' && accepted(line) !== null)),
     );
@@ -418,23 +424,28 @@ function ClaimReview({
 
     function exportReport(vendor: boolean) {
         const reportLines = vendor ? differences.filter((line) => (line.claimed_amount ?? 0) > (accepted(line) ?? 0)) : lines;
-        const columns = ['رقم البند', 'المريض', 'الخدمة', 'المطالبة', 'المقبول', 'الفرق'];
+        const columns = ['رقم البند', 'مرجع المصدر', 'المريض', 'الخدمة', 'المطالبة', 'المقبول', 'الفرق', 'السبب'];
         const rows = reportLines.map((line) => {
             const value = accepted(line);
             const values = [
                 line.line_no,
+                [line.raw_text.sourceSheet, line.raw_text.sourceLineNo ?? line.line_no].filter(Boolean).join(' / '),
                 line.raw_text.patientName ?? '—',
                 line.raw_text.service ?? '—',
                 formatEgp(line.claimed_amount),
                 formatEgp(value),
                 formatEgp(value === null || line.claimed_amount === null ? null : line.claimed_amount - value),
+                saved.get(line.id)?.reason || line.raw_text.sourceWarning || '',
             ];
-            return vendor ? values : [...values, draftAction(saved.get(line.id)), saved.get(line.id)?.reason ?? ''];
+            return vendor ? values : [...values, draftAction(saved.get(line.id))];
         });
         const summary = vendor
             ? ['يرجى مراجعة البنود التالية.']
             : [
                   `إجمالي المستند ${formatEgp(claim.claimed_total)}`,
+                  `مجموع البنود ${formatEgp(extractedTotal)}`,
+                  `تم الربط: ${lines.filter(line=>line.matched_order_id).length}`,
+                  `المدفوع ${formatEgp(claimBalance?.paid)} · المخصص ${formatEgp(claimBalance?.allocated)} · المتبقي ${formatEgp(claimBalance?.remainder)}`,
                   `المقبول ${formatEgp(acceptedTotal)}`,
                   `الفرق ${formatEgp(netDifference)}`,
                   `${pending.length} بند يحتاج مراجعة.`,
@@ -442,7 +453,7 @@ function ClaimReview({
         const report = renderInvoiceCloseoutReport(
             `${vendor ? 'كشف فروق المطالبة' : 'ملخص مراجعة المطالبة'} · ${lab} · ${claim.period.slice(0, 7)}`,
             summary,
-            vendor ? columns : [...columns, 'قرار داخلي', 'ملاحظة'],
+            vendor ? columns : [...columns, 'قرار داخلي'],
             rows,
         );
         const url = URL.createObjectURL(new Blob([report], { type: 'text/html;charset=utf-8' }));
@@ -578,6 +589,11 @@ function ClaimReview({
                     />
                 </dl>
 
+                <p className="text-sm">
+                    مجموع البنود {formatEgp(extractedTotal)} · مربوط {lines.filter(line=>line.matched_order_id).length}
+                    {claimBalance&&<> · مدفوع {formatEgp(claimBalance.paid)} · مخصص {formatEgp(claimBalance.allocated)}
+                        {' · '}متبقي {formatEgp(claimBalance.remainder)}</>}
+                </p>
                 <div className="flex flex-wrap gap-2 pt-1">
                     <button
                         type="button"
@@ -608,6 +624,9 @@ function ClaimReview({
                 )}
             </section>
 
+            <ClaimRepeatList lines={data.lines} decisions={data.decisions} snapshot={suggestions}
+                locked={busy||monthLocked} onShow={openGroup}
+                onGroup={ids=>void run(()=>groupClaimLines(claim.id,ids),'تم حفظ مجموعة المراجعة')} />
             {!monthLocked && claim.status!=='reviewed' && lines.some(line=>!line.matched_order_id) && (
                 <button type="button" className={claimsButtonSecondary} disabled={busy} onClick={()=>{
                     if (!window.confirm('تأكيد روابط البنود عالية الثقة. سيظل قرار المبلغ مستقلًا.')) return;
@@ -619,6 +638,11 @@ function ClaimReview({
             )}
             <ClaimIntelligence
                 key={data.lines.length}
+                onSnapshot={setSuggestions}
+                onDraft={async lineId=>{
+                    setData(await loadClaim(claim));
+                    if (lineId) openGroup([lineId]);
+                }}
                 claim={claim}
                 activeId={active?.id ?? ''}
                 matched={lines.filter((line) => accepted(line) !== null && accepted(line) === line.claimed_amount).length}
@@ -660,8 +684,8 @@ function ClaimReview({
             {!monthLocked && claim.status !== 'reviewed' && (
                 <ClaimStatementImport lab={lab} period={claim.period} busy={busy}
                     knownHashes={data.files.filter(file=>data.lines.some(line=>line.source_file_id===file.id)).flatMap(file=>file.sha256?[file.sha256]:[])}
-                    onSave={async (file,total,rows,serial)=>{
-                        await importClaimLines(claim,file,total,rows,serial);
+                    onSave={async (file,total,rows,serial,sheetTotals)=>{
+                        await importClaimLines(claim,file,total,rows,serial,sheetTotals);
                         try {
                             await refreshClaimMatches(claim.id);
                             setFeedback('تم حفظ البنود وتحديث اقتراحات المطابقة.');
@@ -843,7 +867,7 @@ function ClaimReview({
                             const decision = saved.get(line.id);
                             const tone: ClaimsTone =
                                 lineAccepted === null ? (isConflict ? 'red' : 'amber') : isDiff ? 'amber' : 'emerald';
-                            const statusText =
+                            const statusText = line.raw_text.voidAtSource ? 'مشطوب · خارج الإجمالي' :
                                 lineAccepted === null
                                     ? isConflict
                                         ? 'راجع التكرار'
@@ -923,7 +947,11 @@ function ClaimReview({
                     {active && !saved.has(active.id) && linkExceptions.get(active.id)?.map(reason=>(
                         <ClaimsAlertBanner key={reason} tone="warning" message={linkExceptionLabels[reason]} />
                     ))}
-                    {active && (
+                    {active?.raw_text.voidAtSource && <>
+                        <ClaimsAlertBanner tone="warning" message={`مشطوب في المستند · المبلغ المكتوب ${formatEgp(active.raw_text.sourceAmountPiasters==null?null:active.raw_text.sourceAmountPiasters/100)}`} />
+                        {original&&<SourceDocument key={original.id} file={original}/>}
+                    </>}
+                    {active && !active.raw_text.voidAtSource && (
                         <LineReview
                             key={active.id}
                             line={active}
@@ -935,6 +963,7 @@ function ClaimReview({
                             conflict={conflicts.has(active.id)}
                             labName={labName}
                             onFinancialChanged={async () => setData(await loadClaim(claim))}
+                            onLink={id=>run(()=>linkClaimOrder(active,id),'تم حفظ ربط الحالة')}
                             onSave={(id, type, amount, reason, details) =>
                                 run(
                                     () =>
@@ -1058,6 +1087,7 @@ function LineReview({
     conflict,
     labName,
     onSave,
+    onLink,
     onFinancialChanged,
 }: {
     line: ClaimLine;
@@ -1069,6 +1099,7 @@ function LineReview({
     conflict: boolean;
     labName: (id: string) => string;
     onSave: (id: string | null, type: DecisionType, amount: number | null, reason: string, details: DecisionDetails) => Promise<void>;
+    onLink: (orderId:string)=>Promise<void>;
     onFinancialChanged: () => Promise<void>;
 }) {
     const candidates = line.raw_text.candidates ?? [];
@@ -1082,9 +1113,10 @@ function LineReview({
     const [resultOrders, setResultOrders] = useState<Order[]>([]);
     const [search, setSearch] = useState('');
     const [message, setMessage] = useState('');
-    const [type, setType] = useState<DecisionType>(latest?.decision ?? 'query');
-    const [amount, setAmount] = useState(latest?.decided_amount?.toString() ?? line.claimed_amount?.toString() ?? '');
-    const [reason, setReason] = useState(latest?.reason ?? '');
+    const zeroDraft=line.raw_text.unmatchedDraftAction==='zero_preview';
+    const [type, setType] = useState<DecisionType>(latest?.decision ?? (zeroDraft?'adjust':'query'));
+    const [amount, setAmount] = useState(latest?.decided_amount?.toString() ?? line.claimed_amount?.toString() ?? (zeroDraft?'0':''));
+    const [reason, setReason] = useState(latest?.reason ?? (line.raw_text.unmatchedDraftAction?line.raw_text.sourceWarning??'':''));
     const [action, setAction] = useState(
         latest?.details.tryInAmount
             ? 'try_in'
@@ -1092,7 +1124,7 @@ function LineReview({
               ? 'separate_work'
               : ['correct_order', 'agreed_amount', 'try_in', 'rejection'].find(
                     (value) => value === latest?.details.costDecision,
-                ) ?? '',
+                ) ?? (zeroDraft?'correct_order':''),
     );
     const [description, setDescription] = useState(latest?.details.separateWork?.description ?? '');
     const [orders, setOrders] = useState<Order[]>([]);
@@ -1117,6 +1149,24 @@ function LineReview({
             ? issueLabels[selected.issueState] ?? 'تحتاج مراجعة مالية'
             : '';
     const isOtherLab = selected && selected.supplierId !== claim.lab_id;
+    const systemCost=selected?.labCost;
+    const comparable=systemCost!=null && line.claimed_amount!=null;
+    const hasDifference=comparable && Math.round(((systemCost??0)-(line.claimed_amount??0))*100)!==0;
+    const reviewCost=hasDifference || Boolean(problem || isOtherLab || conflict || zeroDraft || line.raw_text.writtenPriceDifference ||
+        selected?.isRedo || (line.raw_text.service && /try\s*in|تراي|بروفة/i.test(line.raw_text.service)));
+    const [related,setRelated]=useState<{forId:string;original?:Order;replacements:Order[]}>();
+    const selectedId=selected?.id;
+    const originalId=selected?.originalOrderId;
+    useEffect(()=>{
+        if (!selectedId) return;
+        let live=true;
+        void Promise.all([
+            originalId?db.getOrder(originalId):Promise.resolve(null),
+            db.getRedoOrdersByOriginalIds([originalId??selectedId]),
+        ]).then(([original,replacements])=>{if(live)setRelated({forId:selectedId,original:original??undefined,replacements});})
+          .catch(()=>{if(live)setRelated(undefined);});
+        return ()=>{live=false;};
+    },[selectedId,originalId]);
 
     async function findCases(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -1141,6 +1191,14 @@ function LineReview({
             setMessage('اختر الحالة وأدخل مبلغًا صالحًا.');
             return;
         }
+        if (orderId && orderId!==line.matched_order_id) {
+            setMessage('ثبّت ربط الحالة قبل حفظ قرار المبلغ.');
+            return;
+        }
+        if (!reason.trim()) {
+            setMessage('اكتب سبب القرار.');
+            return;
+        }
         if (action === 'separate_work' && (value === null || value <= 0 || !description.trim())) {
             setMessage('سجل قيمة موجبة ووصف الشغل المستقل.');
             return;
@@ -1154,7 +1212,7 @@ function LineReview({
                 return;
             }
         }
-        void onSave(orderId || null, type, value, reason, {
+        void onSave(line.matched_order_id, type, value, reason.trim(), {
             linkedCaseId: selected?.caseId ?? latest?.details.linkedCaseId,
             reviewGroupId: latest?.details.reviewGroupId,
             costDecision: action || undefined,
@@ -1234,6 +1292,18 @@ function LineReview({
                     </div>
                 </div>
 
+                {line.raw_text.writtenPriceDifference && <ClaimsAlertBanner tone="warning" message="فرق السعر في المصدر. المبلغ الظاهر هو المبلغ المكتوب في المطالبة." />}
+                {line.raw_text.originalTranscription && <details className="text-xs">
+                    <summary className="cursor-pointer font-semibold">القيم الأصلية من المصدر</summary>
+                    <dl className="grid grid-cols-2 gap-1 sm:grid-cols-3">
+                        {Object.entries(line.raw_text.originalTranscription).map(([key,value])=><div key={key}>
+                            <dt>{key}</dt><dd>{value==null||value===''?'—':String(value)}</dd>
+                        </div>)}
+                    </dl>
+                </details>}
+                {line.raw_text.documentDate&&<p className="text-xs">تاريخ المستند <bdi>{line.raw_text.documentDate}</bdi></p>}
+                {line.raw_text.sourceOrderReference&&<p className="text-xs">مرجع المعمل <bdi>{line.raw_text.sourceOrderReference}</bdi></p>}
+                {line.raw_text.sourceFlag && <ClaimsAlertBanner tone="warning" message={line.raw_text.sourceFlag} />}
                 {line.raw_text.sourceWarning && <ClaimsAlertBanner tone="warning" message={line.raw_text.sourceWarning} />}
                 {conflict && (
                     <ClaimsAlertBanner
@@ -1302,11 +1372,27 @@ function LineReview({
                     </button>
                 </form>
                 {resultOrders.length > 0 && <div className="space-y-2">{resultOrders.map((order) => selectOrder(order))}</div>}
+                {selected && orderId!==line.matched_order_id && <button type="button" className={claimsButtonSecondary}
+                    disabled={busy||Boolean(latest?.details.applyId)} onClick={()=>void onLink(orderId)}>تأكيد ربط الحالة للمراجعة</button>}
             </section>
 
             {/* Decision Form */}
             <form className={claimsCardClass + ' space-y-4'} onSubmit={submit}>
                 <h3 className="text-sm font-bold text-surface-900">قرار المراجعة</h3>
+                <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+                    <div><dt>المطالبة</dt><dd>{formatEgp(line.claimed_amount)}</dd></div>
+                    <div><dt>تكلفة أوركا</dt><dd>{formatEgp(systemCost)}</dd></div>
+                    <div><dt>المقبول المحفوظ</dt><dd>{formatEgp(latest?.decided_amount)}</dd></div>
+                    <div><dt>الفرق المحفوظ</dt><dd>{line.claimed_amount!=null&&latest?.decided_amount!=null?formatEgp(line.claimed_amount-latest.decided_amount):'—'}</dd></div>
+                </dl>
+                {comparable&&!hasDifference&&<ClaimsBadge tone="emerald">المبلغ مطابق</ClaimsBadge>}
+                {reviewCost&&systemCost!=null&&<button type="button" disabled={busy} className={claimsButtonSecondary}
+                    onClick={()=>{setType('adjust');setAction('');setAmount(String(systemCost));setReason('اعتماد تكلفة أوركا المسجلة');}}>
+                    اعتماد تكلفة أوركا للمراجعة
+                </button>}
+                {related&&related.forId===selectedId&&(related.original||related.replacements.length>0)&&
+                    <p className="text-sm">الأصلي <bdi>{related.original?.caseId??selected?.caseId}</bdi> · البديل <bdi>{related.replacements.map(order=>order.caseId).join('، ')||'—'}</bdi></p>}
+
                 <div className="grid gap-3 sm:grid-cols-2">
                     <label className="text-xs font-semibold text-surface-700">
                         القرار
@@ -1342,7 +1428,7 @@ function LineReview({
                             />
                         </label>
                     )}
-                    {(type === 'accept' || type === 'adjust') && (
+                    {(type === 'accept' || type === 'adjust') && (reviewCost || Boolean(action) || !comparable) && (
                         <label className="text-xs font-semibold text-surface-700">
                             نوع المراجعة
                             <select
@@ -1398,10 +1484,10 @@ function LineReview({
                 lineId={line.id}
                 orderId={orderId}
                 reason={reason}
-                disabled={busy}
+                disabled={busy || !orderId || orderId!==line.matched_order_id}
                 conflict={conflict}
                 kind={
-                    type === 'query' || action === 'separate_work'
+                    type === 'query' || action === 'separate_work' || (!action && type !== 'reject')
                         ? null
                         : type === 'reject'
                           ? 'zero'

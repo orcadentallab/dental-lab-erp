@@ -1,7 +1,8 @@
 import { supabase } from '../../lib/supabase';
 import { previewInvoiceMatches, type InvoicePilotCandidate } from '../../lib/invoiceMatchingPreview';
 import type { MonthLabSummary } from '../../lib/claimMonthOverview';
-import { claimWorkDate, type ImportLine } from '../../lib/claimImport/model';
+import { isClaimCsv } from '../../lib/claimImport/harmonyCsv';
+import { billedImportAmount, hasWrittenPriceDifference, claimWorkDate, type ImportLine } from '../../lib/claimImport/model';
 import { db } from '../db';
 
 export type ClaimStatus = 'draft' | 'in_review' | 'reviewed';
@@ -34,6 +35,15 @@ export interface ClaimLineText {
     voidAtSource?: boolean;
     sourceCorrection?: string;
     sourceLineNo?: number;
+    sourceSheet?: string;
+    sourceAmountPiasters?: number | null;
+    writtenPriceDifference?: boolean;
+    unmatchedDraftAction?: 'add_line'|'zero_preview';
+    sourceOrderReference?: string;
+    documentDate?: string;
+    sourceFlag?: string;
+    originalTranscription?: Record<string,string|number|boolean|null|undefined>;
+    teeth?: string;
     importAmounts?: {unitPrice:number|null;gross:number|null;discount:number|null};
     candidates?: Array<{orderId: string | null; caseId: string; reasons: string[]; warnings: string[]}>;
 }
@@ -45,6 +55,8 @@ export type ClaimLinkException = {
 
 export interface ClaimSuggestionCandidate {
     orderId:string; caseId:string; score:number; sameLab:boolean; amountDifference:number|null; reasons:string[];
+    patient?:string; orderDate?:string; sourceDate?:string|null; labId?:string|null; claimLabId?:string;
+    sheetLabId?:string|null; status?:string; issue?:string; units?:number|null; teeth?:string[]; services?:string[]; cost?:number|null;
 }
 export interface ClaimSuggestionLine {
     lineId:string; lineNo:number; confidence:'high'|'medium'|'low'|'none';
@@ -53,7 +65,7 @@ export interface ClaimSuggestionLine {
 }
 export interface ClaimSuggestionSnapshot {
     generation:number; generatedAt:string; dismissed:Record<string,number>; lines:ClaimSuggestionLine[];
-    unclaimed:{orderId:string;caseId:string;date:string;cost:number|null}[];
+    unclaimed:{orderId:string;caseId:string;date:string;cost:number|null;carriedForward?:boolean;hasCandidate?:boolean}[];
 }
 
 export async function readClaimSuggestions(claimId:string):Promise<ClaimSuggestionSnapshot|null> {
@@ -192,15 +204,16 @@ export async function hasClaimFileHash(sha256: string) {
 }
 
 export async function uploadClaimFile(claimId: string, file: File) {
-    if (!['application/pdf','image/jpeg','image/png'].includes(file.type) || file.size === 0 || file.size > 20 * 1024 * 1024) {
+    const mime = isClaimCsv(file) ? 'text/csv' : file.type;
+    if (!['application/pdf','image/jpeg','image/png','text/csv'].includes(mime) || file.size === 0 || file.size > 20 * 1024 * 1024) {
         throw new Error('استخدم PDF أو JPG أو PNG بحجم أقل من ٢٠ ميجابايت.');
     }
     const sha256 = await claimFileHash(file);
     const path = claimId + '/' + sha256;
-    const upload = await supabase.storage.from(bucket).upload(path, file, {contentType:file.type, upsert:false});
+    const upload = await supabase.storage.from(bucket).upload(path, file, {contentType:mime, upsert:false});
     if (upload.error && !('statusCode' in upload.error && String(upload.error.statusCode) === '409')) throw upload.error;
     const { error } = await supabase.from('lab_claim_files').upsert({
-        claim_id:claimId, storage_path:path, original_name:file.name, mime:file.type, sha256,
+        claim_id:claimId, storage_path:path, original_name:file.name, mime, sha256,
     }, { onConflict:'claim_id,sha256', ignoreDuplicates:true });
     if (error) throw error;
     const saved = await supabase.from('lab_claim_files').select('id').eq('claim_id', claimId).eq('sha256', sha256).single();
@@ -208,20 +221,25 @@ export async function uploadClaimFile(claimId: string, file: File) {
     return saved.data.id;
 }
 
-export async function importClaimLines(claim: Claim, file: File, total: number, lines: ImportLine[], useSerial: boolean) {
+export async function importClaimLines(claim: Claim, file: File, total: number, lines: ImportLine[], useSerial: boolean,
+    sheetTotals?: Record<string,number|null>) {
     const id = await uploadClaimFile(claim.id, file);
-    const {error} = await supabase.rpc('import_lab_claim_lines', {
-        p_claim:claim.id, p_file:id, p_total:total,
-        p_rows:lines.map((row,index) => ({
-            amount:row.charge,
-            raw:{
-                patientName:row.patient.trim(), service:row.service.trim(), units:row.units,
-                date:claimWorkDate(row.date,claim.period), externalReference:useSerial ? row.serial.trim() || undefined : undefined,
-                sourceLineNo:row.sourceRow ?? index+1, sourceWarning:row.notes || undefined, includedTryIn:row.included,
-                teeth:row.teeth || undefined, importAmounts:{unitPrice:row.unitPrice,gross:row.gross,discount:row.discount},
-            },
-        })),
-    });
+    const args = {p_claim:claim.id, p_file:id, p_total:total, p_rows:lines.map((row,index) => ({
+        amount:billedImportAmount(row),
+        raw:{
+            patientName:row.patient.trim(), service:row.service.trim(), units:row.units,
+            date:claimWorkDate(row.date,claim.period), externalReference:useSerial ? row.serial.trim() || undefined : undefined,
+            sourceLineNo:row.sourceRow ?? index+1, sourceSheet:row.sheet, sourceWarning:row.notes || undefined,
+            includedTryIn:row.included, voidAtSource:row.crossedOut || undefined, sourceFlag:row.flag || undefined,
+            sourceAmountPiasters:row.charge, originalTranscription:row.original, lateLine:row.late,
+            sourceOrderReference:row.sourceOrderReference, documentDate:row.documentDate,
+            writtenPriceDifference:hasWrittenPriceDifference(row),
+            teeth:row.teeth || undefined, importAmounts:{unitPrice:row.unitPrice,gross:row.gross,discount:row.discount},
+        },
+    }))};
+    const {error} = await (sheetTotals
+        ? supabase.rpc('import_harmony_claim_lines', {...args,p_sheet_totals:sheetTotals})
+        : supabase.rpc('import_lab_claim_lines', args));
     if(error) throw error;
 }
 
@@ -259,6 +277,13 @@ export async function addClaimLine(claim: Claim, lineNo: number, raw: ClaimLineT
     if (error) throw error;
 }
 
+export async function linkClaimOrder(line: ClaimLine, orderId: string) {
+    let mutation=supabase.from('lab_claim_lines').update({matched_order_id:orderId}).eq('id',line.id);
+    mutation=line.matched_order_id ? mutation.eq('matched_order_id',line.matched_order_id) : mutation.is('matched_order_id',null);
+    const {error}=await mutation.select('id').single();
+    if(error) throw error;
+}
+
 export async function saveClaimDecision(line: ClaimLine, orderId: string | null, decision: DecisionType,
     amount: number | null, reason: string, details: DecisionDetails, expectedLatest: string | null) {
     const { error } = await supabase.rpc('save_lab_claim_decision',{
@@ -286,6 +311,25 @@ export async function refreshClaimMatches(claimId: string) {
 
 export async function loadClaimMonthOverview(month:string): Promise<MonthLabSummary[]> {
     const {data,error}=await supabase.rpc('lab_claim_month_overview',{p_period:month+'-01'});
+    if(error) throw error;
+    return data;
+}
+
+export type ClaimOrderAction = 'next_claim'|'add_line'|'zero_preview';
+
+export interface ClaimOrderDisposition {
+    order_id:string; action:ClaimOrderAction; reason:string; recorded_at:string; actor:string; line_id:string|null;
+}
+export async function listClaimOrderDispositions(claimId:string):Promise<ClaimOrderDisposition[]> {
+    const {data,error}=await supabase.from('lab_claim_order_dispositions')
+        .select('order_id,action,reason,recorded_at,actor,line_id').eq('claim_id',claimId).order('recorded_at');
+    if(error) throw error;
+    return data;
+}
+export async function planClaimOrder(claimId:string,orderId:string,action:ClaimOrderAction,reason:string,amountPiasters:number|null):Promise<string|null> {
+    const {data,error}=await supabase.rpc('plan_unmatched_lab_order',{
+        p_claim:claimId,p_order:orderId,p_action:action,p_reason:reason,p_amount_piasters:amountPiasters,
+    });
     if(error) throw error;
     return data;
 }
