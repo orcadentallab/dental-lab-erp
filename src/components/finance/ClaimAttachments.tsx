@@ -2,13 +2,16 @@ import { useState } from 'react';
 import { FileText } from 'lucide-react';
 import { signedClaimFile, type ClaimFile } from '../../services/supabase/labClaims';
 import { ClaimsAlertBanner } from './claimsUi';
-import { claimsCardClass } from './claimsUiTokens';
+import { claimsButtonSecondary, claimsCardClass } from './claimsUiTokens';
 
 export function SourceDocument({ file }: { file: ClaimFile }) {
     const [url, setUrl] = useState('');
     const [failed, setFailed] = useState(false);
     const [zoom, setZoom] = useState(100);
     const [contrast, setContrast] = useState(false);
+    const [rotation, setRotation] = useState(0);
+    const [imageAspect, setImageAspect] = useState(1);
+    const sideways = rotation % 180 !== 0;
 
     async function open() {
         setFailed(false);
@@ -77,15 +80,26 @@ export function SourceDocument({ file }: { file: ClaimFile }) {
                                     />
                                     وضوح أعلى للحبر
                                 </label>
+                                <button type="button" className={claimsButtonSecondary}
+                                    onClick={() => setRotation(value => (value + 90) % 360)}>
+                                    تدوير الصورة
+                                </button>
                             </div>
                             <div className="max-h-[600px] overflow-auto rounded-xl border border-surface-200">
-                                <img
-                                    className="max-w-none"
-                                    loading="lazy"
-                                    alt="صورة المطالبة الأصلية"
-                                    src={url}
-                                    style={{ width: zoom + '%', filter: contrast ? 'grayscale(1) contrast(1.6)' : undefined }}
-                                />
+                                <div className="relative" style={{ width: zoom + '%', aspectRatio: sideways ? 1 / imageAspect : imageAspect }}>
+                                    <img className="absolute left-1/2 top-1/2 max-w-none" loading="lazy"
+                                        alt="صورة المطالبة الأصلية" src={url}
+                                        onLoad={event => {
+                                            const { naturalWidth, naturalHeight } = event.currentTarget;
+                                            if (naturalHeight > 0) setImageAspect(naturalWidth / naturalHeight);
+                                        }}
+                                        style={{
+                                            width: (sideways ? imageAspect * 100 : 100) + '%',
+                                            transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
+                                            filter: contrast ? 'grayscale(1) contrast(1.6)' : undefined,
+                                        }}
+                                    />
+                                </div>
                             </div>
                         </>
                     )}

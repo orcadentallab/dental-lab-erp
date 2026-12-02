@@ -13,34 +13,31 @@ import {
     Lock,
     Receipt,
     Search,
-    Sparkles,
-    Upload,
 } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { db, type Order, type Supplier } from '../services/db';
 import {
     acceptHighConfidenceMatches,
-    addClaimLine,
     createClaim,
     groupClaimLines,
-    importClaimLines,
+    recordClaimDraftDocument,
     listClaims,
     linkClaimOrder,
     loadClaim,
     refreshClaimMatches,
     saveClaimDecision,
     updateClaimStatus,
-    uploadClaimFile,
+    saveClaimReading,
     type Claim,
     type ClaimDecision,
     type ClaimFile,
     type ClaimLine,
     type ClaimLinkException,
     type ClaimSuggestionSnapshot,
-    type ClaimLineText,
     type DecisionDetails,
     type DecisionType,
 } from '../services/supabase/labClaims';
-import { claimLabPolicy, piasters, type ImportLine } from '../lib/claimImport/model';
+import { claimLabPolicy, piasters, type StatementDraft } from '../lib/claimImport/model';
 import { renderInvoiceCloseoutReport } from '../lib/invoiceCloseoutReport';
 import { groupCompetingInvoiceLines } from '../lib/invoiceRepeatReview';
 import { createTryInDraft } from '../lib/invoiceTryInDraft';
@@ -52,7 +49,8 @@ import { ClaimAttachments, SourceDocument } from '../components/finance/ClaimAtt
 import ClaimMonthOverview from '../components/finance/ClaimMonthOverview';
 import { previousClaimMonth } from '../lib/claimMonthOverview';
 import { ClaimReviewTabs, type ClaimReviewTab } from '../components/finance/ClaimReviewTabs';
-import ClaimStatementImport from '../components/finance/ClaimStatementImport';
+import ClaimStatementImport, { ClaimTotalWarning } from '../components/finance/ClaimStatementImport';
+import ClaimReadingEditor from '../components/finance/ClaimReadingEditor';
 import ClaimFinancialApply from '../components/finance/ClaimFinancialApply';
 import {
     ClaimsAlertBanner,
@@ -66,7 +64,6 @@ import {
     claimsButtonSecondary,
     claimsCardClass,
     claimsFieldClass,
-    claimsSubCardClass,
     type ClaimsTone,
     formatEgp,
     formatMonthAr,
@@ -123,12 +120,12 @@ const linkExceptionLabels: Record<ClaimLinkException['reason'], string> = {
 };
 
 const label = (value: string) => reasonLabels[value] ?? value;
-const moneyInput = (value: FormDataEntryValue | null) => (value === null || value === '' ? null : Number(value));
 
 export default function InvoicePilotReview() {
     const [claims, setClaims] = useState<Claim[]>([]);
     const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-    const [selected, setSelected] = useState('');
+    const [params, setParams] = useSearchParams();
+    const selected = params.get('claim') ?? '';
     const [month,setMonth] = useState(previousClaimMonth);
     const [newLab, setNewLab] = useState('');
     const [newMonth, setNewMonth] = useState('');
@@ -157,9 +154,18 @@ export default function InvoicePilotReview() {
     }, []);
 
     const claim = claims.find((item) => item.id === selected);
+    function setSelected(id: string) {
+        const next = new URLSearchParams(params);
+        if (id) next.set('claim', id);
+        else {
+            next.delete('claim');
+            if (claim) setMonth(claim.period.slice(0, 7));
+        }
+        setParams(next);
+    }
     const labName = (id: string) => suppliers.find((item) => item.id === id)?.name ?? 'معمل خارجي';
 
-    async function onCreate(file: File, total: number, rows: ImportLine[], serial: boolean, sheetTotals?: Record<string,number|null>) {
+    async function onCreate(file: File, draft: StatementDraft, serial: boolean, warning: string | null) {
         const claimTotal = piasters(newTotal);
         if (!newLab || !/^\d{4}-\d{2}$/.test(newMonth) || claimTotal === null) {
             throw new Error('اختر المعمل والشهر وأدخل إجمالي المطالبة.');
@@ -173,7 +179,10 @@ export default function InvoicePilotReview() {
                 setClaims(previous=>[created,...previous]);
                 next = created;
             }
-            await importClaimLines(next,file,total,rows,serial,sheetTotals);
+            if (Math.round((next.claimed_total ?? -1) * 100) !== claimTotal) {
+                throw new Error('فيه مطالبة للشهر ده بإجمالي مختلف. افتح المطالبة الموجودة لإضافة المستند.');
+            }
+            await recordClaimDraftDocument(next, file, draft, serial, warning);
             await refreshClaimMatches(next.id).catch(()=>setError('تم حفظ البنود. أعد تشغيل اقتراحات المطابقة من صفحة المراجعة.'));
             setMonth(newMonth);
             setNewLab('');
@@ -227,46 +236,44 @@ export default function InvoicePilotReview() {
                         {newLab && <section className={claimsCardClass+' space-y-3'} aria-label="إنشاء مطالبة">
                             <div className="flex items-center justify-between">
                                 <h2 className="text-base font-bold">رفع مطالبة</h2>
-                                <button type="button" className={claimsButtonSecondary} onClick={()=>setNewLab('')}>إلغاء</button>
+                                <button type="button" className={claimsButtonSecondary} disabled={busy} onClick={()=>setNewLab('')}>إلغاء</button>
                             </div>
-                            <div className="mt-4 grid items-end gap-3 sm:grid-cols-3">
-                                <label className="text-xs font-semibold text-surface-700">
-                                    المعمل
-                                    <select className={claimsFieldClass + ' mt-1'} value={newLab} onChange={event=>setNewLab(event.target.value)}>
-                                        <option value="">اختر المعمل</option>
-                                        {suppliers
-                                            .filter(
-                                                (item) =>
-                                                    item.isActive !== false &&
-                                                    (item.supplierType ?? 'external_lab') === 'external_lab',
-                                            )
-                                            .map((item) => (
-                                                <option key={item.id} value={item.id}>
-                                                    {item.name}
-                                                </option>
-                                            ))}
-                                    </select>
-                                </label>
-                                <label className="text-xs font-semibold text-surface-700">
-                                    شهر الشغل
-                                    <input className={claimsFieldClass + ' mt-1'} type="month" value={newMonth} onChange={event=>setNewMonth(event.target.value)} />
-                                </label>
-                                <label className="text-xs font-semibold text-surface-700">
-                                    إجمالي المستند (ج.م)
-                                    <input
-                                        className={claimsFieldClass + ' mt-1'}
-                                        type="number"
-                                        min="0"
-                                        step="0.01"
-                                        value={newTotal} onChange={event=>setNewTotal(event.target.value)}
-                                    />
-                                </label>
-                            </div>
-                            {newLab && newMonth && piasters(newTotal) !== null && (
-                                <ClaimStatementImport key={newLab+'-'+newMonth} lab={labName(newLab)} period={newMonth} busy={busy}
-                                    typedTotal={claimLabPolicy(labName(newLab)).kind==='harmony-photo' ? undefined : (piasters(newTotal) ?? undefined)}
-                                    onSave={onCreate} />
-                            )}
+                            <ClaimStatementImport key={newLab} lab={labName(newLab)}
+                                busy={busy} typedTotal={piasters(newTotal)} onSave={onCreate}>
+                                <fieldset disabled={busy} className="grid items-end gap-3 sm:grid-cols-3">
+                                    <label className="text-xs font-semibold text-surface-700">
+                                        المعمل
+                                        <select className={claimsFieldClass + ' mt-1'} value={newLab} onChange={event=>setNewLab(event.target.value)}>
+                                            <option value="">اختر المعمل</option>
+                                            {suppliers
+                                                .filter(
+                                                    (item) =>
+                                                        item.isActive !== false &&
+                                                        (item.supplierType ?? 'external_lab') === 'external_lab',
+                                                )
+                                                .map((item) => (
+                                                    <option key={item.id} value={item.id}>
+                                                        {item.name}
+                                                    </option>
+                                                ))}
+                                        </select>
+                                    </label>
+                                    <label className="text-xs font-semibold text-surface-700">
+                                        شهر الشغل
+                                        <input className={claimsFieldClass + ' mt-1'} type="month" value={newMonth} onChange={event=>setNewMonth(event.target.value)} />
+                                    </label>
+                                    <label className="text-xs font-semibold text-surface-700">
+                                        إجمالي المستند (ج.م)
+                                        <input
+                                            className={claimsFieldClass + ' mt-1'}
+                                            type="number"
+                                            min="0"
+                                            step="0.01"
+                                            value={newTotal} onChange={event=>setNewTotal(event.target.value)}
+                                        />
+                                    </label>
+                                </fieldset>
+                            </ClaimStatementImport>
                         </section>}
                     </div>
                 )
@@ -291,6 +298,7 @@ function ClaimReview({
     const [search, setSearch] = useState('');
     const [filter, setFilter] = useState('all');
     const [suggestions,setSuggestions]=useState<ClaimSuggestionSnapshot|null>(null);
+    const [suggestionVersion, setSuggestionVersion] = useState(0);
     const [error, setError] = useState('');
     const [feedback, setFeedback] = useState('');
     const [busy, setBusy] = useState(false);
@@ -343,11 +351,23 @@ function ClaimReview({
             const message=await action();
             setData(await loadClaim(claim));
             setFeedback(message ?? success);
-        } catch {
-            setError('تعذر تنفيذ الإجراء. أعد فتح المطالبة للتحقق من آخر حالة قبل المحاولة.');
+            return true;
+        } catch (cause) {
+            const message = cause && typeof cause === 'object' && 'message' in cause ? String(cause.message) : '';
+            setError(message ? `تعذر تنفيذ الإجراء · ${message}` : 'تعذر تنفيذ الإجراء. أعد تحميل المطالبة وحاول مرة أخرى.');
+            return false;
         } finally {
             setBusy(false);
         }
+    }
+
+    async function updateSuggestions() {
+        try {
+            await refreshClaimMatches(claim.id);
+        } catch {
+            setError('تم حفظ التغيير. أعد تحديث اقتراحات المطابقة من صفحة المطالبة.');
+        }
+        setSuggestionVersion(value => value + 1);
     }
 
     if (!data) {
@@ -472,9 +492,12 @@ function ClaimReview({
     }
 
     const claimStatus = statusMeta[claim.status];
-    const imported = data.lines.some(line=>line.raw_text.importAmounts);
-    const completeImport = !imported || (claim.claimed_total !== null &&
-        Math.round(claim.claimed_total*100) === data.lines.reduce((sum,line)=>sum+Math.round((line.claimed_amount??0)*100),0));
+    const statedPiasters = claim.claimed_total === null ? null : Math.round(claim.claimed_total * 100);
+    const extractedPiasters = data.lines.reduce((sum, line) => sum + Math.round((line.claimed_amount ?? 0) * 100), 0);
+    const useSerial = claimLabPolicy(lab).serial;
+    const populatedFiles = new Set(data.lines.map(line => line.source_file_id));
+    const savedHashes = new Set(data.files.flatMap(file =>
+        file.sha256 && (file.draft_imported_at || populatedFiles.has(file.id)) ? [file.sha256] : []));
 
     return (
         <div className="space-y-5">
@@ -553,7 +576,7 @@ function ClaimReview({
                             }}
                         >
                             {Object.entries(statusMeta).map(([value, meta]) => (
-                                <option key={value} value={value} disabled={value==='reviewed' && !completeImport}>
+                                <option key={value} value={value}>
                                     {meta.label}
                                 </option>
                             ))}
@@ -561,7 +584,10 @@ function ClaimReview({
                     </label>
                 </div>
 
-                {!completeImport && <ClaimsAlertBanner tone="warning" message="مجموع البنود المستوردة يحتاج أن يساوي إجمالي المطالبة قبل إنهاء المراجعة." />}
+                <ClaimTotalWarning stated={statedPiasters} extracted={extractedPiasters} />
+                {data.files.filter(file => file.draft_import_warning).map(file => (
+                    <ClaimsAlertBanner key={file.id} tone="warning" message={file.original_name + ' · ' + file.draft_import_warning} />
+                ))}
                 <dl className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
                     <ClaimsMetricTile
                         label="إجمالي المستند"
@@ -637,7 +663,7 @@ function ClaimReview({
                 }}>قبول كل المطابقات عالية الثقة</button>
             )}
             <ClaimIntelligence
-                key={data.lines.length}
+                key={data.lines.length + ':' + suggestionVersion}
                 onSnapshot={setSuggestions}
                 onDraft={async lineId=>{
                     setData(await loadClaim(claim));
@@ -682,79 +708,27 @@ function ClaimReview({
             )}
 
             {!monthLocked && claim.status !== 'reviewed' && (
-                <ClaimStatementImport lab={lab} period={claim.period} busy={busy}
-                    knownHashes={data.files.filter(file=>data.lines.some(line=>line.source_file_id===file.id)).flatMap(file=>file.sha256?[file.sha256]:[])}
-                    onSave={async (file,total,rows,serial,sheetTotals)=>{
-                        await importClaimLines(claim,file,total,rows,serial,sheetTotals);
-                        try {
-                            await refreshClaimMatches(claim.id);
-                            setFeedback('تم حفظ البنود وتحديث اقتراحات المطابقة.');
-                        } catch {
-                            setFeedback('تم حفظ البنود. أعد تشغيل اقتراحات المطابقة.');
-                        }
-                        setData(await loadClaim(claim));
-                    }} />
+                <div className="grid gap-3 md:grid-cols-2">
+                    <ClaimReadingEditor period={claim.period} busy={busy} useSerial={useSerial} files={data.files}
+                        onSave={(reading, amount, fileId) => run(async () => {
+                            const lineId = await saveClaimReading(claim.id, undefined, reading, amount, fileId);
+                            openGroup([]);
+                            setActiveId(lineId);
+                            await updateSuggestions();
+                        }, 'تم حفظ البند اليدوي')} />
+                    <details className={claimsCardClass}>
+                        <summary className="cursor-pointer text-sm font-bold text-surface-900">رفع مستند إضافي</summary>
+                        <ClaimStatementImport lab={lab} busy={busy} typedTotal={statedPiasters} existingTotal={extractedPiasters} savedHashes={savedHashes} additional
+                            onSave={async (file, draft, serial, warning) => {
+                                await recordClaimDraftDocument(claim, file, draft, serial, warning);
+                                await updateSuggestions();
+                                setData(await loadClaim(claim));
+                                setFeedback('تم حفظ المستند وبنوده.');
+                            }} />
+                    </details>
+                </div>
             )}
             <ClaimAttachments files={data.files} />
-
-            {!monthLocked && (
-                <details className={claimsCardClass}>
-                    <summary className="flex cursor-pointer items-center justify-between text-sm font-bold text-surface-900">
-                        <span className="flex items-center gap-2">
-                            <Upload className="h-4 w-4 text-primary-600" />
-                            المرفقات وإضافة بند يدويًا
-                        </span>
-                        <ClaimsBadge tone="slate">{data.files.length} مرفق</ClaimsBadge>
-                    </summary>
-                    <div className="mt-4 space-y-4">
-                        <form
-                            className={claimsSubCardClass + ' flex flex-col gap-3 sm:flex-row sm:items-end'}
-                            onSubmit={(event) => {
-                                event.preventDefault();
-                                const form = event.currentTarget;
-                                const file = new FormData(form).get('file');
-                                if (file instanceof File)
-                                    void run(async () => {
-                                        await uploadClaimFile(claim.id, file);
-                                        form.reset();
-                                    }, 'تم حفظ المرفق');
-                            }}
-                        >
-                            <label className="flex-1 text-xs font-semibold text-surface-700">
-                                رفع مستند المطالبة (PDF أو صورة)
-                                <input
-                                    type="file"
-                                    name="file"
-                                    className={claimsFieldClass + ' mt-1'}
-                                    accept="application/pdf,image/jpeg,image/png"
-                                    required
-                                />
-                            </label>
-                            <button type="submit" className={claimsButtonSecondary + ' w-full sm:w-auto'} disabled={busy}>
-                                <Upload className="h-4 w-4" />
-                                <span>رفع مرفق</span>
-                            </button>
-                        </form>
-                        <ClaimLineForm
-                            files={data.files}
-                            busy={busy}
-                            onSave={(raw, amount, fileId) =>
-                                run(
-                                    () =>
-                                        addClaimLine(
-                                            claim,
-                                            Math.max(0, ...data.lines.map((item) => item.line_no)) + 1,
-                                            raw,
-                                            amount,
-                                            fileId,
-                                        ),
-                                    'تم حفظ البند',
-                                )
-                            }
-                        />
-                    </div>
-                </details>
-            )}
 
             {feedback && <ClaimsAlertBanner tone="success" message={feedback} />}
             {error && <ClaimsAlertBanner tone="error" message={error} />}
@@ -951,9 +925,20 @@ function ClaimReview({
                         <ClaimsAlertBanner tone="warning" message={`مشطوب في المستند · المبلغ المكتوب ${formatEgp(active.raw_text.sourceAmountPiasters==null?null:active.raw_text.sourceAmountPiasters/100)}`} />
                         {original&&<SourceDocument key={original.id} file={original}/>}
                     </>}
+                    {active && !monthLocked && claim.status !== 'reviewed' && !saved.get(active.id)?.details.applyId && (
+                        <div className="mb-3">
+                            <ClaimReadingEditor key={active.id + ':' + active.reading_revision} line={active}
+                                period={claim.period} busy={busy} useSerial={useSerial}
+                                onSave={(reading, amount) => run(async () => {
+                                    await saveClaimReading(claim.id, active, reading, amount, null);
+                                    setSuggestedChoice(undefined);
+                                    await updateSuggestions();
+                                }, 'تم حفظ تصحيح القراءة')} />
+                        </div>
+                    )}
                     {active && !active.raw_text.voidAtSource && (
                         <LineReview
-                            key={active.id}
+                            key={active.id + ':' + active.reading_revision + ':' + (saved.get(active.id)?.id ?? '')}
                             line={active}
                             claim={claim}
                             preferredOrder={suggestedChoice?.lineId === active.id ? suggestedChoice.orderId : undefined}
@@ -963,7 +948,11 @@ function ClaimReview({
                             conflict={conflicts.has(active.id)}
                             labName={labName}
                             onFinancialChanged={async () => setData(await loadClaim(claim))}
-                            onLink={id=>run(()=>linkClaimOrder(active,id),'تم حفظ ربط الحالة')}
+                            linkLocked={claim.status === 'reviewed'}
+                            onLink={id => run(async () => {
+                                await linkClaimOrder(active, id);
+                                setSuggestedChoice(undefined);
+                            }, id ? 'تم حفظ ربط الحالة' : 'تم إلغاء ربط الحالة')}
                             onSave={(id, type, amount, reason, details) =>
                                 run(
                                     () =>
@@ -1000,83 +989,6 @@ function ClaimReview({
     );
 }
 
-function ClaimLineForm({
-    files,
-    busy,
-    onSave,
-}: {
-    files: ClaimFile[];
-    busy: boolean;
-    onSave: (text: ClaimLineText, amount: number | null, file: string | null) => Promise<void>;
-}) {
-    return (
-        <form
-            className="grid gap-3 border-t border-surface-200/80 pt-4 md:grid-cols-3"
-            onSubmit={(event) => {
-                event.preventDefault();
-                const form = event.currentTarget;
-                const fields = new FormData(form);
-                const text = (name: string) => String(fields.get(name) ?? '').trim() || undefined;
-                void onSave(
-                    {
-                        patientName: text('patient'),
-                        doctorName: text('doctor'),
-                        orderCode: text('orderCode'),
-                        service: text('service'),
-                        externalReference: text('reference'),
-                        units: moneyInput(fields.get('units')) ?? undefined,
-                        date: text('date'),
-                    },
-                    moneyInput(fields.get('amount')),
-                    text('source') ?? null,
-                );
-            }}
-        >
-            <label className="text-xs font-semibold text-surface-700">
-                المريض <input className={claimsFieldClass + ' mt-1'} name="patient" required />
-            </label>
-            <label className="text-xs font-semibold text-surface-700">
-                الطبيب <input className={claimsFieldClass + ' mt-1'} name="doctor" />
-            </label>
-            <label className="text-xs font-semibold text-surface-700">
-                كود الأوردر عندنا <input className={claimsFieldClass + ' mt-1'} name="orderCode" />
-            </label>
-            <label className="text-xs font-semibold text-surface-700">
-                الخدمة <input className={claimsFieldClass + ' mt-1'} name="service" />
-            </label>
-            <label className="text-xs font-semibold text-surface-700">
-                عدد الوحدات <input className={claimsFieldClass + ' mt-1'} name="units" type="number" min="1" />
-            </label>
-            <label className="text-xs font-semibold text-surface-700">
-                المبلغ (ج.م) <input className={claimsFieldClass + ' mt-1'} name="amount" type="number" min="0" step=".01" />
-            </label>
-            <label className="text-xs font-semibold text-surface-700">
-                تاريخ البند <input className={claimsFieldClass + ' mt-1'} name="date" type="date" />
-            </label>
-            <label className="text-xs font-semibold text-surface-700">
-                مرجع الشيت <input className={claimsFieldClass + ' mt-1'} name="reference" />
-            </label>
-            <label className="text-xs font-semibold text-surface-700">
-                المصدر
-                <select className={claimsFieldClass + ' mt-1'} name="source">
-                    <option value="">—</option>
-                    {files.map((file) => (
-                        <option key={file.id} value={file.id}>
-                            {file.original_name}
-                        </option>
-                    ))}
-                </select>
-            </label>
-            <div className="md:col-span-3">
-                <button type="submit" className={claimsButtonPrimary + ' w-full sm:w-auto'} disabled={busy}>
-                    <Sparkles className="h-4 w-4" />
-                    <span>حفظ البند وترشيح الحالة</span>
-                </button>
-            </div>
-        </form>
-    );
-}
-
 function LineReview({
     line,
     claim,
@@ -1088,6 +1000,7 @@ function LineReview({
     labName,
     onSave,
     onLink,
+    linkLocked,
     onFinancialChanged,
 }: {
     line: ClaimLine;
@@ -1098,8 +1011,9 @@ function LineReview({
     busy: boolean;
     conflict: boolean;
     labName: (id: string) => string;
-    onSave: (id: string | null, type: DecisionType, amount: number | null, reason: string, details: DecisionDetails) => Promise<void>;
-    onLink: (orderId:string)=>Promise<void>;
+    onSave: (id: string | null, type: DecisionType, amount: number | null, reason: string, details: DecisionDetails) => Promise<boolean>;
+    onLink: (orderId: string | null) => Promise<boolean>;
+    linkLocked: boolean;
     onFinancialChanged: () => Promise<void>;
 }) {
     const candidates = line.raw_text.candidates ?? [];
@@ -1373,7 +1287,11 @@ function LineReview({
                 </form>
                 {resultOrders.length > 0 && <div className="space-y-2">{resultOrders.map((order) => selectOrder(order))}</div>}
                 {selected && orderId!==line.matched_order_id && <button type="button" className={claimsButtonSecondary}
-                    disabled={busy||Boolean(latest?.details.applyId)} onClick={()=>void onLink(orderId)}>تأكيد ربط الحالة للمراجعة</button>}
+                    disabled={busy || linkLocked || Boolean(latest?.details.applyId)} onClick={() => void onLink(orderId)}>تأكيد ربط الحالة للمراجعة</button>}
+                {line.matched_order_id && <button type="button" className={claimsButtonSecondary}
+                    disabled={busy || linkLocked || Boolean(latest?.details.applyId)} onClick={async () => {
+                        if (await onLink(null)) setOrderId(undefined);
+                    }}>إلغاء ربط الحالة</button>}
             </section>
 
             {/* Decision Form */}
