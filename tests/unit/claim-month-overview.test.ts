@@ -18,6 +18,7 @@ describe('month-first claim overview',()=>{
     });
 
     it('defaults to the last completed month at the Cairo year boundary',()=>{
+        expect(previousClaimMonth(new Date('2026-12-02T09:00:00Z'))).toBe('2026-11');
         expect(previousClaimMonth(new Date('2026-12-31T22:00:00Z'))).toBe('2026-12');
     });
 

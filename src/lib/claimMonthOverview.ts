@@ -1,3 +1,5 @@
+export const firstClaimMonth = '2026-10';
+
 export interface MonthLabSummary {
     lab_id: string;
     lab_name: string;

@@ -1,0 +1,139 @@
+begin;
+set search_path=public,extensions;
+select no_plan();
+
+create function pg_temp.ref(n integer) returns uuid language sql immutable as $$
+    select ('9da00000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid
+$$;
+
+insert into auth.users(id,email) values (pg_temp.ref(1),'claims-review-synthetic@example.test');
+insert into public.users(id,auth_id,username,role,name,is_active)
+values (pg_temp.ref(1),pg_temp.ref(1),'claims_review_synthetic','admin','Synthetic reviewer',true);
+select set_config('request.jwt.claim.sub',pg_temp.ref(1)::text,true);
+
+insert into public.suppliers(id,name,phone) values
+    (pg_temp.ref(2),'Synthetic case payments lab','01000000002'),
+    (pg_temp.ref(3),'Synthetic PDF lab','01000000003'),
+    (pg_temp.ref(4),'Synthetic other lab','01000000004'),
+    (pg_temp.ref(5),'Synthetic historical lab','01000000005');
+insert into public.doctors(id,name,phone,address,doctor_code,representative_name)
+    values (pg_temp.ref(6),'Synthetic claims clinic','01000000006','QA address','CLAIM-INLINE-QA','QA');
+
+-- Record the payments before the orders so they remain available for manual matching.
+insert into public.transactions(id,type,amount,category,date,description,entity_type,entity_id,status,is_approved)
+values (pg_temp.ref(20),'expense',40,'supplier_payment','2026-10-20','Synthetic available payment','supplier',pg_temp.ref(2),'approved',true),
+       (pg_temp.ref(21),'expense',25,'supplier_payment','2026-09-20','Synthetic historical payment','supplier',pg_temp.ref(5),'approved',true);
+
+insert into public.orders(id,case_id,doctor_id,patient_name,items,total_price,cost,lab_cost,shade,production_status,delivery_date,
+    supplier_id,external_sheet_supplier_id,external_sheet_number)
+select pg_temp.ref(i),case_code,pg_temp.ref(6),patient,'[]'::jsonb,0,amount,amount,'A1',production_status,delivery,
+    pg_temp.ref(lab),case when serial is not null then pg_temp.ref(lab) end,serial
+from (values
+    (30,'9998-261003-701','Synthetic cash order',75,'final_delivered',date '2026-10-03',2,null),
+    (31,'9998-260903-702','Synthetic history order',80,'not_started',date '2026-09-03',5,null),
+    (32,'9998-261103-703','Synthetic Claim Alpha',300,'final_delivered',date '2026-11-03',3,'703'),
+    (33,'9998-261104-704','Synthetic Claim Bravo',200,'final_delivered',date '2026-11-04',3,'704'),
+    (34,'9998-261105-705','Synthetic Cross Lab',125,'final_delivered',date '2026-11-05',4,'705'),
+    (35,'9998-261105-706','Synthetic Claim Delta',175,'final_delivered',date '2026-11-05',3,'706'),
+    (36,'9997-261106-703','Synthetic Claim Alpha',300,'final_delivered',date '2026-11-06',4,'703'),
+    (37,'9998-261004-707','Synthetic flag order',25,'not_started',date '2026-10-04',2,null)
+) as order_fixture(i,case_code,patient,amount,production_status,delivery,lab,serial);
+
+insert into public.order_items(order_id,product_type,teeth_numbers,price,shade,count)
+select pg_temp.ref(i),'Zirconia',to_jsonb(array['11']),0,'A1',1 from generate_series(32,36) i;
+
+insert into public.lab_claims(id,lab_id,period,claimed_total)
+values(pg_temp.ref(40),pg_temp.ref(3),'2026-11-01',800);
+insert into public.lab_claim_lines(id,claim_id,line_no,claimed_amount,raw_text)
+select pg_temp.ref(i),pg_temp.ref(40),line,amount,jsonb_strip_nulls(jsonb_build_object(
+    'patientName',patient,'externalReference',serial,'date',delivery,'service','Zirconia','units',1,'teeth','11'))
+from (values
+    (41,1,300,'Synthetic Claim Alpha','703','2026-11-03'),
+    (42,2,200,'Synthetic wrong reading',null,'2026-11-04'),
+    (43,3,125,'Synthetic Cross Lab',null,'2026-11-05'),
+    (44,4,175,'Synthetic Claim Delta','706','2026-11-05')
+) fixture(i,line,amount,patient,serial,delivery);
+
+-- ASSERTIONS
+create function pg_temp.case_view(lab int, period date, history boolean) returns jsonb language sql as $$
+    select public.lab_case_reconciliation(pg_temp.ref(lab),period,history);
+$$;
+
+create function pg_temp.action_plan(order_number int,kind text,payment_number int,amount numeric) returns jsonb language sql as $$
+    select public.preview_lab_case_action(pg_temp.ref(2),'2026-10-01',false,pg_temp.ref(order_number),
+        kind,pg_temp.ref(payment_number),amount);
+$$;
+
+create function pg_temp.perform_action(key_number int,order_number int,kind text,payment_number int,amount numeric,preview jsonb)
+returns uuid language sql as $$
+    select public.apply_lab_case_action(pg_temp.ref(key_number),pg_temp.ref(2),'2026-10-01',false,pg_temp.ref(order_number),
+        kind,pg_temp.ref(payment_number),amount,'Synthetic decision verified',preview);
+$$;
+
+select ok(exists(select 1 from jsonb_array_elements(public.lab_claim_reconciliation_alerts('2026-11-01')) a
+    where a->>'lab_id'=pg_temp.ref(2)::text and a->>'period'='2026-10-01'),'November shows unresolved October work for a lab without a claim');
+select is((select count(*) from jsonb_array_elements(public.lab_claim_reconciliation_alerts('2026-11-01')) a
+    where (a->>'period')::date<date '2026-10-01'),0::bigint,'history never contributes an alert');
+select is((pg_temp.case_view(5,'2026-11-01',true)->>'orderTotal')::numeric,80::numeric,'historical outstanding orders are combined');
+select is((pg_temp.case_view(5,'2026-11-01',true)->>'paymentTotal')::numeric,25::numeric,'historical payments are in the same view');
+
+select is((pg_temp.case_view(2,'2026-10-01',false)->>'orderTotal')::numeric,100::numeric,'case cost total');
+select is((pg_temp.case_view(2,'2026-10-01',false)->>'paymentTotal')::numeric,40::numeric,'case payment total');
+select is((pg_temp.action_plan(30,'cost',null,60)->>'newDue')::numeric,60::numeric,'cost preview shows the prospective payable');
+select is((select lab_cost from public.orders where id=pg_temp.ref(30)),75::numeric,'preview writes no cost');
+select is(pg_temp.perform_action(50,30,'cost',null,60,pg_temp.action_plan(30,'cost',null,60)),pg_temp.ref(50),'confirmed cost applies');
+select is((select lab_cost from public.orders where id=pg_temp.ref(30)),60::numeric,'new cost persisted');
+select is((select amount from public.transactions where id=pg_temp.ref(20)),40::numeric,'existing payment amount untouched');
+select is((select count(*) from public.payment_allocations where payment_transaction_id=pg_temp.ref(20)),0::bigint,'cost path does not allocate unspent money');
+
+create temp table synthetic_allocation_plan as select pg_temp.action_plan(30,'allocate',20,40) preview;
+select is(pg_temp.perform_action(51,30,'allocate',20,40,(select preview from synthetic_allocation_plan)),pg_temp.ref(51),'explicit confirmation allocates existing payment');
+select is(pg_temp.perform_action(51,30,'allocate',20,40,(select preview from synthetic_allocation_plan)),pg_temp.ref(51),'replay is idempotent');
+select is((select sum(allocated_amount) from public.payment_allocations where payment_transaction_id=pg_temp.ref(20) and status='active'),
+    40::numeric,'exact net allocation, once');
+select throws_ok($$select pg_temp.action_plan(30,'cost',null,35)$$, 'P0001',
+    'التكلفة الجديدة أقل من المبلغ المخصص؛ راجع التخصيص من الحسابات أولًا','a cost reduction does not silently move paid money');
+select is(pg_temp.perform_action(53,30,'cost',null,50,pg_temp.action_plan(30,'cost',null,50)),pg_temp.ref(53),
+    'confirmed cost correction succeeds on a partially paid order within the remaining balance');
+select is((select sum(allocated_amount) from public.payment_allocations where payment_transaction_id=pg_temp.ref(20) and status='active'),
+    40::numeric,'correction preserves the already allocated payment');
+select is(pg_temp.perform_action(52,37,'flag_unpaid',null,null,pg_temp.action_plan(37,'flag_unpaid',null,null)),pg_temp.ref(52),'unpaid flag is saved');
+select ok(exists(select 1 from jsonb_array_elements(pg_temp.case_view(2,'2026-10-01',false)->'orders') o
+    where o->>'id'=pg_temp.ref(37)::text and o->>'flagged'='true'),'flag is visible on reload');
+select is((select count(*) from public.lab_claim_audit where entity_id in (pg_temp.ref(30),pg_temp.ref(37))
+    and entity='lab_case_reconciliation'),4::bigint,'each confirmed action has exactly one audit entry');
+
+select ok((pg_temp.case_view(3,'2026-11-01',false)->>'useClaim')::boolean,'a claim with extracted lines takes over');
+select ok(exists(select 1 from jsonb_array_elements(public.lab_claim_reconciliation_alerts('2026-11-01')) a
+    where a->>'lab_id'=pg_temp.ref(3)::text and (a->>'unmatched_lines')::int=4),'unmatched extracted lines are included in the alert');
+select is((public.get_lab_claim_suggestions(pg_temp.ref(40))->'lines'->0->'candidates'->0->>'orderId')::uuid,
+    pg_temp.ref(32),'the matching lab comes before other-lab alternatives');
+select is((public.get_lab_claim_suggestions(pg_temp.ref(40))->'lines'->0->'candidates'->1->>'orderId')::uuid,
+    pg_temp.ref(36),'other lab is visible directly as an alternative');
+select is(public.get_lab_claim_suggestions(pg_temp.ref(40))->'lines'->1->>'confidence','none','wrong reading has no candidates');
+select is(jsonb_array_length(public.preview_lab_claim_exact_matches(pg_temp.ref(40),null)),2,'batch preview includes only two exact rows');
+select is((select count(*) from public.lab_claim_latest_decisions where line_id in (pg_temp.ref(41),pg_temp.ref(44))),
+    0::bigint,'exact preview makes no decisions');
+select is(public.confirm_lab_claim_exact_matches(pg_temp.ref(40),pg_temp.ref(41),
+    public.preview_lab_claim_exact_matches(pg_temp.ref(40),pg_temp.ref(41))),1,'single exact confirmation links and accepts');
+select is((select matched_order_id from public.lab_claim_lines where id=pg_temp.ref(41)),pg_temp.ref(32),'link persisted');
+select is((select decided_amount from public.lab_claim_latest_decisions where line_id=pg_temp.ref(41)),300::numeric,'accepted amount in stored decision');
+select is((select count(*) from public.lab_claim_apply_events where line_id=pg_temp.ref(41)),0::bigint,'exact confirmation does not apply finances');
+select throws_ok($$select public.set_lab_claim_draft_match(pg_temp.ref(40),pg_temp.ref(43),null,pg_temp.ref(34),false,null)$$,
+    'P0001','أكد اختلاف معمل الأوردر عن المطالبة','different-lab link requires explicit confirmation');
+select lives_ok($$select public.set_lab_claim_draft_match(pg_temp.ref(40),pg_temp.ref(43),null,pg_temp.ref(34),true,pg_temp.ref(4))$$,
+    'explicit confirmation can save the different-lab draft link');
+select is((select count(*) from public.lab_claim_latest_decisions where line_id=pg_temp.ref(43)),0::bigint,'manual link does not accept an amount');
+
+select public.save_lab_claim_reading(pg_temp.ref(40),pg_temp.ref(42),null,20000,
+    '{"patientName":"Synthetic Claim Bravo","service":"Zirconia","date":"2026-11-04","units":1,"teeth":"11","unitPricePiasters":20000}',0);
+select is((public.get_lab_claim_suggestions(pg_temp.ref(40))->'lines'->1->'candidates'->0->>'orderId')::uuid,
+    pg_temp.ref(33),'the reading edit immediately produces a matching candidate');
+select is(public.confirm_lab_claim_exact_matches(pg_temp.ref(40),null,public.preview_lab_claim_exact_matches(pg_temp.ref(40),null)),
+    2,'batch confirms the remaining two exact rows including the corrected reading');
+select is((select sum(decided_amount) from public.lab_claim_latest_decisions where line_id in (pg_temp.ref(41),pg_temp.ref(42),pg_temp.ref(44))),
+    675::numeric,'the reviewed accepted total is the sum of exact amounts');
+select is((select lab_cost from public.orders where id=pg_temp.ref(32)),300::numeric,'claim review kept the recorded system cost');
+
+select * from finish();
+rollback;

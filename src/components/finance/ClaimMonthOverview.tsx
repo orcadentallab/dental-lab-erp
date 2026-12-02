@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { loadClaimMonthOverview } from '../../services/supabase/labClaims';
-import { claimMonthStatus, claimMonthTotals, isClaimOverdue, type MonthLabSummary } from '../../lib/claimMonthOverview';
+import { loadClaimUploads, loadReconciliationAlerts, type LabReconciliationAlert } from '../../services/supabase/labCaseReconciliation';
+import { claimMonthStatus, claimMonthTotals, firstClaimMonth, isClaimOverdue, type MonthLabSummary } from '../../lib/claimMonthOverview';
+import LabCaseReconciliation from './LabCaseReconciliation';
 import { ClaimsAlertBanner, ClaimsBadge, ClaimsLoadingState, ClaimsMetricTile } from './claimsUi';
 import { claimsButtonSecondary, claimsCardClass, claimsFieldClass, formatEgp, type ClaimsTone } from './claimsUiTokens';
 
@@ -12,36 +14,78 @@ const labels: Record<ReturnType<typeof claimMonthStatus>,{label:string;tone:Clai
     closed:{label:'مقفول',tone:'red'},
 };
 
-export default function ClaimMonthOverview({month,onMonth,onOpen,onCreate}:{
+const monthFormat = new Intl.DateTimeFormat('ar-EG',{month:'long',year:'numeric',timeZone:'UTC'});
+const formatMonth = (period: string) => monthFormat.format(new Date(period.slice(0,7)+'-01T00:00:00Z'));
+
+export default function ClaimMonthOverview({month,onMonth,onOpen,onCreate,labs}:{
     month:string;
     onMonth:(month:string)=>void;
     onOpen:(claimId:string)=>void;
     onCreate:(labId:string)=>void;
+    labs:{id:string;name:string}[];
 }) {
-    const [snapshot,setSnapshot] = useState<{month:string;rows:MonthLabSummary[]}>();
+    const [snapshot,setSnapshot] = useState<{
+        month:string;rows:MonthLabSummary[];alerts:LabReconciliationAlert[];uploads:string[];
+    }>();
     const [failed,setFailed] = useState('');
+    const [revision,setRevision] = useState(0);
+    const [selected,setSelected] = useState<{labId:string;month:string}>();
+    const [historyLab,setHistoryLab] = useState('');
+    const activeHistory = labs.find(lab=>lab.id===historyLab);
+
     useEffect(()=>{
+        if (month<firstClaimMonth) return;
         let active=true;
-        void loadClaimMonthOverview(month).then(rows=>{
-            if (active) {
-                setSnapshot({month,rows});
-                setFailed('');
-            }
-        }).catch(()=>{
-            if (active) setFailed(month);
-        });
+        void Promise.all([loadClaimMonthOverview(month),loadReconciliationAlerts(month),loadClaimUploads(month)])
+            .then(([rows,alerts,uploads])=>{
+                if (active) {
+                    setSnapshot({month,rows,alerts,uploads});
+                    setFailed('');
+                }
+            }).catch(()=>{ if (active) setFailed(month); });
         return ()=>{active=false;};
-    },[month]);
-    const rows=snapshot?.month===month?snapshot.rows:undefined;
+    },[month,revision]);
+
+    const data=snapshot?.month===month?snapshot:undefined;
+    const rows=data?.rows;
+    const uploads=new Set(data?.uploads);
     const totals=claimMonthTotals(rows??[]);
+    const refresh=()=>setRevision(value=>value+1);
+    function jump(alert:LabReconciliationAlert) {
+        const target=alert.period.slice(0,7);
+        onMonth(target);
+        setHistoryLab('');
+        if (alert.uploaded&&alert.claim_id) onOpen(alert.claim_id);
+        else setSelected({labId:alert.lab_id,month:target});
+    }
+
     return <section className={claimsCardClass+' space-y-4'} aria-label="مطالبات الشهر">
         <label className="block w-fit text-sm font-semibold">شهر الشغل
-            <input aria-label="شهر الشغل" type="month" value={month} className={claimsFieldClass+' mt-1'}
-                onChange={event=>{if(event.target.value) onMonth(event.target.value);}} />
+            <input aria-label="شهر الشغل" type="month" min={firstClaimMonth} value={month} className={claimsFieldClass+' mt-1'}
+                onChange={event=>{
+                    if(event.target.value) {
+                        setSelected(undefined);
+                        onMonth(event.target.value);
+                    }
+                }} />
         </label>
-        {failed===month ? <ClaimsAlertBanner tone="error" message="تعذر تحميل ملخص الشهر." />
+        {month<firstClaimMonth ? <ClaimsAlertBanner tone="warning" message="المراجعة الشهرية تبدأ من أكتوبر ٢٠٢٦. افتح عرض التسوية المجمعة للحسابات الأقدم." />
+            : failed===month ? <ClaimsAlertBanner tone="error" message="تعذر تحميل ملخص الشهر." />
             : !rows ? <ClaimsLoadingState message="جارٍ تحميل مطالبات الشهر…" />
             : <>
+                {!!data?.alerts.length&&<section aria-label="معامل وشهور تحتاج مطابقة"
+                    className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950">
+                    <h3 className="font-bold">معامل وشهور تحتاج مطابقة</h3>
+                    <ul className="mt-2 divide-y divide-amber-200">
+                        {data.alerts.map(alert=><li key={alert.lab_id+alert.period} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                            <div>
+                                <strong>{alert.lab_name} · {formatMonth(alert.period)}</strong>
+                                <p>{alert.unmatched_lines>0&&`${alert.unmatched_lines} بند بدون مطابقة · `}{alert.unmatched_orders} أوردر يحتاج مطابقة</p>
+                            </div>
+                            <button type="button" className={claimsButtonSecondary} onClick={()=>jump(alert)}>افتح المراجعة</button>
+                        </li>)}
+                    </ul>
+                </section>}
                 <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     <ClaimsMetricTile tone="primary" label="المطالبات" value={formatEgp(totals.claimed/100)} />
                     <ClaimsMetricTile tone="emerald" label="المقبول" value={formatEgp(totals.accepted/100)} />
@@ -50,26 +94,45 @@ export default function ClaimMonthOverview({month,onMonth,onOpen,onCreate}:{
                 </dl>
                 <ul className="divide-y divide-surface-200">
                     {rows.map(row=>{
-                        const meta=labels[claimMonthStatus(row)];
-                        return <li key={row.lab_id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                            <div>
-                                <strong>{row.lab_name}</strong>
-                                <div className="flex flex-wrap gap-2 mt-1">
-                                    <ClaimsBadge tone={meta.tone}>{meta.label}</ClaimsBadge>
-                                    {isClaimOverdue(row,month)&&<ClaimsBadge tone="amber">فات موعد المطالبة · {row.work_count} حالة</ClaimsBadge>}
+                        const hasClaim=Boolean(row.claim_id&&uploads.has(row.claim_id));
+                        const completed=!hasClaim && row.work_count>0 && !data?.alerts.some(alert=>alert.lab_id===row.lab_id&&alert.period.slice(0,7)===month);
+                        const meta=completed&&!row.locked?{label:'تمت مطابقة الحالات',tone:'emerald' as const}:labels[claimMonthStatus(row)];
+                        const open=selected?.labId===row.lab_id&&selected.month===month;
+                        return <li key={row.lab_id} className="space-y-3 py-3">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                    <strong>{row.lab_name}</strong>
+                                    <div className="mt-1 flex flex-wrap gap-2">
+                                        <ClaimsBadge tone={meta.tone}>{meta.label}</ClaimsBadge>
+                                        {!completed&&isClaimOverdue(row,month)&&<ClaimsBadge tone="amber">فات موعد المطالبة · {row.work_count} حالة</ClaimsBadge>}
+                                    </div>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2 text-sm">
+                                    {hasClaim && <span>المتبقي {formatEgp(row.remaining)}</span>}
+                                    {!hasClaim&&<button type="button" className={claimsButtonSecondary} aria-expanded={open}
+                                        onClick={()=>setSelected({labId:row.lab_id,month})}>مطابقة الحالات</button>}
+                                    <button type="button" className={claimsButtonSecondary} disabled={!row.claim_id&&row.locked}
+                                        onClick={()=>row.claim_id?onOpen(row.claim_id):onCreate(row.lab_id)}>
+                                        {hasClaim?'فتح المطالبة':row.claim_id?'متابعة رفع المطالبة':'رفع مطالبة'}
+                                    </button>
                                 </div>
                             </div>
-                            <div className="flex flex-wrap items-center gap-2 text-sm">
-                                {row.claim_id && <span>المتبقي {formatEgp(row.remaining)}</span>}
-                                <button type="button" className={claimsButtonSecondary} disabled={!row.claim_id&&row.locked}
-                                    onClick={()=>row.claim_id?onOpen(row.claim_id):onCreate(row.lab_id)}>
-                                    {row.claim_id?'فتح المطالبة':'رفع مطالبة'}
-                                </button>
-                            </div>
+                            {open&&!hasClaim&&<LabCaseReconciliation key={row.lab_id+month}
+                                scope={{labId:row.lab_id,month,history:false}} lab={row.lab_name} onChanged={refresh}/>}
                         </li>;
                     })}
                 </ul>
                 {rows.length===0&&<p>لا توجد معامل خارجية لهذا الشهر.</p>}
             </>}
+        <section aria-label="تسوية ما قبل أكتوبر ٢٠٢٦" className="space-y-3 border-t border-surface-200 pt-4">
+            <label className="block w-fit text-sm font-semibold">تسوية كل الحسابات قبل أكتوبر ٢٠٢٦
+                <select className={claimsFieldClass+' mt-1'} value={historyLab} onChange={event=>setHistoryLab(event.target.value)}>
+                    <option value="">اختر المعمل لعرض الحسابات القديمة</option>
+                    {labs.map(lab=><option key={lab.id} value={lab.id}>{lab.name}</option>)}
+                </select>
+            </label>
+            {activeHistory&&<LabCaseReconciliation key={activeHistory.id} scope={{labId:activeHistory.id,month,history:true}}
+                lab={activeHistory.name} onChanged={refresh}/>}
+        </section>
     </section>;
 }

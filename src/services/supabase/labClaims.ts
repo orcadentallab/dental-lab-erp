@@ -62,10 +62,11 @@ export interface ClaimSuggestionCandidate {
 export interface ClaimSuggestionLine {
     lineId:string; lineNo:number; confidence:'high'|'medium'|'low'|'none';
     candidates:ClaimSuggestionCandidate[]; warnings:string[];
+    exact?: boolean;
     history:{sampleCount:number;usual:number|null;rejected:number;months:number}|null;
 }
 export interface ClaimSuggestionSnapshot {
-    generation:number; generatedAt:string; dismissed:Record<string,number>; lines:ClaimSuggestionLine[];
+    generation:number|null; generatedAt:string|null; dismissed:Record<string,number>; lines:ClaimSuggestionLine[];
     unclaimed:{orderId:string;caseId:string;date:string;cost:number|null;carriedForward?:boolean;hasCandidate?:boolean}[];
 }
 
@@ -260,9 +261,10 @@ export async function saveClaimReading(claimId: string, line: ClaimLine | undefi
     return data;
 }
 
-export async function linkClaimOrder(line: ClaimLine, orderId: string | null) {
+export async function linkClaimOrder(line: ClaimLine, orderId: string | null, confirmedLab?: {id: string | null}) {
     const { error } = await supabase.rpc('set_lab_claim_draft_match', {
         p_claim: line.claim_id, p_line: line.id, p_expected_order: line.matched_order_id, p_order: orderId,
+        p_confirm_lab: Boolean(confirmedLab), p_confirmed_lab: confirmedLab?.id ?? null,
     });
     if (error) throw error;
 }
@@ -283,8 +285,24 @@ export async function groupClaimLines(claimId: string, lineIds: string[]) {
     if (error) throw error;
 }
 
-export async function acceptHighConfidenceMatches(claimId: string): Promise<number> {
-    const {data,error} = await supabase.rpc('accept_lab_claim_high_matches',{p_claim:claimId});
+export interface ExactClaimMatch {
+    lineId: string;
+    orderId: string;
+    caseId: string;
+    patient: string;
+    date: string | null;
+    amount: number;
+    revision: number;
+}
+
+export async function previewExactClaimMatches(claimId: string, lineId: string | null): Promise<ExactClaimMatch[]> {
+    const {data,error} = await supabase.rpc('preview_lab_claim_exact_matches', {p_claim: claimId, p_line: lineId});
+    if (error) throw error;
+    return data;
+}
+
+export async function confirmExactClaimMatches(claimId: string, lineId: string | null, preview: ExactClaimMatch[]): Promise<number> {
+    const {data,error} = await supabase.rpc('confirm_lab_claim_exact_matches', {p_claim: claimId, p_line: lineId, p_preview: preview});
     if (error) throw error;
     return data;
 }

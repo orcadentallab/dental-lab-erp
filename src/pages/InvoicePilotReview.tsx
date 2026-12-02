@@ -17,7 +17,10 @@ import {
 import { useSearchParams } from 'react-router-dom';
 import { db, type Order, type Supplier } from '../services/db';
 import {
-    acceptHighConfidenceMatches,
+    confirmExactClaimMatches,
+    previewExactClaimMatches,
+    type ExactClaimMatch,
+    type ClaimSuggestionLine,
     createClaim,
     groupClaimLines,
     recordClaimDraftDocument,
@@ -45,6 +48,7 @@ import ClaimCostApplyPreview from '../components/finance/ClaimCostApplyPreview';
 import LabClaimAccounting from '../components/finance/LabClaimAccounting';
 import { ClaimRepeatList } from '../components/finance/ClaimRepeatList';
 import ClaimIntelligence from '../components/finance/ClaimIntelligence';
+import { suggestionWarnings, suggestionReasons } from '../lib/claimMatchLabels';
 import { ClaimAttachments, SourceDocument } from '../components/finance/ClaimAttachments';
 import ClaimMonthOverview from '../components/finance/ClaimMonthOverview';
 import { previousClaimMonth } from '../lib/claimMonthOverview';
@@ -232,6 +236,7 @@ export default function InvoicePilotReview() {
                 !loading && (
                     <div className="space-y-5">
                         <ClaimMonthOverview month={month} onMonth={value=>{setMonth(value);setNewLab('');}}
+                            labs={suppliers.filter(item=>(item.supplierType??'external_lab')==='external_lab')}
                             onOpen={id=>setSelected(id)} onCreate={id=>{setNewLab(id);setNewMonth(month);setNewTotal('');}} />
                         {newLab && <section className={claimsCardClass+' space-y-3'} aria-label="إنشاء مطالبة">
                             <div className="flex items-center justify-between">
@@ -299,6 +304,7 @@ function ClaimReview({
     const [filter, setFilter] = useState('all');
     const [suggestions,setSuggestions]=useState<ClaimSuggestionSnapshot|null>(null);
     const [suggestionVersion, setSuggestionVersion] = useState(0);
+    const [exactPreview,setExactPreview] = useState<{lineId:string|null;matches:ExactClaimMatch[]}>();
     const [error, setError] = useState('');
     const [feedback, setFeedback] = useState('');
     const [busy, setBusy] = useState(false);
@@ -312,6 +318,10 @@ function ClaimReview({
     const summaryCardRef = useRef<HTMLElement>(null);
     const reviewArea = useRef<HTMLDivElement>(null);
     const lineDetailRef = useRef<HTMLDivElement>(null);
+    const exactPreviewRef = useRef<HTMLElement>(null);
+    useEffect(()=>{
+        if (exactPreview) exactPreviewRef.current?.scrollIntoView({block:'center'});
+    },[exactPreview]);
     const [checked, setChecked] = useState<string[]>([]);
     const [activeGroup, setActiveGroup] = useState<string[]>([]);
 
@@ -359,6 +369,34 @@ function ClaimReview({
         } finally {
             setBusy(false);
         }
+    }
+
+    async function inspectExactMatches(lineId: string | null) {
+        setBusy(true);
+        setError('');
+        setFeedback('');
+        try {
+            const matches=await previewExactClaimMatches(claim.id,lineId);
+            if (!matches.length) {
+                setFeedback('لا توجد مطابقات تامة جاهزة؛ راجع الترشيحات والاختلافات الظاهرة على البنود.');
+                return;
+            }
+            setExactPreview({lineId,matches});
+        } catch {
+            setError('تعذر إعداد معاينة المطابقات.');
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function acceptExactMatches() {
+        if (!exactPreview) return;
+        await run(async ()=>{
+            const count=await confirmExactClaimMatches(claim.id,exactPreview.lineId,exactPreview.matches);
+            setExactPreview(undefined);
+            setSuggestionVersion(value=>value+1);
+            return `تم ربط وقبول ${count} بند في المراجعة.`;
+        },'');
     }
 
     async function updateSuggestions() {
@@ -491,6 +529,14 @@ function ClaimReview({
         setActiveId(ids[0] ?? '');
     }
 
+    const suggestionsByLine = new Map(suggestions?.lines.map(item=>[item.lineId,item]));
+    const exactLineIds = new Set(lines.filter(line=>{
+        const item=suggestionsByLine.get(line.id);
+        const decision=saved.get(line.id);
+        return !line.raw_text.voidAtSource && item?.exact && !item.warnings.length && !linkExceptions.has(line.id)
+            && (!decision || decision.decision==='query' && !decision.details.applyId)
+            && (!line.matched_order_id || line.matched_order_id===item.candidates[0]?.orderId);
+    }).map(line=>line.id));
     const claimStatus = statusMeta[claim.status];
     const statedPiasters = claim.claimed_total === null ? null : Math.round(claim.claimed_total * 100);
     const extractedPiasters = data.lines.reduce((sum, line) => sum + Math.round((line.claimed_amount ?? 0) * 100), 0);
@@ -653,20 +699,31 @@ function ClaimReview({
             <ClaimRepeatList lines={data.lines} decisions={data.decisions} snapshot={suggestions}
                 locked={busy||monthLocked} onShow={openGroup}
                 onGroup={ids=>void run(()=>groupClaimLines(claim.id,ids),'تم حفظ مجموعة المراجعة')} />
-            {!monthLocked && claim.status!=='reviewed' && lines.some(line=>!line.matched_order_id) && (
-                <button type="button" className={claimsButtonSecondary} disabled={busy} onClick={()=>{
-                    if (!window.confirm('تأكيد روابط البنود عالية الثقة. سيظل قرار المبلغ مستقلًا.')) return;
-                    void run(async ()=>{
-                        const count=await acceptHighConfidenceMatches(claim.id);
-                        return count ? `تم ربط ${count} بند.` : 'لا توجد روابط عالية الثقة جاهزة.';
-                    },'');
-                }}>قبول كل المطابقات عالية الثقة</button>
+            {!monthLocked && claim.status!=='reviewed' && exactLineIds.size>0 && (
+                <button type="button" className={claimsButtonPrimary} disabled={busy}
+                    onClick={()=>void inspectExactMatches(null)}>اقبل كل المطابق تماما</button>
             )}
+            {exactPreview&&<section className="space-y-3 rounded-xl border border-primary-200 bg-primary-50 p-4"
+                role="dialog" aria-label="تأكيد المطابقات التامة" ref={exactPreviewRef}>
+                <h3 className="font-bold">تأكيد الربط وقبول المبلغ · {exactPreview.matches.length} بند</h3>
+                <ul className="max-h-60 divide-y divide-primary-200 overflow-auto text-sm">
+                    {exactPreview.matches.map(match=><li key={match.lineId} className="flex flex-wrap justify-between gap-2 py-2">
+                        <span>{match.patient} · <bdi>{match.caseId}</bdi>{match.date&&<> · <bdi>{match.date}</bdi></>}</span>
+                        <strong>{formatEgp(match.amount)}</strong>
+                    </li>)}
+                </ul>
+                <p className="text-sm">إجمالي المقبول {formatEgp(exactPreview.matches.reduce((sum,match)=>sum+Math.round(match.amount*100),0)/100)} · حفظ قرار المراجعة فقط.</p>
+                <div className="flex flex-wrap gap-2">
+                    <button type="button" className={claimsButtonPrimary} disabled={busy} onClick={()=>void acceptExactMatches()}>تأكيد الربط والقبول</button>
+                    <button type="button" className={claimsButtonSecondary} disabled={busy} onClick={()=>setExactPreview(undefined)}>إلغاء</button>
+                </div>
+            </section>}
             <ClaimIntelligence
                 key={data.lines.length + ':' + suggestionVersion}
                 onSnapshot={setSuggestions}
                 onDraft={async lineId=>{
                     setData(await loadClaim(claim));
+                    setSuggestionVersion(value=>value+1);
                     if (lineId) openGroup([lineId]);
                 }}
                 claim={claim}
@@ -840,12 +897,16 @@ function ClaimReview({
                             const isDiff = differences.includes(line);
                             const decision = saved.get(line.id);
                             const tone: ClaimsTone =
-                                lineAccepted === null ? (isConflict ? 'red' : 'amber') : isDiff ? 'amber' : 'emerald';
+                                lineAccepted === null ? (isConflict ? 'red' : line.matched_order_id ? 'blue' : exactLineIds.has(line.id) ? 'emerald' : 'amber') : isDiff ? 'amber' : 'emerald';
                             const statusText = line.raw_text.voidAtSource ? 'مشطوب · خارج الإجمالي' :
                                 lineAccepted === null
-                                    ? isConflict
-                                        ? 'راجع التكرار'
-                                        : linkExceptions.has(line.id) ? 'مراجعة يدوية' : 'يحتاج مراجعة'
+                                    ? line.matched_order_id
+                                        ? 'تم الربط · المبلغ بانتظار القرار'
+                                        : isConflict ? 'راجع التكرار'
+                                        : exactLineIds.has(line.id) ? 'مطابق تماما'
+                                        : linkExceptions.has(line.id) ? 'مراجعة يدوية'
+                                        : suggestions && !suggestionsByLine.get(line.id)?.candidates.length ? 'لا يوجد تطابق'
+                                        : 'يحتاج مراجعة'
                                     : isDiff
                                       ? 'فرق مسجل'
                                       : 'تمت المراجعة';
@@ -903,6 +964,7 @@ function ClaimReview({
                                         </p>
                                         <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
                                             <ClaimsBadge tone={tone}>{statusText}</ClaimsBadge>
+                                            {isConflict && line.matched_order_id && <ClaimsBadge tone="red">راجع التكرار</ClaimsBadge>}
                                             {decision && (
                                                 <span className="text-[11px] font-semibold text-surface-600">
                                                     {decisionsAr[decision.decision]}
@@ -943,14 +1005,18 @@ function ClaimReview({
                             claim={claim}
                             preferredOrder={suggestedChoice?.lineId === active.id ? suggestedChoice.orderId : undefined}
                             file={original}
+                            suggestion={suggestionsByLine.get(active.id)}
+                            exact={exactLineIds.has(active.id)}
+                            onExact={()=>void inspectExactMatches(active.id)}
                             latest={saved.get(active.id)}
                             busy={busy || monthLocked}
                             conflict={conflicts.has(active.id)}
                             labName={labName}
                             onFinancialChanged={async () => setData(await loadClaim(claim))}
                             linkLocked={claim.status === 'reviewed'}
-                            onLink={id => run(async () => {
-                                await linkClaimOrder(active, id);
+                            onLink={(id, confirmedLab) => run(async () => {
+                                await linkClaimOrder(active, id, confirmedLab);
+                                setSuggestionVersion(value=>value+1);
                                 setSuggestedChoice(undefined);
                             }, id ? 'تم حفظ ربط الحالة' : 'تم إلغاء ربط الحالة')}
                             onSave={(id, type, amount, reason, details) =>
@@ -993,6 +1059,9 @@ function LineReview({
     line,
     claim,
     preferredOrder,
+    suggestion,
+    exact,
+    onExact,
     file,
     latest,
     busy,
@@ -1006,27 +1075,33 @@ function LineReview({
     line: ClaimLine;
     claim: Claim;
     preferredOrder?: string;
+    suggestion?: ClaimSuggestionLine;
+    exact: boolean;
+    onExact: () => void;
     file?: ClaimFile;
     latest?: ClaimDecision;
     busy: boolean;
     conflict: boolean;
     labName: (id: string) => string;
     onSave: (id: string | null, type: DecisionType, amount: number | null, reason: string, details: DecisionDetails) => Promise<boolean>;
-    onLink: (orderId: string | null) => Promise<boolean>;
+    onLink: (orderId: string | null, confirmedLab?: {id:string|null}) => Promise<boolean>;
     linkLocked: boolean;
     onFinancialChanged: () => Promise<void>;
 }) {
-    const candidates = line.raw_text.candidates ?? [];
+    const legacyCandidates = line.raw_text.candidates ?? [];
+    const autoCandidates = suggestion?.candidates ?? [];
     const [chosenOrder, setOrderId] = useState<{ forSuggestion: string | undefined; id: string }>();
     const orderId =
         (chosenOrder?.forSuggestion === preferredOrder && chosenOrder?.id) ||
         preferredOrder ||
         line.matched_order_id ||
+        autoCandidates[0]?.orderId ||
         line.suggested_order_id ||
         '';
     const [resultOrders, setResultOrders] = useState<Order[]>([]);
     const [search, setSearch] = useState('');
     const [message, setMessage] = useState('');
+    const [otherLabConfirmation,setOtherLabConfirmation] = useState<string>();
     const zeroDraft=line.raw_text.unmatchedDraftAction==='zero_preview';
     const [type, setType] = useState<DecisionType>(latest?.decision ?? (zeroDraft?'adjust':'query'));
     const [amount, setAmount] = useState(latest?.decided_amount?.toString() ?? line.claimed_amount?.toString() ?? (zeroDraft?'0':''));
@@ -1043,7 +1118,7 @@ function LineReview({
     const [description, setDescription] = useState(latest?.details.separateWork?.description ?? '');
     const [orders, setOrders] = useState<Order[]>([]);
     const candidateKeys = [
-        ...new Set([preferredOrder, line.matched_order_id, line.suggested_order_id, ...candidates.map((item) => item.orderId)].filter(Boolean)),
+        ...new Set([preferredOrder, line.matched_order_id, line.suggested_order_id, ...autoCandidates.map(item=>item.orderId), ...legacyCandidates.map(item=>item.orderId)].filter(Boolean)),
     ].join(',');
 
     useEffect(() => {
@@ -1063,7 +1138,17 @@ function LineReview({
             ? issueLabels[selected.issueState] ?? 'تحتاج مراجعة مالية'
             : '';
     const isOtherLab = selected && selected.supplierId !== claim.lab_id;
+    const linkedOrder=[...orders,...resultOrders].find(order=>order.id===line.matched_order_id);
+    const recordedLab = (id: string | null | undefined) => id ? labName(id) : 'بدون معمل خارجي مسجّل';
     const systemCost=selected?.labCost;
+
+    async function confirmLink(order: Order) {
+        if (order.supplierId === claim.lab_id) {
+            await onLink(order.id);
+            return;
+        }
+        setOtherLabConfirmation(order.id);
+    }
     const comparable=systemCost!=null && line.claimed_amount!=null;
     const hasDifference=comparable && Math.round(((systemCost??0)-(line.claimed_amount??0))*100)!==0;
     const reviewCost=hasDifference || Boolean(problem || isOtherLab || conflict || zeroDraft || line.raw_text.writtenPriceDifference ||
@@ -1161,13 +1246,13 @@ function LineReview({
                     </span>
                 </div>
                 <span className="mt-1.5 block text-xs text-surface-600">
-                    التسليم <bdi>{order.accountingDeliveryDate || order.actualDeliveryDate || 'غير مسجل'}</bdi> ·{' '}
+                    التسليم <bdi>{order.accountingDeliveryDate || order.actualDeliveryDate || order.deliveryDate || 'غير مسجل'}</bdi> ·{' '}
                     {order.items.map((item) => item.serviceType + ' (' + item.teethNumbers.join('، ') + ')').join(' · ') ||
                         'تفاصيل الخدمة غير متاحة'}
                 </span>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                     {order.supplierId !== claim.lab_id && (
-                        <ClaimsBadge tone="red">معمل مختلف · {order.supplierId ? labName(order.supplierId) : 'داخلي'}</ClaimsBadge>
+                        <ClaimsBadge tone="red">معمل المطالبة {labName(claim.lab_id)} · معمل الأوردر {recordedLab(order.supplierId)}</ClaimsBadge>
                     )}
                     {order.issueState && order.issueState !== 'none' && (
                         <ClaimsBadge tone="red">{issueLabels[order.issueState] ?? 'تحتاج مراجعة مالية'}</ClaimsBadge>
@@ -1229,11 +1314,11 @@ function LineReview({
                     <ClaimsAlertBanner tone="error" message={`${problem} · راجع استحقاق المعمل قبل القرار.`} />
                 )}
                 {isOtherLab && (
-                    <ClaimsAlertBanner tone="error" message="معمل الأوردر مختلف عن المطالبة. راجع مرحلة الشغل." />
+                    <ClaimsAlertBanner tone="error" message={`معمل المطالبة ${labName(claim.lab_id)} · معمل الأوردر ${recordedLab(selected.supplierId)}. راجع مرحلة الشغل قبل الربط أو اعتماد المبلغ.`} />
                 )}
             </section>
 
-            {file && <SourceDocument key={file.id} file={file} />}
+
 
             {/* Order Linking */}
             <section className={claimsCardClass + ' space-y-3'}>
@@ -1241,58 +1326,85 @@ function LineReview({
                     <Link2 className="h-4 w-4 text-primary-600" />
                     <h3 className="text-sm font-bold text-surface-900">ربط الأوردر</h3>
                 </div>
-                {preferredOrder && orderId === preferredOrder && selected && (
-                    <ClaimsAlertBanner
-                        tone="success"
-                        message={`مختار للمراجعة: ${selected.patientName} (${selected.caseId})`}
-                    />
-                )}
-                {latest?.details.linkedCaseId && !orderId && (
+                {linkedOrder&&<div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3" aria-label="الأوردر المرتبط">
+                    <span className="font-bold text-emerald-900">الأوردر المرتبط</span>
+                    <p className="text-sm">
+                        <bdi className="font-mono">{linkedOrder.caseId}</bdi> · {linkedOrder.patientName} ·
+                        {' '}<bdi>{linkedOrder.accountingDeliveryDate || linkedOrder.actualDeliveryDate || linkedOrder.deliveryDate || 'التاريخ غير مسجل'}</bdi> ·
+                        {' '}{formatEgp(linkedOrder.labCost)} · {recordedLab(linkedOrder.supplierId)}
+                    </p>
+                    {linkedOrder.supplierId !== claim.lab_id&&<p className="mt-1 text-sm font-bold text-red-800">
+                        معمل المطالبة {labName(claim.lab_id)} · معمل الأوردر {recordedLab(linkedOrder.supplierId)}
+                    </p>}
+                    {latest?.decided_amount == null&&<p className="mt-1 text-sm text-surface-700">الخطوة التالية: اعتمد مبلغ البند من قرار المراجعة.</p>}
+                </div>}
+                {line.matched_order_id&&!linkedOrder&&<p className="text-sm">تم حفظ الربط. جارٍ تحميل بيانات الأوردر المرتبط.</p>}
+                {latest?.details.linkedCaseId && !line.matched_order_id && !orderId && (
                     <p className="rounded-xl bg-surface-50 px-3 py-2 text-xs text-surface-700">
-                        مرجع الربط المستورد <bdi className="font-mono font-semibold">{latest.details.linkedCaseId}</bdi> ·
-                        الحالة غير موجودة في قاعدة البيانات الحالية.
+                        مرجع الربط المستورد <bdi className="font-mono font-semibold">{latest.details.linkedCaseId}</bdi>
                     </p>
                 )}
-                <div className="space-y-2">
-                    {candidates.map((candidate) => {
-                        const order = orders.find((item) => item.id === candidate.orderId);
-                        const reasonsNode = (
-                            <span className="mt-1.5 block text-xs text-surface-500">
-                                {candidate.reasons.map(label).join(' · ')}
-                                {candidate.warnings.length > 0 && <> · {candidate.warnings.map(label).join(' · ')}</>}
-                            </span>
-                        );
-                        return order ? (
-                            selectOrder(order, reasonsNode)
-                        ) : (
-                            <p className="rounded-xl border border-surface-200 p-3 text-xs" key={candidate.caseId}>
-                                <bdi className="font-mono font-semibold">{candidate.caseId}</bdi> · مرشح من المراجعة المستوردة
-                                {reasonsNode}
-                            </p>
-                        );
+                <div className="space-y-2" aria-label="الأوردرات المرشحة">
+                    <ClaimsBadge tone={exact?'emerald':autoCandidates.length?'amber':'slate'}>
+                        {exact?'مطابق تماما':autoCandidates.length?'يحتاج مراجعة':suggestion?'لا يوجد تطابق':'جارٍ التحقق من الترشيحات'}
+                    </ClaimsBadge>
+                    {exact&&<button type="button" className={claimsButtonPrimary+' mr-2'} disabled={busy||linkLocked}
+                        onClick={onExact}>مطابق، اربط واقبل</button>}
+                    {suggestion?.warnings.length ? <p className="text-sm text-amber-900">
+                        {suggestion.warnings.map(key=>suggestionWarnings[key] ?? key).join(' · ')}
+                    </p> : null}
+                    {autoCandidates.map((candidate,index) => {
+                        const order = orders.find(item=>item.id===candidate.orderId);
+                        const evidence=<span className="mt-1 block text-xs text-surface-600">
+                            {index===0?'أفضل ترشيح':'ترشيح بديل'} · {candidate.reasons.map(key=>suggestionReasons[key] ?? label(key)).join(' · ')}
+                        </span>;
+                        return order ? selectOrder(order,evidence) : <div key={candidate.orderId} className="rounded-xl border border-surface-200 p-3 text-sm">
+                            <bdi>{candidate.caseId}</bdi> · {candidate.patient} · <bdi>{candidate.orderDate}</bdi> · {formatEgp(candidate.cost)}
+                            {!candidate.sameLab&&<p className="text-red-800">
+                                معمل المطالبة {labName(claim.lab_id)} · معمل الأوردر {recordedLab(candidate.labId)}
+                            </p>}
+                            {evidence}
+                        </div>;
+                    })}
+                    {legacyCandidates.filter(candidate=>!autoCandidates.some(auto=>auto.orderId===candidate.orderId)).map(candidate => {
+                        const order = orders.find(item=>item.id===candidate.orderId);
+                        return order ? selectOrder(order,<span className="text-xs text-surface-600">ترشيح من المراجعة المستوردة</span>) : null;
                     })}
                 </div>
-                <form onSubmit={findCases} className="flex flex-col gap-2 sm:flex-row">
-                    <input
-                        className={claimsFieldClass + ' flex-1'}
-                        placeholder="ابحث بكود الحالة أو اسم المريض..."
-                        aria-label="ابحث عن حالة"
-                        value={search}
-                        onChange={(event) => setSearch(event.target.value)}
-                    />
-                    <button type="submit" className={claimsButtonSecondary + ' w-full sm:w-auto'}>
-                        <Search className="h-4 w-4" />
-                        <span>بحث</span>
-                    </button>
-                </form>
-                {resultOrders.length > 0 && <div className="space-y-2">{resultOrders.map((order) => selectOrder(order))}</div>}
+                <details className="rounded-xl border border-surface-200 p-3">
+                    <summary className="cursor-pointer text-sm font-semibold">بحث يدوي لو الأوردر الصحيح مش في الترشيحات</summary>
+                    <form onSubmit={findCases} className="mt-3 flex flex-col gap-2 sm:flex-row">
+                        <input className={claimsFieldClass + ' flex-1'} placeholder="ابحث بكود الحالة أو اسم المريض..."
+                            aria-label="ابحث عن حالة" value={search} onChange={event=>setSearch(event.target.value)}/>
+                        <button type="submit" className={claimsButtonSecondary + ' w-full sm:w-auto'}>
+                            <Search className="h-4 w-4" /> بحث
+                        </button>
+                    </form>
+                    {resultOrders.length>0&&<div className="mt-2 space-y-2">{resultOrders.map(order=>selectOrder(order))}</div>}
+                </details>
                 {selected && orderId!==line.matched_order_id && <button type="button" className={claimsButtonSecondary}
-                    disabled={busy || linkLocked || Boolean(latest?.details.applyId)} onClick={() => void onLink(orderId)}>تأكيد ربط الحالة للمراجعة</button>}
+                    disabled={busy || linkLocked || Boolean(latest?.details.applyId)} onClick={()=>void confirmLink(selected)}>
+                    تأكيد ربط الحالة للمراجعة
+                </button>}
+                {selected && selected.id===otherLabConfirmation && selected.id!==line.matched_order_id&&(
+                    <section className="space-y-2 rounded-xl border border-red-200 bg-red-50 p-3" aria-label="تأكيد اختلاف المعمل">
+                        <h4 className="font-bold text-red-900">أكد الربط مع معمل مختلف</h4>
+                        <p>معمل المطالبة {labName(claim.lab_id)} · معمل الأوردر {recordedLab(selected.supplierId)}</p>
+                        <p className="text-sm">تأكيد الربط يحفظ اختيار الأوردر للمراجعة. تطبيق أي تغيير مالي له معاينة وتأكيد مستقل.</p>
+                        <button type="button" className={claimsButtonPrimary} disabled={busy||linkLocked} onClick={async ()=>{
+                            if (await onLink(selected.id,{id:selected.supplierId ?? null})) setOtherLabConfirmation(undefined);
+                        }}>تأكيد الربط رغم اختلاف المعمل</button>
+                        <button type="button" className={claimsButtonSecondary+' mr-2'} disabled={busy}
+                            onClick={()=>setOtherLabConfirmation(undefined)}>إلغاء</button>
+                    </section>
+                )}
                 {line.matched_order_id && <button type="button" className={claimsButtonSecondary}
                     disabled={busy || linkLocked || Boolean(latest?.details.applyId)} onClick={async () => {
                         if (await onLink(null)) setOrderId(undefined);
                     }}>إلغاء ربط الحالة</button>}
             </section>
+
+            {file && <SourceDocument key={file.id} file={file} />}
 
             {/* Decision Form */}
             <form className={claimsCardClass + ' space-y-4'} onSubmit={submit}>

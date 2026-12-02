@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { suggestionReasons, suggestionWarnings } from '../../lib/claimMatchLabels';
 import {
     AlertCircle,
     AlertTriangle,
@@ -38,43 +39,6 @@ const confidenceMeta: Record<
     medium: { label: 'ثقة متوسطة', tone: 'blue' },
     low: { label: 'ثقة منخفضة', tone: 'amber' },
     none: { label: 'دون مطابقة', tone: 'slate' },
-};
-
-const reasons: Record<string, string> = {
-    code: 'كود الأوردر',
-    sheet_reference: 'رقم شيت موثّق',
-    patient: 'اسم المريض',
-    partial_patient: 'اسم قريب',
-    doctor: 'الطبيب',
-    date: 'تاريخ قريب',
-    amount: 'نفس المبلغ',
-    service: 'نفس الخدمة',
-    teeth: 'نفس الأسنان',
-    units: 'نفس العدد',
-};
-
-const warnings: Record<string, string> = {
-    missing_order: 'بند بدون أوردر مرشح',
-    different_lab: 'الأوردر عند معمل آخر',
-    missing_lab:'المعمل غير مسجل على الأوردر',
-    redo:'الأوردر إعادة شغل',
-    cancelled:'الأوردر ملغى',
-    written_price_difference:'المبلغ المكتوب لا يساوي العدد × سعر الوحدة',
-    different_units:'عدد الوحدات مختلف',
-    different_teeth:'الأسنان مختلفة',
-    different_service:'الخدمة مختلفة',
-    try_in_other_stage:'راجع معمل التراي إن ومرحلة الفاينال',
-    previous_month:'تاريخ أوركا في الشهر السابق',
-    next_month:'تاريخ أوركا في الشهر التالي',
-    different_doctor: 'الطبيب مختلف',
-    different_patient: 'اسم المريض مختلف',
-    amount_difference: 'فرق عن تكلفة الأوردر',
-    ambiguous: 'أكثر من مرشح قريب',
-    order_issue: 'الأوردر عليه مرتجع أو مشكلة',
-    missing_original: 'إعادة أو تراي إن بدون أوردر أصلي مؤكد',
-    previously_billed: 'شغل مشابه اتحسب لنفس الأوردر في شهر سابق',
-    possible_duplicate: 'تكرار محتمل أو مرحلتان لنفس الحالة',
-    unusual_price: 'السعر بعيد عن المعتاد لنفس الخدمة والعدد',
 };
 
 type Request = {
@@ -208,7 +172,7 @@ export default function ClaimIntelligence({
                         <h2 className="text-base font-bold text-surface-900">ملخص الشهر والمطابقة</h2>
                         {snapshot && (
                             <p className="text-xs text-surface-500">
-                                آخر تحليل <bdi>{new Date(snapshot.generatedAt).toLocaleString('ar-EG')}</bdi> · اقتراحات للمراجعة
+                                {snapshot.generatedAt ? <>آخر تحليل <bdi>{new Date(snapshot.generatedAt).toLocaleString('ar-EG')}</bdi> · </> : null}اقتراحات للمراجعة
                             </p>
                         )}
                     </div>
@@ -275,7 +239,7 @@ export default function ClaimIntelligence({
                                     {active.warnings.map((key) => (
                                         <li key={key}>
                                             <ClaimsBadge tone="amber" icon={<AlertTriangle className="h-3 w-3" />}>
-                                                {warnings[key] ?? key}
+                                                {suggestionWarnings[key] ?? key}
                                             </ClaimsBadge>
                                         </li>
                                     ))}
@@ -308,7 +272,7 @@ export default function ClaimIntelligence({
                                                     <p className="break-all text-xs text-red-800">معمل المطالبة {candidate.claimLabId??claim.lab_id} · معمل الأوردر {candidate.labId??'غير مسجل'} · معمل مرجع الشيت {candidate.sheetLabId??'—'}</p>}
                                                 <details className="text-xs">
                                                     <summary className="cursor-pointer">أسباب الترشيح</summary>
-                                                    {candidate.reasons.map(key=>reasons[key]??key).join(' · ')||'مرشح يحتاج مقارنة'}
+                                                    {candidate.reasons.map(key=>suggestionReasons[key]??key).join(' · ')||'مرشح يحتاج مقارنة'}
                                                 </details>
                                                 {candidate.amountDifference !== null && candidate.amountDifference !== 0 && (
                                                     <p className="text-xs font-bold text-amber-800">
@@ -401,7 +365,7 @@ export default function ClaimIntelligence({
                                                 onShow(line.lineId);
                                             }}
                                         >
-                                            بند {line.lineNo} · {line.warnings.map((key) => warnings[key] ?? key).join('، ')}
+                                            بند {line.lineNo} · {line.warnings.map((key) => suggestionWarnings[key] ?? key).join('، ')}
                                         </button>
                                     </li>
                                 ))}

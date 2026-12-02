@@ -1,0 +1,105 @@
+import { supabase } from '../../lib/supabase';
+
+export interface LabReconciliationAlert {
+    lab_id: string;
+    lab_name: string;
+    period: string;
+    claim_id: string | null;
+    uploaded: boolean;
+    unmatched_orders: number;
+    unmatched_lines: number;
+}
+
+export interface CaseOrder {
+    id: string;
+    case_id: string;
+    patient_name: string;
+    work_date: string;
+    production_status: string | null;
+    lab_cost: number | null;
+    chargeable: boolean;
+    due: number;
+    paid: number;
+    remaining: number;
+    payable_id: string | null;
+    payable_remaining: number;
+    payment_ids: string[];
+    locked: boolean;
+    flagged: boolean | null;
+    note: string | null;
+}
+
+export interface CasePayment {
+    id: string;
+    date: string;
+    amount: number;
+    description: string | null;
+    in_period: boolean;
+    available: number;
+}
+
+export interface CaseReconciliation {
+    useClaim: boolean;
+    orders: CaseOrder[];
+    payments: CasePayment[];
+    orderTotal: number;
+    paymentTotal: number;
+    allocatedTotal: number;
+    remainingTotal: number;
+}
+
+export type CaseAction = 'flag_unpaid' | 'allocate' | 'cost';
+export type CaseScope = { labId: string; month: string; history: boolean };
+export type CaseRequest = { order: string; kind: CaseAction; payment: string | null; amount: number | null };
+export interface CaseActionPreview {
+    caseId: string;
+    oldLab: number | null;
+    newLab: number | null;
+    oldCost: number | null;
+    newCost: number | null;
+    oldDue: number;
+    newDue: number;
+    paid: number;
+    newPaid: number;
+    paymentDate: string | null;
+    paymentAvailable: number | null;
+}
+
+export async function loadReconciliationAlerts(month: string): Promise<LabReconciliationAlert[]> {
+    const {data,error} = await supabase.rpc('lab_claim_reconciliation_alerts', {p_through: month + '-01'});
+    if (error) throw error;
+    return data;
+}
+
+export async function loadClaimUploads(month: string): Promise<string[]> {
+    const {data,error} = await supabase.rpc('lab_claim_month_uploads', {p_period: month + '-01'});
+    if (error) throw error;
+    return data;
+}
+
+function scopeArgs(scope: CaseScope) {
+    return {p_lab: scope.labId, p_period: scope.history ? null : scope.month + '-01', p_history: scope.history};
+}
+
+export async function loadCaseReconciliation(scope: CaseScope): Promise<CaseReconciliation> {
+    const {data,error} = await supabase.rpc('lab_case_reconciliation', scopeArgs(scope));
+    if (error) throw error;
+    return data;
+}
+
+function actionArgs(scope: CaseScope, request: CaseRequest) {
+    return {...scopeArgs(scope), p_order: request.order, p_kind: request.kind, p_payment: request.payment, p_amount: request.amount};
+}
+
+export async function previewCaseAction(scope: CaseScope, request: CaseRequest): Promise<CaseActionPreview> {
+    const {data,error} = await supabase.rpc('preview_lab_case_action', actionArgs(scope, request));
+    if (error) throw error;
+    return data;
+}
+
+export async function applyCaseAction(scope: CaseScope, request: CaseRequest, preview: CaseActionPreview, key: string, reason: string) {
+    const {error} = await supabase.rpc('apply_lab_case_action', {
+        ...actionArgs(scope, request), p_preview: preview, p_key: key, p_reason: reason,
+    });
+    if (error) throw error;
+}
