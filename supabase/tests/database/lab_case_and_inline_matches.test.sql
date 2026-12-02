@@ -46,7 +46,7 @@ insert into public.lab_claims(id,lab_id,period,claimed_total)
 values(pg_temp.ref(40),pg_temp.ref(3),'2026-11-01',800);
 insert into public.lab_claim_lines(id,claim_id,line_no,claimed_amount,raw_text)
 select pg_temp.ref(i),pg_temp.ref(40),line,amount,jsonb_strip_nulls(jsonb_build_object(
-    'patientName',patient,'externalReference',serial,'date',delivery,'service','Zirconia','units',1,'teeth','11'))
+    'patientName',patient,'externalReference',serial,'date',delivery,'service',case when i in (41,44) then 'Supplier Zirconia label' else 'Zirconia' end,'units',1,'teeth','11'))
 from (values
     (41,1,300,'Synthetic Claim Alpha','703','2026-11-03'),
     (42,2,200,'Synthetic wrong reading',null,'2026-11-04'),
@@ -114,10 +114,18 @@ select is(public.get_lab_claim_suggestions(pg_temp.ref(40))->'lines'->1->>'confi
 select is(jsonb_array_length(public.preview_lab_claim_exact_matches(pg_temp.ref(40),null)),2,'batch preview includes only two exact rows');
 select is((select count(*) from public.lab_claim_latest_decisions where line_id in (pg_temp.ref(41),pg_temp.ref(44))),
     0::bigint,'exact preview makes no decisions');
-select is(public.confirm_lab_claim_exact_matches(pg_temp.ref(40),pg_temp.ref(41),
-    public.preview_lab_claim_exact_matches(pg_temp.ref(40),pg_temp.ref(41))),1,'single exact confirmation links and accepts');
+create temp table exact_financial_baseline as
+select (select jsonb_agg(to_jsonb(o) order by o.id) from public.orders o where o.supplier_id=pg_temp.ref(3)) orders,
+       (select jsonb_agg(to_jsonb(f) order by f.id) from public.financial_obligations f where f.entity_id=pg_temp.ref(3)) payables,
+       (select jsonb_agg(to_jsonb(a) order by a.id) from public.payment_allocations a where a.entity_id=pg_temp.ref(3)) allocations,
+       (select jsonb_agg(to_jsonb(t) order by t.id) from public.transactions t where t.entity_id=pg_temp.ref(3)) payments;
+select lives_ok($$select public.set_lab_claim_draft_match(pg_temp.ref(40),pg_temp.ref(41),null,pg_temp.ref(32),false,null)$$,
+    'linking the same lab and cost records acceptance despite the service label');
+select ok(pg_temp.ref(41)=any(public.lab_claim_equal_cost_links(pg_temp.ref(40))),'linked equal-cost state is returned by a fresh read');
 select is((select matched_order_id from public.lab_claim_lines where id=pg_temp.ref(41)),pg_temp.ref(32),'link persisted');
 select is((select decided_amount from public.lab_claim_latest_decisions where line_id=pg_temp.ref(41)),300::numeric,'accepted amount in stored decision');
+select is((public.preview_lab_claim_apply(pg_temp.ref(41),pg_temp.ref(32),'cost',300)->>'newLab')::numeric,
+    300::numeric,'exact acceptance can open the financial preview without a user note');
 select is((select count(*) from public.lab_claim_apply_events where line_id=pg_temp.ref(41)),0::bigint,'exact confirmation does not apply finances');
 select throws_ok($$select public.set_lab_claim_draft_match(pg_temp.ref(40),pg_temp.ref(43),null,pg_temp.ref(34),false,null)$$,
     'P0001','أكد اختلاف معمل الأوردر عن المطالبة','different-lab link requires explicit confirmation');
@@ -135,5 +143,11 @@ select is((select sum(decided_amount) from public.lab_claim_latest_decisions whe
     675::numeric,'the reviewed accepted total is the sum of exact amounts');
 select is((select lab_cost from public.orders where id=pg_temp.ref(32)),300::numeric,'claim review kept the recorded system cost');
 
+select results_eq(
+    $$select (select jsonb_agg(to_jsonb(o) order by o.id) from public.orders o where o.supplier_id=pg_temp.ref(3)),
+        (select jsonb_agg(to_jsonb(f) order by f.id) from public.financial_obligations f where f.entity_id=pg_temp.ref(3)),
+        (select jsonb_agg(to_jsonb(a) order by a.id) from public.payment_allocations a where a.entity_id=pg_temp.ref(3)),
+        (select jsonb_agg(to_jsonb(t) order by t.id) from public.transactions t where t.entity_id=pg_temp.ref(3))$$,
+    'select * from exact_financial_baseline','financial fingerprints remain unchanged by linking and accepting');
 select * from finish();
 rollback;

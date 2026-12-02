@@ -438,6 +438,7 @@ function ClaimReview({
         if (id) manualGroups.set(id, [...(manualGroups.get(id) ?? []), line.id]);
     }
 
+    const equalCostLinks = new Set(data.equalCostLinks);
     const accepted = (line: ClaimLine): number | null => {
         if (line.raw_text.voidAtSource) return null;
         const decision = saved.get(line.id);
@@ -445,6 +446,7 @@ function ClaimReview({
         if (conflicts.has(line.id)) return null;
         if (decision) return decision.decided_amount;
         if (linkExceptions.has(line.id)) return null;
+        if (equalCostLinks.has(line.id)) return line.claimed_amount;
         if (line.match_status === 'zero_charge') return 0;
         if (line.match_status === 'matched' && line.suggested_order_id) return line.claimed_amount;
         return null;
@@ -533,9 +535,9 @@ function ClaimReview({
     const exactLineIds = new Set(lines.filter(line=>{
         const item=suggestionsByLine.get(line.id);
         const decision=saved.get(line.id);
-        return !line.raw_text.voidAtSource && item?.exact && !item.warnings.length && !linkExceptions.has(line.id)
+        return !line.raw_text.voidAtSource && (equalCostLinks.has(line.id) || item?.exact && !item.warnings.length) && !linkExceptions.has(line.id)
             && (!decision || decision.decision==='query' && !decision.details.applyId)
-            && (!line.matched_order_id || line.matched_order_id===item.candidates[0]?.orderId);
+            && (!line.matched_order_id || equalCostLinks.has(line.id) || line.matched_order_id===item?.candidates[0]?.orderId);
     }).map(line=>line.id));
     const claimStatus = statusMeta[claim.status];
     const statedPiasters = claim.claimed_total === null ? null : Math.round(claim.claimed_total * 100);
@@ -909,7 +911,7 @@ function ClaimReview({
                                         : 'يحتاج مراجعة'
                                     : isDiff
                                       ? 'فرق مسجل'
-                                      : 'تمت المراجعة';
+                                      : equalCostLinks.has(line.id) ? 'مطابق · المبلغ مقبول' : 'تمت المراجعة';
 
                             return (
                                 <div
@@ -1006,7 +1008,8 @@ function ClaimReview({
                             preferredOrder={suggestedChoice?.lineId === active.id ? suggestedChoice.orderId : undefined}
                             file={original}
                             suggestion={suggestionsByLine.get(active.id)}
-                            exact={exactLineIds.has(active.id)}
+                            equalCostLink={equalCostLinks.has(active.id)}
+                            exact={exactLineIds.has(active.id) && !equalCostLinks.has(active.id)}
                             onExact={()=>void inspectExactMatches(active.id)}
                             latest={saved.get(active.id)}
                             busy={busy || monthLocked}
@@ -1061,6 +1064,7 @@ function LineReview({
     preferredOrder,
     suggestion,
     exact,
+    equalCostLink,
     onExact,
     file,
     latest,
@@ -1077,6 +1081,7 @@ function LineReview({
     preferredOrder?: string;
     suggestion?: ClaimSuggestionLine;
     exact: boolean;
+    equalCostLink: boolean;
     onExact: () => void;
     file?: ClaimFile;
     latest?: ClaimDecision;
@@ -1102,10 +1107,11 @@ function LineReview({
     const [search, setSearch] = useState('');
     const [message, setMessage] = useState('');
     const [otherLabConfirmation,setOtherLabConfirmation] = useState<string>();
+    const [showOverride,setShowOverride] = useState(false);
     const zeroDraft=line.raw_text.unmatchedDraftAction==='zero_preview';
-    const [type, setType] = useState<DecisionType>(latest?.decision ?? (zeroDraft?'adjust':'query'));
+    const [type, setType] = useState<DecisionType>(latest?.decision ?? (equalCostLink?'accept':zeroDraft?'adjust':'query'));
     const [amount, setAmount] = useState(latest?.decided_amount?.toString() ?? line.claimed_amount?.toString() ?? (zeroDraft?'0':''));
-    const [reason, setReason] = useState(latest?.reason ?? (line.raw_text.unmatchedDraftAction?line.raw_text.sourceWarning??'':''));
+    const [reason, setReason] = useState(latest?.details.confirmedExactMatch ? '' : latest?.reason ?? (line.raw_text.unmatchedDraftAction?line.raw_text.sourceWarning??'':''));
     const [action, setAction] = useState(
         latest?.details.tryInAmount
             ? 'try_in'
@@ -1151,6 +1157,7 @@ function LineReview({
     }
     const comparable=systemCost!=null && line.claimed_amount!=null;
     const hasDifference=comparable && Math.round(((systemCost??0)-(line.claimed_amount??0))*100)!==0;
+    const defaultAcceptance=equalCostLink && type==='accept' && !action && orderId===line.matched_order_id;
     const reviewCost=hasDifference || Boolean(problem || isOtherLab || conflict || zeroDraft || line.raw_text.writtenPriceDifference ||
         selected?.isRedo || (line.raw_text.service && /try\s*in|تراي|بروفة/i.test(line.raw_text.service)));
     const [related,setRelated]=useState<{forId:string;original?:Order;replacements:Order[]}>();
@@ -1194,7 +1201,7 @@ function LineReview({
             setMessage('ثبّت ربط الحالة قبل حفظ قرار المبلغ.');
             return;
         }
-        if (!reason.trim()) {
+        if (!reason.trim() && !defaultAcceptance) {
             setMessage('اكتب سبب القرار.');
             return;
         }
@@ -1211,7 +1218,7 @@ function LineReview({
                 return;
             }
         }
-        void onSave(line.matched_order_id, type, value, reason.trim(), {
+        void onSave(line.matched_order_id, type, value, reason.trim() || 'المبلغ مطابق لتكلفة المعمل', {
             linkedCaseId: selected?.caseId ?? latest?.details.linkedCaseId,
             reviewGroupId: latest?.details.reviewGroupId,
             costDecision: action || undefined,
@@ -1336,7 +1343,7 @@ function LineReview({
                     {linkedOrder.supplierId !== claim.lab_id&&<p className="mt-1 text-sm font-bold text-red-800">
                         معمل المطالبة {labName(claim.lab_id)} · معمل الأوردر {recordedLab(linkedOrder.supplierId)}
                     </p>}
-                    {latest?.decided_amount == null&&<p className="mt-1 text-sm text-surface-700">الخطوة التالية: اعتمد مبلغ البند من قرار المراجعة.</p>}
+                    {latest?.decided_amount == null&&!equalCostLink&&<p className="mt-1 text-sm text-surface-700">الخطوة التالية: اعتمد مبلغ البند من قرار المراجعة.</p>}
                 </div>}
                 {line.matched_order_id&&!linkedOrder&&<p className="text-sm">تم حفظ الربط. جارٍ تحميل بيانات الأوردر المرتبط.</p>}
                 {latest?.details.linkedCaseId && !line.matched_order_id && !orderId && (
@@ -1346,7 +1353,7 @@ function LineReview({
                 )}
                 <div className="space-y-2" aria-label="الأوردرات المرشحة">
                     <ClaimsBadge tone={exact?'emerald':autoCandidates.length?'amber':'slate'}>
-                        {exact?'مطابق تماما':autoCandidates.length?'يحتاج مراجعة':suggestion?'لا يوجد تطابق':'جارٍ التحقق من الترشيحات'}
+                        {exact||equalCostLink?'مطابق تماما':autoCandidates.length?'يحتاج مراجعة':suggestion?'لا يوجد تطابق':'جارٍ التحقق من الترشيحات'}
                     </ClaimsBadge>
                     {exact&&<button type="button" className={claimsButtonPrimary+' mr-2'} disabled={busy||linkLocked}
                         onClick={onExact}>مطابق، اربط واقبل</button>}
@@ -1356,7 +1363,7 @@ function LineReview({
                     {autoCandidates.map((candidate,index) => {
                         const order = orders.find(item=>item.id===candidate.orderId);
                         const evidence=<span className="mt-1 block text-xs text-surface-600">
-                            {index===0?'أفضل ترشيح':'ترشيح بديل'} · {candidate.reasons.map(key=>suggestionReasons[key] ?? label(key)).join(' · ')}
+                            {index===0?'أفضل ترشيح':'ترشيح بديل'} · {candidate.serviceNameDiffers&&'تسمية الخدمة مختلفة · '} {candidate.reasons.map(key=>suggestionReasons[key] ?? label(key)).join(' · ')}
                         </span>;
                         return order ? selectOrder(order,evidence) : <div key={candidate.orderId} className="rounded-xl border border-surface-200 p-3 text-sm">
                             <bdi>{candidate.caseId}</bdi> · {candidate.patient} · <bdi>{candidate.orderDate}</bdi> · {formatEgp(candidate.cost)}
@@ -1412,7 +1419,7 @@ function LineReview({
                 <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
                     <div><dt>المطالبة</dt><dd>{formatEgp(line.claimed_amount)}</dd></div>
                     <div><dt>تكلفة أوركا</dt><dd>{formatEgp(systemCost)}</dd></div>
-                    <div><dt>المقبول المحفوظ</dt><dd>{formatEgp(latest?.decided_amount)}</dd></div>
+                    <div><dt>المقبول المحفوظ</dt><dd>{formatEgp(latest?.decided_amount ?? (!latest && equalCostLink ? line.claimed_amount : null))}</dd></div>
                     <div><dt>الفرق المحفوظ</dt><dd>{line.claimed_amount!=null&&latest?.decided_amount!=null?formatEgp(line.claimed_amount-latest.decided_amount):'—'}</dd></div>
                 </dl>
                 {comparable&&!hasDifference&&<ClaimsBadge tone="emerald">المبلغ مطابق</ClaimsBadge>}
@@ -1423,6 +1430,10 @@ function LineReview({
                 {related&&related.forId===selectedId&&(related.original||related.replacements.length>0)&&
                     <p className="text-sm">الأصلي <bdi>{related.original?.caseId??selected?.caseId}</bdi> · البديل <bdi>{related.replacements.map(order=>order.caseId).join('، ')||'—'}</bdi></p>}
 
+                {equalCostLink && !showOverride && defaultAcceptance && (
+                    <button type="button" className={claimsButtonSecondary} onClick={()=>setShowOverride(true)}>تعديل قرار المبلغ</button>
+                )}
+                {(!defaultAcceptance || showOverride) && (
                 <div className="grid gap-3 sm:grid-cols-2">
                     <label className="text-xs font-semibold text-surface-700">
                         القرار
@@ -1487,8 +1498,9 @@ function LineReview({
                         </label>
                     )}
                 </div>
+                )}
                 <label className="block text-xs font-semibold text-surface-700">
-                    السبب أو الملاحظة
+                    {defaultAcceptance ? 'ملاحظة اختيارية' : 'السبب أو الملاحظة'}
                     <textarea
                         rows={2}
                         className={claimsFieldClass + ' mt-1 min-h-20'}
@@ -1513,11 +1525,11 @@ function LineReview({
                 claimId={claim.id}
                 lineId={line.id}
                 orderId={orderId}
-                reason={reason}
+                reason={reason.trim() || (defaultAcceptance ? 'المبلغ مطابق لتكلفة المعمل' : '')}
                 disabled={busy || !orderId || orderId!==line.matched_order_id}
                 conflict={conflict}
                 kind={
-                    type === 'query' || action === 'separate_work' || (!action && type !== 'reject')
+                    type === 'query' || action === 'separate_work' || (!action && type !== 'reject' && !defaultAcceptance)
                         ? null
                         : type === 'reject'
                           ? 'zero'

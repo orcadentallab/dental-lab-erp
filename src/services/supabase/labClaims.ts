@@ -55,7 +55,7 @@ export type ClaimLinkException = {
 };
 
 export interface ClaimSuggestionCandidate {
-    orderId:string; caseId:string; score:number; sameLab:boolean; amountDifference:number|null; reasons:string[];
+    orderId:string; caseId:string; score:number; sameLab:boolean; amountDifference:number|null; reasons:string[]; serviceNameDiffers?:boolean;
     patient?:string; orderDate?:string; sourceDate?:string|null; labId?:string|null; claimLabId?:string;
     sheetLabId?:string|null; status?:string; issue?:string; units?:number|null; teeth?:string[]; services?:string[]; cost?:number|null;
 }
@@ -99,6 +99,7 @@ export interface ClaimLine {
 }
 export interface DecisionDetails {
     applyId?: string;
+    confirmedExactMatch?: boolean;
     importedReview?: boolean;
     legacyLineId?: string;
     linkedCaseId?: string;
@@ -151,7 +152,7 @@ export async function listClaims(): Promise<Claim[]> {
 export async function loadClaim({ id, lab_id, period }: Pick<Claim, 'id' | 'lab_id' | 'period'>) {
     const nextMonth = new Date(period + 'T00:00:00Z');
     nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
-    const [lines, files, datedOrders, exceptions] = await Promise.all([
+    const [lines, files, datedOrders, exceptions, equalLinks] = await Promise.all([
         supabase.from('lab_claim_lines').select('*').eq('claim_id', id).order('line_no'),
         supabase.from('lab_claim_files').select('id,storage_path,original_name,mime,sha256,draft_import_warning,draft_imported_at').eq('claim_id', id).order('uploaded_at'),
         supabase.from('orders').select('id,case_id,patient_name,accounting_delivery_date,lab_cost')
@@ -159,11 +160,13 @@ export async function loadClaim({ id, lab_id, period }: Pick<Claim, 'id' | 'lab_
             .gte('accounting_delivery_date', period).lt('accounting_delivery_date', nextMonth.toISOString().slice(0, 10))
             .order('accounting_delivery_date').order('case_id'),
         supabase.rpc('lab_claim_link_exceptions', {p_claim:id}),
+        supabase.rpc('lab_claim_equal_cost_links', {p_claim:id}),
     ]);
     if (lines.error) throw lines.error;
     if (files.error) throw files.error;
     if (datedOrders.error) throw datedOrders.error;
     if (exceptions.error) throw exceptions.error;
+    if (equalLinks.error) throw equalLinks.error;
     const claimLines: ClaimLine[] = lines.data;
     const decisions: ClaimDecision[] = [];
     for (let i = 0; i < claimLines.length; i += 100) {
@@ -173,7 +176,7 @@ export async function loadClaim({ id, lab_id, period }: Pick<Claim, 'id' | 'lab_
     }
     const claimFiles: ClaimFile[] = files.data;
     const linkExceptions: ClaimLinkException[] = exceptions.data;
-    return { lines: claimLines, files: claimFiles, decisions, datedOrders: datedOrders.data, linkExceptions };
+    return { lines: claimLines, files: claimFiles, decisions, datedOrders: datedOrders.data, equalCostLinks: equalLinks.data as string[], linkExceptions };
 }
 
 export async function createClaim(labId: string, month: string, total: number | null): Promise<Claim> {
