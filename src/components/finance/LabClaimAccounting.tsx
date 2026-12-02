@@ -41,9 +41,40 @@ type CarryItem = {
     obligation_id: string;
     case_id: string;
     patient_name: string;
+    doctor_name?: string;
+    service_name?: string;
     accounting_date: string;
     remaining: number;
     candidateLine?: number;
+    monthLocked?: boolean;
+};
+type ReconciliationOrder = {
+    obligation_id: string;
+    order_id: string;
+    case_id: string;
+    patient_name: string;
+    doctor_name: string;
+    service_name: string;
+    accounting_date: string;
+    net_amount: number;
+    allocated_amount: number;
+    remaining: number;
+    in_claim: boolean;
+};
+type ReconciliationPayment = {
+    id: string;
+    date: string;
+    amount: number;
+    description: string;
+    allocated_after: number;
+    allocated_older: number;
+    unallocated: number;
+};
+type ReconciliationData = {
+    ourBalance: number;
+    olderBalance: number;
+    unpaidAfterOpening: ReconciliationOrder[];
+    payments: ReconciliationPayment[];
 };
 type MoneyEvent = {
     id: string;
@@ -63,9 +94,11 @@ type Statement = {
     allocated: number;
     locked: boolean;
     closeId: string | null;
+    openingDate?: string;
     cutoffDays: number;
     pending: CarryItem[];
     settlementCandidates: CarryItem[];
+    reconciliation?: ReconciliationData;
     decisions: { line: number; patient: string; decision: string; amount: number | null; reason: string }[];
     settlementEntries: { id: string; eventId: string; amount: number; reason: string; reversed: boolean }[];
     payments: Payment[];
@@ -104,7 +137,8 @@ const monthActionLabels: Record<string, string> = {
     close: 'إقفال الشهر',
     reopen: 'عكس الإقفال',
     cutoff: 'تغيير القطع',
-    settle: 'تسوية القائمة',
+    opening_date: 'تعديل تاريخ الرصيد الافتتاحي',
+    settle: 'تسوية الأرصدة المحددة',
     reverse_settlement: 'عكس التسوية',
 };
 
@@ -135,12 +169,15 @@ export default function LabClaimAccounting({
     const [action, setAction] = useState('link');
     const [payment, setPayment] = useState('');
     const [source, setSource] = useState('');
+    const [selectedSettlements, setSelectedSettlements] = useState<string[]>([]);
+    const [labBalanceInput, setLabBalanceInput] = useState('');
     const [moneyRequest, setMoneyRequest] = useState<{ key: string; request: MoneyRequest }>();
     const [monthRequest, setMonthRequest] = useState<{
         key: string;
         action: string;
         reason: string;
         data: Record<string, unknown>;
+        previewLines?: CarryItem[];
     }>();
     const { id, lab_id, period } = claim;
 
@@ -159,6 +196,7 @@ export default function LabClaimAccounting({
                 return;
             }
             setStatement(month.data);
+            setSelectedSettlements([]);
             setMonthHistory(history.error ? undefined : history.data);
             setMoneyView(finance.data);
             setPaymentConflicts(conflicts.error?undefined:conflicts.data);
@@ -215,10 +253,21 @@ export default function LabClaimAccounting({
         });
     }
 
-    function prepareMonth(event: FormEvent<HTMLFormElement>, kind: string, data: Record<string, unknown>) {
+    function prepareMonth(
+        event: FormEvent<HTMLFormElement>,
+        kind: string,
+        data: Record<string, unknown>,
+        previewLines?: CarryItem[],
+    ) {
         event.preventDefault();
         const values = new FormData(event.currentTarget);
-        setMonthRequest({ key: crypto.randomUUID(), action: kind, reason: String(values.get('reason') ?? ''), data });
+        setMonthRequest({
+            key: crypto.randomUUID(),
+            action: kind,
+            reason: String(values.get('reason') ?? ''),
+            data,
+            previewLines,
+        });
     }
 
     function printStatement() {
@@ -572,7 +621,7 @@ export default function LabClaimAccounting({
 
             <div hidden={view!=='month'} className="space-y-4">
             <div className="grid gap-3 md:grid-cols-2">
-                <details className="space-y-3 rounded-2xl border border-surface-200/80 bg-surface-50/40 p-4">
+                <details open className="space-y-3 rounded-2xl border border-surface-200/80 bg-surface-50/40 p-4">
                     <summary className="flex cursor-pointer items-center justify-between text-sm font-bold text-surface-900">
                         <span className="flex items-center gap-2">
                             <CalendarClock className="h-4 w-4 text-amber-600" />
@@ -583,7 +632,7 @@ export default function LabClaimAccounting({
                         </ClaimsBadge>
                     </summary>
                     <p className="text-xs text-surface-500">
-                        آخر {statement.cutoffDays} أيام حسب التاريخ المحاسبي.
+                        الأوردرات غير المطالب بها بعد تاريخ الافتتاح ({statement.openingDate ?? '2026-10-31'}) حسب التاريخ المحاسبي.
                     </p>
                     {statement.pending.length > 0 && (
                         <ul className="space-y-1.5 text-xs">
@@ -592,14 +641,19 @@ export default function LabClaimAccounting({
                                     key={item.obligation_id}
                                     className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-200/70 bg-white px-3 py-2"
                                 >
-                                    <div>
-                                        <span className="font-bold text-surface-900">{item.patient_name}</span>
-                                        <bdi className="mr-2 font-mono text-[11px] text-surface-500">{item.case_id}</bdi>
-                                        {item.candidateLine != null && (
-                                            <span className="mr-2 text-[11px] text-primary-600">
-                                                · مرشح للبند {item.candidateLine}
-                                            </span>
-                                        )}
+                                    <div className="space-y-0.5">
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <bdi className="font-mono text-[11px] font-bold text-surface-700">{item.case_id}</bdi>
+                                            <span className="font-bold text-surface-900">{item.patient_name}</span>
+                                            {item.candidateLine != null && (
+                                                <span className="text-[11px] text-primary-600">
+                                                    · مرشح للبند {item.candidateLine}
+                                                </span>
+                                            )}
+                                        </div>
+                                        <div className="text-[11px] text-surface-500">
+                                            {item.doctor_name || 'بدون طبيب'} · {item.service_name || 'بدون خدمة'} · <bdi>{item.accounting_date}</bdi>
+                                        </div>
                                     </div>
                                     <span className="font-bold tabular-nums">{formatEgp(item.remaining)}</span>
                                 </li>
@@ -611,23 +665,21 @@ export default function LabClaimAccounting({
                             className="space-y-2 border-t border-surface-200/70 pt-3"
                             onSubmit={(event) => {
                                 const form = new FormData(event.currentTarget);
-                                prepareMonth(event, 'cutoff', { days: Number(form.get('days')) });
+                                prepareMonth(event, 'opening_date', { openingDate: String(form.get('openingDate') ?? '') });
                             }}
                         >
                             <label className="block text-xs font-semibold text-surface-700">
-                                عدد أيام القطع
+                                تاريخ الرصيد الافتتاحي
                                 <input
                                     required
-                                    name="days"
-                                    type="number"
-                                    min="0"
-                                    max="31"
-                                    defaultValue={statement.cutoffDays}
+                                    name="openingDate"
+                                    type="date"
+                                    defaultValue={statement.openingDate ?? '2026-10-31'}
                                     className={claimsFieldClass + ' mt-1'}
                                 />
                             </label>
                             <label className="block text-xs font-semibold text-surface-700">
-                                سبب تغيير القطع
+                                سبب تعديل تاريخ الافتتاح
                                 <input required name="reason" className={claimsFieldClass + ' mt-1'} />
                             </label>
                             <button type="submit" className={claimsButtonSecondary + ' w-full sm:w-auto'}>
@@ -637,7 +689,7 @@ export default function LabClaimAccounting({
                     )}
                 </details>
 
-                <details className="space-y-3 rounded-2xl border border-surface-200/80 bg-surface-50/40 p-4">
+                <details open className="space-y-3 rounded-2xl border border-surface-200/80 bg-surface-50/40 p-4">
                     <summary className="flex cursor-pointer items-center justify-between text-sm font-bold text-surface-900">
                         <span className="flex items-center gap-2">
                             <Scale className="h-4 w-4 text-primary-600" />
@@ -647,21 +699,78 @@ export default function LabClaimAccounting({
                             {statement.settlementCandidates.length}
                         </ClaimsBadge>
                     </summary>
+                    <p className="text-xs text-surface-500">
+                        الأوردرات غير المسددة بتاريخ محاسبي في أو قبل {statement.openingDate ?? '2026-10-31'}.
+                    </p>
                     {statement.settlementCandidates.length > 0 && (
-                        <ul className="space-y-1.5 text-xs">
-                            {statement.settlementCandidates.map((item) => (
-                                <li
-                                    key={item.obligation_id}
-                                    className="flex items-center justify-between gap-2 rounded-lg border border-surface-200/70 bg-white px-3 py-2"
-                                >
-                                    <span>
-                                        <bdi className="font-mono font-semibold">{item.case_id}</bdi> ·{' '}
-                                        <span className="text-surface-500">{item.accounting_date}</span>
-                                    </span>
-                                    <span className="font-bold tabular-nums">{formatEgp(item.remaining)}</span>
-                                </li>
-                            ))}
-                        </ul>
+                        <div className="space-y-2">
+                            {!statement.locked && (
+                                <label className="flex items-center gap-2 text-xs font-semibold text-surface-700">
+                                    <input
+                                        type="checkbox"
+                                        checked={
+                                            statement.settlementCandidates.some((item) => !item.monthLocked) &&
+                                            statement.settlementCandidates
+                                                .filter((item) => !item.monthLocked)
+                                                .every((item) => selectedSettlements.includes(item.obligation_id))
+                                        }
+                                        onChange={(event) => {
+                                            if (event.target.checked) {
+                                                setSelectedSettlements(
+                                                    statement.settlementCandidates
+                                                        .filter((item) => !item.monthLocked)
+                                                        .map((item) => item.obligation_id),
+                                                );
+                                            } else {
+                                                setSelectedSettlements([]);
+                                            }
+                                        }}
+                                    />
+                                    <span>تحديد الكل (الأشهر المفتوحة)</span>
+                                </label>
+                            )}
+                            <ul className="space-y-1.5 text-xs">
+                                {statement.settlementCandidates.map((item) => {
+                                    const checked = selectedSettlements.includes(item.obligation_id);
+                                    return (
+                                        <li
+                                            key={item.obligation_id}
+                                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-200/70 bg-white px-3 py-2"
+                                        >
+                                            <label className="flex flex-1 cursor-pointer items-start gap-2">
+                                                {!statement.locked && (
+                                                    <input
+                                                        type="checkbox"
+                                                        className="mt-0.5"
+                                                        checked={checked}
+                                                        onChange={(event) => {
+                                                            setSelectedSettlements((prev) =>
+                                                                event.target.checked
+                                                                    ? [...prev, item.obligation_id]
+                                                                    : prev.filter((id) => id !== item.obligation_id),
+                                                            );
+                                                        }}
+                                                    />
+                                                )}
+                                                <div className="space-y-0.5">
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        <bdi className="font-mono font-semibold text-surface-700">{item.case_id}</bdi>
+                                                        <span className="font-bold text-surface-900">{item.patient_name}</span>
+                                                        {item.monthLocked && (
+                                                            <ClaimsBadge tone="red">الشهر مقفول</ClaimsBadge>
+                                                        )}
+                                                    </div>
+                                                    <div className="text-[11px] text-surface-500">
+                                                        {item.doctor_name || 'بدون طبيب'} · {item.service_name || 'بدون خدمة'} · <bdi>{item.accounting_date}</bdi>
+                                                    </div>
+                                                </div>
+                                            </label>
+                                            <span className="font-bold tabular-nums">{formatEgp(item.remaining)}</span>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </div>
                     )}
                     {statement.settlementEntries.map((item, index) => (
                         <p key={index} className="rounded-lg bg-white px-3 py-2 text-xs text-surface-700">
@@ -693,26 +802,156 @@ export default function LabClaimAccounting({
                     {!statement.locked && statement.settlementCandidates.length > 0 && (
                         <form
                             className="space-y-2 border-t border-surface-200/70 pt-3"
-                            onSubmit={(event) =>
-                                prepareMonth(event, 'settle', {
-                                    items: statement.settlementCandidates.map((item) => ({
-                                        id: item.obligation_id,
-                                        v: item.remaining,
-                                    })),
-                                })
-                            }
+                            onSubmit={(event) => {
+                                const chosen = statement.settlementCandidates.filter((item) =>
+                                    selectedSettlements.includes(item.obligation_id),
+                                );
+                                if (chosen.length === 0) {
+                                    event.preventDefault();
+                                    setError('اختر أوردرًا واحدًا على الأقل للتسوية.');
+                                    return;
+                                }
+                                setError('');
+                                prepareMonth(
+                                    event,
+                                    'settle',
+                                    {
+                                        items: chosen.map((item) => ({
+                                            id: item.obligation_id,
+                                            v: item.remaining,
+                                        })),
+                                    },
+                                    chosen,
+                                );
+                            }}
                         >
                             <label className="block text-xs font-semibold text-surface-700">
                                 سبب التسوية
                                 <input required name="reason" className={claimsFieldClass + ' mt-1'} />
                             </label>
-                            <button type="submit" className={claimsButtonSecondary + ' w-full sm:w-auto'}>
-                                مراجعة تسوية القائمة
+                            <button
+                                type="submit"
+                                disabled={selectedSettlements.length === 0}
+                                className={claimsButtonSecondary + ' w-full sm:w-auto'}
+                            >
+                                مراجعة تسوية المحدد ({selectedSettlements.length})
                             </button>
                         </form>
                     )}
                 </details>
             </div>
+
+            {statement.reconciliation && (() => {
+                const ourBalance = Number(statement.reconciliation.ourBalance ?? 0);
+                const parsedLab = labBalanceInput.trim() === '' ? null : Number(labBalanceInput);
+                const diff = parsedLab != null && Number.isFinite(parsedLab) ? ourBalance - parsedLab : null;
+                return (
+                    <section className={claimsSubCardClass + ' space-y-3'} aria-label="مطابقة رصيد المعمل (للقراءة فقط)">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h3 className="text-sm font-bold text-surface-900">مطابقة رصيد المعمل (للقراءة فقط)</h3>
+                            <ClaimsBadge tone="slate">
+                                بعد {statement.openingDate ?? '2026-10-31'}
+                            </ClaimsBadge>
+                        </div>
+                        <div className="grid gap-3 sm:grid-cols-3">
+                            <div className="rounded-xl border border-surface-200 bg-white p-3">
+                                <div className="text-xs text-surface-500">رصيدنا (أوردرات بعد الافتتاح)</div>
+                                <div className="mt-1 text-base font-extrabold tabular-nums text-surface-900">
+                                    {formatEgp(ourBalance)}
+                                </div>
+                            </div>
+                            <label className="rounded-xl border border-surface-200 bg-white p-3 text-xs text-surface-500">
+                                <span>رصيد المعمل (يُدخله المالك)</span>
+                                <input
+                                    type="number"
+                                    step="0.01"
+                                    placeholder="0.00"
+                                    value={labBalanceInput}
+                                    onChange={(event) => setLabBalanceInput(event.target.value)}
+                                    className={claimsFieldClass + ' mt-1'}
+                                />
+                            </label>
+                            <div className="rounded-xl border border-surface-200 bg-white p-3">
+                                <div className="text-xs text-surface-500">الفرق (رصيدنا - المعمل)</div>
+                                <div
+                                    className={`mt-1 text-base font-extrabold tabular-nums ${
+                                        diff === null
+                                            ? 'text-surface-400'
+                                            : diff === 0
+                                              ? 'text-emerald-700'
+                                              : 'text-amber-700'
+                                    }`}
+                                >
+                                    {diff === null ? '—' : formatEgp(diff)}
+                                </div>
+                            </div>
+                        </div>
+
+                        {statement.reconciliation.olderBalance > 0 && (
+                            <ClaimsAlertBanner
+                                tone="warning"
+                                message={`يوجد رصيد غير مسوّى قبل أو في ${statement.openingDate ?? '2026-10-31'} بقيمة ${formatEgp(statement.reconciliation.olderBalance)}.`}
+                            />
+                        )}
+
+                        {statement.reconciliation.unpaidAfterOpening.length > 0 && (
+                            <div className="space-y-1.5">
+                                <div className="text-xs font-bold text-surface-700">
+                                    الأوردرات غير المسددة بعد تاريخ الافتتاح ({statement.reconciliation.unpaidAfterOpening.length})
+                                </div>
+                                <ul className="space-y-1.5 text-xs">
+                                    {statement.reconciliation.unpaidAfterOpening.map((item) => (
+                                        <li
+                                            key={item.obligation_id}
+                                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-200/70 bg-white px-3 py-2"
+                                        >
+                                            <div className="space-y-0.5">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <bdi className="font-mono font-semibold text-surface-700">{item.case_id}</bdi>
+                                                    <span className="font-bold text-surface-900">{item.patient_name}</span>
+                                                    <ClaimsBadge tone={item.in_claim ? 'emerald' : 'amber'}>
+                                                        {item.in_claim ? 'مرتبط بمطالبة' : 'بانتظار المطالبة'}
+                                                    </ClaimsBadge>
+                                                </div>
+                                                <div className="text-[11px] text-surface-500">
+                                                    {item.doctor_name || 'بدون طبيب'} · {item.service_name || 'بدون خدمة'} · <bdi>{item.accounting_date}</bdi>
+                                                </div>
+                                            </div>
+                                            <span className="font-bold tabular-nums">{formatEgp(item.remaining)}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        )}
+
+                        {statement.reconciliation.payments.length > 0 && (
+                            <div className="space-y-1.5">
+                                <div className="text-xs font-bold text-surface-700">
+                                    الدفعات المؤثرة على المطابقة ({statement.reconciliation.payments.length})
+                                </div>
+                                <ul className="space-y-1.5 text-xs">
+                                    {statement.reconciliation.payments.map((pay) => (
+                                        <li
+                                            key={pay.id}
+                                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-200/70 bg-white px-3 py-2"
+                                        >
+                                            <div className="space-y-0.5">
+                                                <div className="font-bold text-surface-900">
+                                                    <bdi>{pay.date}</bdi> · {pay.description || pay.id}
+                                                </div>
+                                                <div className="text-[11px] text-surface-500">
+                                                    مخصص لما بعد الافتتاح: {formatEgp(pay.allocated_after)} · للأقدم: {formatEgp(pay.allocated_older)} · غير مخصص: {formatEgp(pay.unallocated)}
+                                                </div>
+                                            </div>
+                                            <span className="font-bold tabular-nums">{formatEgp(pay.amount)}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        )}
+                    </section>
+                );
+            })()}
 
             {(!statement.locked || statement.closeId) && (
                 <form
@@ -781,6 +1020,29 @@ export default function LabClaimAccounting({
                             <strong className="mr-2 tabular-nums">· {formatEgp(moneyRequest.request.p_amount)}</strong>
                         )}
                     </p>
+                    {monthRequest?.action === 'settle' && monthRequest.previewLines && (
+                        <div className="space-y-1.5 rounded-xl border border-amber-200 bg-white p-3 text-xs text-surface-800">
+                            <div className="font-bold text-amber-950">
+                                معاينة الكتابة (تحديث <bdi>financial_obligations</bdi> وتسجيل <bdi>lab_month_settlement_entries</bdi>):
+                            </div>
+                            <ul className="space-y-1">
+                                {monthRequest.previewLines.map((line) => (
+                                    <li key={line.obligation_id} className="flex items-center justify-between gap-2">
+                                        <span>
+                                            <bdi className="font-mono">{line.case_id}</bdi> · {line.patient_name} · <bdi>{line.accounting_date}</bdi>
+                                        </span>
+                                        <strong className="tabular-nums">{formatEgp(line.remaining)}</strong>
+                                    </li>
+                                ))}
+                            </ul>
+                            <div className="flex items-center justify-between border-t border-surface-200 pt-1.5 font-bold">
+                                <span>الإجمالي ({monthRequest.previewLines.length} أوردر)</span>
+                                <span className="tabular-nums">
+                                    {formatEgp(monthRequest.previewLines.reduce((sum, item) => sum + Number(item.remaining), 0))}
+                                </span>
+                            </div>
+                        </div>
+                    )}
                     <div className="flex flex-col-reverse gap-2 sm:flex-row">
                         <button
                             type="button"
