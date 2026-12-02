@@ -24,12 +24,12 @@ INSERT INTO public.doctors (id, name, phone, address, doctor_code, representativ
 VALUES ('14000000-0000-0000-0000-000000000001', 'Rec Doctor Entity', '01000000000', 'Test', 'REC-DOC', 'Rec Rep');
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, production_status, issue_state
 ) VALUES (
     '44000000-0000-0000-0000-000000000001', 'REC-ORDER-1',
     '14000000-0000-0000-0000-000000000001', 'Rec Patient', '[]', 100,
-    'A1', 'New Case', CURRENT_DATE, 0, 'not_started', 'none'
+    'A1', CURRENT_DATE, 0, 'not_started', 'none'
 );
 
 -- 1. Insert reconciliation flag

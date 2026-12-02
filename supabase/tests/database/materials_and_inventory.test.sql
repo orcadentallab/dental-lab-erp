@@ -44,11 +44,11 @@ INSERT INTO public.doctors (id, name, phone, address, doctor_code, representativ
 VALUES ('b2000000-0000-0000-0000-000000000001', 'Mat test doc', '01000000000', 'Cairo', 'MATDOC', 'Rep 1');
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, production_status, issue_state, priority
 ) VALUES (
     'b3000000-0000-0000-0000-000000000001', 'CASE-MAT-01', 'b2000000-0000-0000-0000-000000000001',
-    'Patient Mat', '[]'::jsonb, 500, 'A2', 'In Progress',
+    'Patient Mat', '[]'::jsonb, 500, 'A2',
     CURRENT_DATE + 3, 0, 'in_production', 'none', 'Normal'
 );
 

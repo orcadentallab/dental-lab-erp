@@ -61,12 +61,12 @@ VALUES ('a2000000-0000-0000-0000-000000000001', 'Editor test doctor',
         '01000000000', 'Test address', 'DBEDIT', 'Test representative');
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, production_status, issue_state, priority
 ) VALUES (
     'a3000000-0000-0000-0000-000000000001', 'EDIT-1',
     'a2000000-0000-0000-0000-000000000001', 'Editor patient', '[]',
-    3000, 'A2', 'New Case', DATE '2026-06-10', 900, 'not_started', 'none', 'Normal');
+    3000, 'A2', DATE '2026-06-10', 900, 'not_started', 'none', 'Normal');
 
 INSERT INTO public.order_items (id, order_id, product_type, teeth_numbers, shade, price, count)
 VALUES ('a4000000-0000-0000-0000-000000000001', 'a3000000-0000-0000-0000-000000000001',

@@ -7,6 +7,10 @@ INSERT INTO public.users(id,auth_id,username,role,name)
 VALUES ('dc000000-0000-4000-8000-000000000001','dc000000-0000-4000-8000-000000000001','doctor-area-admin','admin','QA');
 SELECT set_config('request.jwt.claim.sub','dc000000-0000-4000-8000-000000000001',true);
 
+INSERT INTO public.shipping_areas(name, doctor_code_prefix)
+VALUES ('العاشر من رمضان', 2), ('الشروق', 2)
+ON CONFLICT (name) DO UPDATE SET doctor_code_prefix = EXCLUDED.doctor_code_prefix;
+
 INSERT INTO public.doctors(id,name,phone,address,doctor_code,representative_name,shipping_area,is_center)
 VALUES
  ('dc000000-0000-4000-8000-000000000010','أكيابي تجريبي','01000000001','العاشر من رمضان','2003','QA','العاشر من رمضان',false),

@@ -67,12 +67,12 @@ SELECT ok(
 -- ─── 5-6. The internal try-in really does carry the stage ────────────────
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, production_status, issue_state, delivery_type
 ) VALUES (
     'f3000000-0000-0000-0000-000000000001', 'DOWN-TRYIN-1',
     'f2000000-0000-0000-0000-000000000001', 'Try-in patient', '[]',
-    2000, 'A2', 'New Case', DATE '2026-06-10', 700, 'not_started', 'none', 'TryIn');
+    2000, 'A2', DATE '2026-06-10', 700, 'not_started', 'none', 'TryIn');
 
 SELECT lives_ok(
     $$SELECT public.materialize_job_from_route(
@@ -97,12 +97,12 @@ SELECT 'f4000000-0000-0000-0000-000000000001', 'FURNACE-1', 'فرن السنتر
   FROM public.production_stages s WHERE s.code = 'sintering';
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, production_status, issue_state
 ) VALUES (
     'f3000000-0000-0000-0000-000000000002', 'DOWN-HALT-1',
     'f2000000-0000-0000-0000-000000000001', 'Halted patient', '[]',
-    1000, 'A1', 'New Case', DATE '2026-06-10', 400, 'not_started', 'none');
+    1000, 'A1', DATE '2026-06-10', 400, 'not_started', 'none');
 
 INSERT INTO public.production_jobs (id, order_id, route_id, unit_count)
 VALUES ('f5000000-0000-0000-0000-000000000001', 'f3000000-0000-0000-0000-000000000002',

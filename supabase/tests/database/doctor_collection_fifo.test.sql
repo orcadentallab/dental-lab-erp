@@ -30,19 +30,19 @@ INSERT INTO public.doctors (
     );
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, actual_delivery_date, cost, production_status, issue_state
 ) VALUES
     (
         '40000000-0000-0000-0000-000000000201', 'FIFO-OLD-A',
         '10000000-0000-0000-0000-000000000202', 'Old branch A case', '[]',
-        500, 'A1', 'Delivered', CURRENT_DATE - 2, CURRENT_DATE - 2, 0,
+        500, 'A1', CURRENT_DATE - 2, CURRENT_DATE - 2, 0,
         'final_delivered', 'none'
     ),
     (
         '40000000-0000-0000-0000-000000000202', 'FIFO-OLD-B',
         '10000000-0000-0000-0000-000000000203', 'Old branch B case', '[]',
-        500, 'A1', 'Delivered', CURRENT_DATE - 1, CURRENT_DATE - 1, 0,
+        500, 'A1', CURRENT_DATE - 1, CURRENT_DATE - 1, 0,
         'final_delivered', 'none'
     );
 
@@ -99,12 +99,12 @@ SELECT is(
 
 -- A later obligation on a branch must consume the center credit immediately.
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, actual_delivery_date, cost, production_status, issue_state
 ) VALUES (
     '40000000-0000-0000-0000-000000000203', 'FIFO-NEW-B',
     '10000000-0000-0000-0000-000000000203', 'New branch B case', '[]',
-    250, 'A1', 'Delivered', CURRENT_DATE, CURRENT_DATE, 0,
+    250, 'A1', CURRENT_DATE, CURRENT_DATE, 0,
     'final_delivered', 'none'
 );
 
@@ -157,12 +157,12 @@ SELECT is(
 
 -- Approval transitions allocate exactly once; pending payments do nothing.
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, actual_delivery_date, cost, production_status, issue_state
 ) VALUES (
     '40000000-0000-0000-0000-000000000204', 'FIFO-PENDING',
     '10000000-0000-0000-0000-000000000204', 'Pending approval case', '[]',
-    400, 'A1', 'Delivered', CURRENT_DATE, CURRENT_DATE, 0,
+    400, 'A1', CURRENT_DATE, CURRENT_DATE, 0,
     'final_delivered', 'none'
 );
 

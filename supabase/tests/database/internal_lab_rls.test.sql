@@ -37,12 +37,12 @@ VALUES ('e4100000-0000-0000-0000-000000000001', 'RLS Test Route', FALSE, FALSE);
 
 -- Order 1: Has an active production job
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, production_status, issue_state
 ) VALUES (
     'e5000000-0000-0000-0000-000000000001', 'CASE-ACTIVE',
     'e3000000-0000-0000-0000-000000000001', 'Patient Active', '[]', 100,
-    'A1', 'New Case', CURRENT_DATE, 0, 'in_production', 'none'
+    'A1', CURRENT_DATE, 0, 'in_production', 'none'
 );
 
 INSERT INTO public.production_jobs (id, order_id, route_id, status, priority, unit_count)
@@ -50,12 +50,12 @@ VALUES ('e6000000-0000-0000-0000-000000000001', 'e5000000-0000-0000-0000-0000000
 
 -- Order 2: Has a done production job (should also be visible to technician)
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, production_status, issue_state
 ) VALUES (
     'e5000000-0000-0000-0000-000000000002', 'CASE-DONE',
     'e3000000-0000-0000-0000-000000000001', 'Patient Done', '[]', 150,
-    'A2', 'Delivered', CURRENT_DATE, 0, 'final_delivered', 'none'
+    'A2', CURRENT_DATE, 0, 'final_delivered', 'none'
 );
 
 INSERT INTO public.production_jobs (id, order_id, route_id, status, priority, unit_count)
@@ -63,12 +63,12 @@ VALUES ('e6000000-0000-0000-0000-000000000002', 'e5000000-0000-0000-0000-0000000
 
 -- Order 3: No production job (technician should NOT see this)
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, production_status, issue_state, created_at
 ) VALUES (
     'e5000000-0000-0000-0000-000000000003', 'CASE-NOJOB',
     'e3000000-0000-0000-0000-000000000001', 'Patient No Job', '[]', 200,
-    'A3', 'New Case', CURRENT_DATE, 0, 'not_started', 'none', NOW() - INTERVAL '365 days'
+    'A3', CURRENT_DATE, 0, 'not_started', 'none', NOW() - INTERVAL '365 days'
 );
 
 -- ─── Tests as Technician ──────────────────────────────────────────────────

@@ -35,13 +35,13 @@ INSERT INTO public.doctors (
 );
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, actual_delivery_date, cost, production_status, issue_state,
     is_deleted
 ) VALUES (
     '42000000-0000-0000-0000-000000000001', 'WORKFLOW-ATOMIC-1',
     '12000000-0000-0000-0000-000000000001', 'Workflow patient', '[]',
-    1000, 'A1', 'Delivered', CURRENT_DATE, CURRENT_DATE, 0,
+    1000, 'A1', CURRENT_DATE, CURRENT_DATE, 0,
     'final_delivered', 'none', FALSE
 );
 
@@ -122,13 +122,13 @@ SELECT throws_ok(
 -- orders.is_deleted directly, bypassing soft_delete_order_atomic entirely, so
 -- the block has to live on the trigger as well.
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, actual_delivery_date, cost, production_status, issue_state,
     is_deleted
 ) VALUES (
     '42000000-0000-0000-0000-000000000004', 'WORKFLOW-ATOMIC-ZERO-PRICE',
     '12000000-0000-0000-0000-000000000001', 'Zero price patient', '[]',
-    0, 'A1', 'Delivered', CURRENT_DATE, CURRENT_DATE, 0,
+    0, 'A1', CURRENT_DATE, CURRENT_DATE, 0,
     'final_delivered', 'none', FALSE
 );
 
@@ -144,12 +144,12 @@ SELECT throws_ok(
 );
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, production_status, issue_state, is_deleted
 ) VALUES (
     '42000000-0000-0000-0000-000000000003', 'WORKFLOW-ATOMIC-CANCELLED',
     '12000000-0000-0000-0000-000000000001', 'Cancelled patient', '[]',
-    1000, 'A1', 'New Case', CURRENT_DATE, 0,
+    1000, 'A1', CURRENT_DATE, 0,
     'not_started', 'none', FALSE
 );
 
@@ -172,12 +172,12 @@ VALUES (
 );
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, supplier_id, production_status, issue_state
 ) VALUES (
     '42000000-0000-0000-0000-000000000002', 'WORKFLOW-PAYABLE-1',
     '12000000-0000-0000-0000-000000000001', 'Payable patient', '[]',
-    1000, 'A1', 'Ready', CURRENT_DATE, 600,
+    1000, 'A1', CURRENT_DATE, 600,
     '22000000-0000-0000-0000-000000000001', 'final_delivered', 'none'
 );
 

@@ -87,24 +87,24 @@ VALUES (
 -- rejects any INSERT that carries first_delivered_at, so a hand-stamped
 -- delivery timestamp is not a shortcut the database allows.
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, supplier_id, technician_status,
     production_status, issue_state
 ) VALUES (
     '49100000-0000-0000-0000-000000000001', 'CORRECT-MISCLICK',
     '19100000-0000-0000-0000-000000000001', 'Misclick Patient', '[]',
-    1000, 'A1', 'Ready', CURRENT_DATE, 400,
+    1000, 'A1', CURRENT_DATE, 400,
     '29100000-0000-0000-0000-000000000001', 'Pending', 'final_ready', 'none'
 );
 
 -- A pre-delivery case cancelled by mistake.
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, technician_status, production_status, issue_state
 ) VALUES (
     '49100000-0000-0000-0000-000000000002', 'CORRECT-CANCELLED',
     '19100000-0000-0000-0000-000000000001', 'Cancelled Patient', '[]',
-    800, 'A1', 'Under Production', CURRENT_DATE, 300, 'Pending',
+    800, 'A1', CURRENT_DATE, 300, 'Pending',
     'in_production', 'none'
 );
 
@@ -113,13 +113,13 @@ INSERT INTO public.orders (
 -- PRESERVES instead of recomputing, so a naive single write would freeze the
 -- zero in place on a case the doctor actually owes in full.
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, supplier_id, technician_status,
     production_status, issue_state
 ) VALUES (
     '49100000-0000-0000-0000-000000000003', 'CORRECT-ZERO-REJECT',
     '19100000-0000-0000-0000-000000000001', 'Zero Reject Patient', '[]',
-    1200, 'A1', 'Ready', CURRENT_DATE, 500,
+    1200, 'A1', CURRENT_DATE, 500,
     '29100000-0000-0000-0000-000000000001', 'Pending', 'final_ready', 'none'
 );
 
@@ -130,13 +130,13 @@ INSERT INTO public.orders (
 -- resurrect it from that inferred timestamp — doing so silently moved a real
 -- January case into July (production, 2026-08-25).
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, supplier_id, technician_status,
     production_status, issue_state
 ) VALUES (
     '49100000-0000-0000-0000-000000000006', 'CORRECT-INFERRED',
     '19100000-0000-0000-0000-000000000001', 'Inferred Evidence Patient', '[]',
-    500, 'A1', 'Ready', CURRENT_DATE - 200, 200,
+    500, 'A1', CURRENT_DATE - 200, 200,
     '29100000-0000-0000-0000-000000000001', 'Pending', 'final_ready', 'none'
 );
 
@@ -146,13 +146,13 @@ INSERT INTO public.orders (
 -- statement date and the obligation due date onto the PLANNED delivery_date,
 -- which is why delivery_date here is deliberately far in the future.
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, supplier_id, technician_status,
     production_status, issue_state
 ) VALUES (
     '49100000-0000-0000-0000-000000000004', 'CORRECT-RETURNED',
     '19100000-0000-0000-0000-000000000001', 'Returned Patient', '[]',
-    900, 'A1', 'Ready', CURRENT_DATE + 30, 350,
+    900, 'A1', CURRENT_DATE + 30, 350,
     '29100000-0000-0000-0000-000000000001', 'Pending', 'final_ready', 'none'
 );
 
@@ -162,13 +162,13 @@ INSERT INTO public.orders (
 -- pull that credit back onto it — otherwise the lab silently loses track of
 -- money it already collected.
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, supplier_id, technician_status,
     production_status, issue_state
 ) VALUES (
     '49100000-0000-0000-0000-000000000005', 'CORRECT-PART-PAID',
     '19100000-0000-0000-0000-000000000002', 'Part Paid Patient', '[]',
-    1000, 'A1', 'Ready', CURRENT_DATE, 400,
+    1000, 'A1', CURRENT_DATE, 400,
     '29100000-0000-0000-0000-000000000001', 'Pending', 'final_ready', 'none'
 );
 

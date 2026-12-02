@@ -9,8 +9,8 @@ INSERT INTO public.doctors(id,name,phone,address,doctor_code,representative_name
 VALUES('fa000000-0000-0000-0000-000000000003','Timing doctor','01000000000','Local','TIMING','Test');
 INSERT INTO public.suppliers(id,name,phone) VALUES('fa000000-0000-0000-0000-000000000004','Timing supplier','01000000000');
 SELECT set_config('request.jwt.claim.sub','fa000000-0000-0000-0000-000000000001',true);
-INSERT INTO public.orders(id,case_id,doctor_id,patient_name,items,total_price,cost,shade,status,production_status,issue_state,delivery_date,supplier_id,designer_id,workflow_type,design_status,design_price)
-VALUES('fa000000-0000-0000-0000-000000000005','TIMING-NEW','fa000000-0000-0000-0000-000000000003','Timing case','[]',1000,400,'A1','Ready','final_ready','none',current_date-10,'fa000000-0000-0000-0000-000000000004','fa000000-0000-0000-0000-000000000002','split','completed',100);
+INSERT INTO public.orders(id,case_id,doctor_id,patient_name,items,total_price,cost,shade,production_status,issue_state,delivery_date,supplier_id,designer_id,workflow_type,design_status,design_price)
+VALUES('fa000000-0000-0000-0000-000000000005','TIMING-NEW','fa000000-0000-0000-0000-000000000003','Timing case','[]',1000,400,'A1','final_ready','none',current_date-10,'fa000000-0000-0000-0000-000000000004','fa000000-0000-0000-0000-000000000002','split','completed',100);
 CREATE TEMP VIEW timing_ap AS SELECT * FROM public.financial_obligations WHERE order_id='fa000000-0000-0000-0000-000000000005' AND trigger_type='external_lab_ready' AND status<>'void';
 CREATE TEMP TABLE designer_before AS SELECT * FROM public.financial_obligations WHERE order_id='fa000000-0000-0000-0000-000000000005' AND trigger_type='designer_approved';
 SELECT is((SELECT count(*) FROM timing_ap),0::bigint,'Ready creates no normal supplier AP');

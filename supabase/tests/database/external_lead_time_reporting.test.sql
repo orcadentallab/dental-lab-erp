@@ -75,12 +75,12 @@ BEGIN
     SELECT id INTO v_design_stage FROM public.production_stages WHERE code = 'design';
 
     INSERT INTO public.orders (
-        id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+        id, case_id, doctor_id, patient_name, items, total_price, shade,
         delivery_date, cost, production_status, issue_state, priority,
         workflow_type, delivery_type, created_at
     ) VALUES (
         v_order, p_case_id, 'd2000000-0000-0000-0000-000000000001', 'p', '[]',
-        100, 'A1', 'New Case', CURRENT_DATE, 0, 'final_delivered', 'none', 'Normal',
+        100, 'A1', CURRENT_DATE, 0, 'final_delivered', 'none', 'Normal',
         p_workflow, p_delivery, p_queued);
 
     INSERT INTO public.production_jobs

@@ -75,6 +75,7 @@ SELECT is((SELECT count(*) FROM public.courier_invoice_events WHERE invoice_id=(
 SELECT is((SELECT count(*) FROM public.transactions),(SELECT cash_rows FROM courier_baseline),'Invoice, allocation and unlink create no cash movement');
 SELECT is((SELECT count(*) FROM public.adjustments WHERE entity_type='doctor'),(SELECT doctor_charges FROM courier_baseline),'Courier invoices do not change doctor fees');
 
+INSERT INTO public.shipping_areas(name) VALUES ('ألف مسكن') ON CONFLICT (name) DO NOTHING;
 INSERT INTO public.cashboxes(id,name,type,opening_balance)
 VALUES ('ce000000-0000-4000-8000-000000000050','Courier retry fixture wallet','cash',1000);
 CREATE TEMP TABLE courier_retry_fixture AS

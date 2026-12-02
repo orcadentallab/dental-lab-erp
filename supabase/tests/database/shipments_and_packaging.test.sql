@@ -39,11 +39,11 @@ BEGIN
     INSERT INTO public.suppliers (id, supplier_code, name, supplier_type, phone)
     VALUES (v_courier_id, 'SUP-TEST-001', 'شركة الفرسان للشحن السريع', 'courier', '01122334455');
 
-    INSERT INTO public.orders (id, case_id, doctor_id, patient_name, items, shade, status, production_status, total_price, cost, delivery_date)
+    INSERT INTO public.orders (id, case_id, doctor_id, patient_name, items, shade, production_status, total_price, cost, delivery_date)
     VALUES 
-        (v_order1_id, 'ORD-SHP-001', v_doc_id, 'مريض أ', '[]'::jsonb, 'A1', 'Ready', 'final_ready', 1500, 300, CURRENT_DATE + 2),
-        (v_order2_id, 'ORD-SHP-002', v_doc_id, 'مريض ب', '[]'::jsonb, 'A2', 'Ready', 'final_ready', 1200, 250, CURRENT_DATE + 2),
-        (v_order3_id, 'ORD-SHP-003', v_doc_id, 'مريض ج', '[]'::jsonb, 'A3', 'Ready', 'final_ready', 900, 180, CURRENT_DATE + 2);
+        (v_order1_id, 'ORD-SHP-001', v_doc_id, 'مريض أ', '[]'::jsonb, 'A1', 'final_ready', 1500, 300, CURRENT_DATE + 2),
+        (v_order2_id, 'ORD-SHP-002', v_doc_id, 'مريض ب', '[]'::jsonb, 'A2', 'final_ready', 1200, 250, CURRENT_DATE + 2),
+        (v_order3_id, 'ORD-SHP-003', v_doc_id, 'مريض ج', '[]'::jsonb, 'A3', 'final_ready', 900, 180, CURRENT_DATE + 2);
 
     INSERT INTO fixture_ctx (admin_id, doc_id, courier_id, order1_id, order2_id, order3_id)
     VALUES (v_admin_id, v_doc_id, v_courier_id, v_order1_id, v_order2_id, v_order3_id);

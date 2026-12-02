@@ -27,12 +27,12 @@ VALUES ('e7000000-0000-0000-0000-000000000001', 'Dr. Costing Test', '01011112222
 ON CONFLICT DO NOTHING;
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, cost, shade, status, delivery_date,
+    id, case_id, doctor_id, patient_name, items, total_price, cost, shade, delivery_date,
     production_status, issue_state
 ) VALUES (
     'e6000000-0000-0000-0000-000000000001', 'CASE-COST-01', 'e7000000-0000-0000-0000-000000000001',
     'Patient Cost', '[{"service_name": "Zirconia Crown", "quantity": 2}]'::jsonb,
-    2000.00, 600.00, 'A2', 'Delivered', CURRENT_DATE, 'final_delivered', 'none'
+    2000.00, 600.00, 'A2', CURRENT_DATE, 'final_delivered', 'none'
 );
 
 SELECT set_config('request.jwt.claim.sub', 'e9000000-0000-0000-0000-000000000001', TRUE);
@@ -134,12 +134,12 @@ SELECT is(
 
 -- C4: a cancelled case was never worked -- zero cost AND zero revenue (plan 3).
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, cost, shade, status, delivery_date,
+    id, case_id, doctor_id, patient_name, items, total_price, cost, shade, delivery_date,
     production_status, issue_state
 ) VALUES (
     'e6000000-0000-0000-0000-000000000002', 'CASE-COST-CANCELLED',
     'e7000000-0000-0000-0000-000000000001', 'Patient Cancelled', '[]'::jsonb,
-    5000.00, 1500.00, 'A2', 'New Case', CURRENT_DATE, 'not_started', 'none'
+    5000.00, 1500.00, 'A2', CURRENT_DATE, 'not_started', 'none'
 );
 
 -- Use the real V2 cancellation path, including guards and financial zeroing.

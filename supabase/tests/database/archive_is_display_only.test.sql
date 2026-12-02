@@ -21,13 +21,13 @@ INSERT INTO public.doctors (
 );
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, actual_delivery_date, cost, production_status, issue_state,
     is_archived
 ) VALUES (
     '40000000-0000-0000-0000-000000000601', 'ARCHIVE-RULE-1',
     '10000000-0000-0000-0000-000000000601', 'Archive rule patient', '[]',
-    1000, 'A1', 'Delivered', DATE '2026-07-10', DATE '2026-07-10', 400,
+    1000, 'A1', DATE '2026-07-10', DATE '2026-07-10', 400,
     'final_delivered', 'none', FALSE
 );
 
@@ -52,9 +52,9 @@ SELECT is(
 );
 
 SELECT is(
-    (SELECT status FROM public.orders WHERE id = '40000000-0000-0000-0000-000000000601'),
+    (SELECT public.derive_order_display_status_v2(production_status, issue_state, intake_state) FROM public.orders WHERE id = '40000000-0000-0000-0000-000000000601'),
     'Delivered',
-    'archiving does not change the status'
+    'archiving does not change the derived V2 status'
 );
 
 -- ─── The archive event names itself in the history ────────────────────────

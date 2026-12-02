@@ -73,8 +73,8 @@ VALUES ('93000000-0000-0000-0000-000000000001', 'https://push.example.test/sub-a
 
 SELECT set_config('app.settings.push_edge_url', 'http://127.0.0.1:56501/functions/v1/send-push', TRUE);
 
-INSERT INTO public.orders (id, case_id, doctor_id, patient_name, items, total_price, shade, status, delivery_date, cost, production_status, issue_state)
-VALUES ('43000000-0000-0000-0000-000000000001', 'PUSH-CASE-1', '13000000-0000-0000-0000-00000000000a', 'Push Patient', '[]', 100, 'A1', 'New Case', CURRENT_DATE, 0, 'not_started', 'none');
+INSERT INTO public.orders (id, case_id, doctor_id, patient_name, items, total_price, shade, delivery_date, cost, production_status, issue_state)
+VALUES ('43000000-0000-0000-0000-000000000001', 'PUSH-CASE-1', '13000000-0000-0000-0000-00000000000a', 'Push Patient', '[]', 100, 'A1', CURRENT_DATE, 0, 'not_started', 'none');
 
 SELECT is(
     (SELECT count(*)::int FROM net.http_request_queue WHERE url = 'http://127.0.0.1:56501/functions/v1/send-push'),

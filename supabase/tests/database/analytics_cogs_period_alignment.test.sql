@@ -28,14 +28,14 @@ INSERT INTO public.users (id, username, role, name, custom_permissions) VALUES
 -- Planned for July, actually delivered in August.
 INSERT INTO public.orders (
     id, case_id, doctor_id, supplier_id, designer_id, patient_name, items,
-    total_price, shade, status, delivery_date, actual_delivery_date, cost,
+    total_price, shade, delivery_date, actual_delivery_date, cost,
     workflow_type, design_price, design_status, production_status, issue_state
 ) VALUES (
     '40000000-0000-0000-0000-000000000501', 'PERIOD-LATE-DELIVERY',
     '10000000-0000-0000-0000-000000000501',
     '20000000-0000-0000-0000-000000000501',
     '30000000-0000-0000-0000-000000000501',
-    'Late delivery', '[]', 1000, 'A1', 'Delivered',
+    'Late delivery', '[]', 1000, 'A1',
     '2026-07-20', '2026-08-05', 600,
     'split', 100, 'completed', 'final_delivered', 'none'
 );

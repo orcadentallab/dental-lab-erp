@@ -19,15 +19,15 @@ INSERT INTO public.users (id, auth_id, username, role, name, entity_id) VALUES
 INSERT INTO public.services (id, name, selling_price, cost_price) VALUES
     ('52000000-0000-0000-0000-000000000001', 'Lock Crown', 100, 33);
 
-INSERT INTO public.orders (id, case_id, doctor_id, patient_name, items, total_price, shade, status, delivery_date, cost, production_status, issue_state)
-VALUES ('42000000-0000-0000-0000-000000000001', 'LOCK-1', '12000000-0000-0000-0000-00000000000b', 'P', '[]', 100, 'A1', 'New Case', CURRENT_DATE, 0, 'not_started', 'none');
+INSERT INTO public.orders (id, case_id, doctor_id, patient_name, items, total_price, shade, delivery_date, cost, production_status, issue_state)
+VALUES ('42000000-0000-0000-0000-000000000001', 'LOCK-1', '12000000-0000-0000-0000-00000000000b', 'P', '[]', 100, 'A1', CURRENT_DATE, 0, 'not_started', 'none');
 
 INSERT INTO public.order_attachments (order_id, storage_path, kind) VALUES
     ('42000000-0000-0000-0000-000000000001', '42000000-0000-0000-0000-000000000001/qc-internal.jpg', 'qc');
 INSERT INTO storage.objects (bucket_id, name) VALUES ('case-files', '42000000-0000-0000-0000-000000000001/qc-internal.jpg');
 -- Doctor A's own case: one instruction file he may open, one internal QC photo he may not.
-INSERT INTO public.orders (id, case_id, doctor_id, patient_name, items, total_price, shade, status, delivery_date, cost, production_status, issue_state)
-VALUES ('42000000-0000-0000-0000-000000000002', 'LOCK-2', '12000000-0000-0000-0000-00000000000a', 'P2', '[]', 100, 'A1', 'New Case', CURRENT_DATE, 0, 'not_started', 'none');
+INSERT INTO public.orders (id, case_id, doctor_id, patient_name, items, total_price, shade, delivery_date, cost, production_status, issue_state)
+VALUES ('42000000-0000-0000-0000-000000000002', 'LOCK-2', '12000000-0000-0000-0000-00000000000a', 'P2', '[]', 100, 'A1', CURRENT_DATE, 0, 'not_started', 'none');
 INSERT INTO public.order_attachments (order_id, storage_path, kind) VALUES
     ('42000000-0000-0000-0000-000000000002', '42000000-0000-0000-0000-000000000002/instruction/scan.jpg', 'instruction'),
     ('42000000-0000-0000-0000-000000000002', '42000000-0000-0000-0000-000000000002/qc/internal.jpg', 'qc');

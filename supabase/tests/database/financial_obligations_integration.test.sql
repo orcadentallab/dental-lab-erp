@@ -38,13 +38,13 @@ FROM generate_series(1, 8) AS fixture(n);
 -- 1. Delivered price correction after full payment: transfer the amount that
 -- still belongs to the replacement obligation and turn the excess into credit.
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, actual_delivery_date, cost, supplier_id,
     production_status, issue_state
 ) VALUES (
     '40000000-0000-0000-0000-000000000001', 'DBTEST-PRICE',
     '10000000-0000-0000-0000-000000000001', 'Price correction', '[]',
-    1000, 'A1', 'Delivered', CURRENT_DATE, CURRENT_DATE, 0, NULL,
+    1000, 'A1', CURRENT_DATE, CURRENT_DATE, 0, NULL,
     'final_delivered', 'none'
 );
 
@@ -128,12 +128,12 @@ SELECT is(
 -- different doctors; the replacement receivable stays unpaid and the original
 -- doctor's payment returns to account_credits.
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, actual_delivery_date, cost, production_status, issue_state
 ) VALUES (
     '40000000-0000-0000-0000-000000000002', 'DBTEST-DOCTOR',
     '10000000-0000-0000-0000-000000000002', 'Doctor change', '[]',
-    500, 'A1', 'Delivered', CURRENT_DATE, CURRENT_DATE, 0,
+    500, 'A1', CURRENT_DATE, CURRENT_DATE, 0,
     'final_delivered', 'none'
 );
 
@@ -193,12 +193,12 @@ SELECT is(
 -- 3. Supplier change after payment does not leak the original supplier's
 -- payment to the new supplier; it returns to the original supplier's credits.
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, supplier_id, production_status, issue_state
 ) VALUES (
     '40000000-0000-0000-0000-000000000003', 'DBTEST-SUPPLIER',
     '10000000-0000-0000-0000-000000000004', 'Supplier change', '[]',
-    0, 'A1', 'Ready', CURRENT_DATE, 300,
+    0, 'A1', CURRENT_DATE, 300,
     '20000000-0000-0000-0000-000000000001', 'final_delivered', 'none'
 );
 
@@ -249,13 +249,13 @@ SELECT is(
 -- 4. Doctor Rejected keeps independently approved doctor, supplier, and
 -- designer amounts, and later amendments replace every obligation.
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, supplier_id, designer_id, workflow_type,
     design_status, design_price, production_status, issue_state
 ) VALUES (
     '40000000-0000-0000-0000-000000000004', 'DBTEST-REJECTED',
     '10000000-0000-0000-0000-000000000005', 'Doctor rejected', '[]',
-    900, 'A1', 'Ready', CURRENT_DATE, 400,
+    900, 'A1', CURRENT_DATE, 400,
     '20000000-0000-0000-0000-000000000003',
     '30000000-0000-0000-0000-000000000001', 'split',
     'completed', 100, 'final_ready', 'none'
@@ -322,13 +322,13 @@ SELECT is((SELECT gross_amount FROM public.financial_obligations
 -- 5. Lab Rejected and Cancelled always normalize financial fields to zero and
 -- leave no active order-driven obligation.
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, supplier_id, designer_id, workflow_type,
     design_status, design_price, production_status, issue_state
 ) VALUES (
     '40000000-0000-0000-0000-000000000005', 'DBTEST-LAB-REJECTED',
     '10000000-0000-0000-0000-000000000006', 'Lab rejected', '[]',
-    700, 'A1', 'Ready', CURRENT_DATE, 300,
+    700, 'A1', CURRENT_DATE, 300,
     '20000000-0000-0000-0000-000000000004',
     '30000000-0000-0000-0000-000000000002', 'split',
     'completed', 80, 'final_ready', 'none'
@@ -353,12 +353,12 @@ SELECT is((SELECT count(*)::integer FROM public.financial_obligations
     'Lab Rejected leaves no active order obligation');
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, supplier_id, production_status, issue_state
 ) VALUES (
     '40000000-0000-0000-0000-000000000006', 'DBTEST-CANCELLED',
     '10000000-0000-0000-0000-000000000007', 'Cancelled', '[]',
-    600, 'A1', 'Ready', CURRENT_DATE, 250,
+    600, 'A1', CURRENT_DATE, 250,
     '20000000-0000-0000-0000-000000000005', 'final_ready', 'none'
 );
 
@@ -389,7 +389,7 @@ SELECT throws_like(
 -- 6. Redo carries only explicitly resolved remake settlements; normal sale and
 -- normal production obligations remain inactive on the redo-marked original.
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, supplier_id, designer_id, workflow_type,
     design_status, design_price, production_status, issue_state, is_redo,
     rejected_lab_cost, rejected_lab_cost_status,
@@ -397,7 +397,7 @@ INSERT INTO public.orders (
 ) VALUES (
     '40000000-0000-0000-0000-000000000007', 'DBTEST-REDO',
     '10000000-0000-0000-0000-000000000008', 'Redo', '[]',
-    500, 'A1', 'New Case', CURRENT_DATE, 200,
+    500, 'A1', CURRENT_DATE, 200,
     '20000000-0000-0000-0000-000000000006',
     '30000000-0000-0000-0000-000000000003', 'split',
     'completed', 60, 'not_started', 'none', TRUE,

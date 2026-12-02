@@ -23,12 +23,12 @@ INSERT INTO public.doctors (id, name, phone, address, doctor_code, representativ
 VALUES ('11000000-0000-0000-0000-000000000001', 'RLS Doctor Entity', '01000000000', 'Test', 'RLS-DOC', 'RLS Rep');
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, production_status, issue_state
 ) VALUES (
     '41000000-0000-0000-0000-000000000001', 'RLS-ISSUE',
     '11000000-0000-0000-0000-000000000001', 'RLS Patient', '[]', 100,
-    'A1', 'New Case', CURRENT_DATE, 0, 'not_started', 'none'
+    'A1', CURRENT_DATE, 0, 'not_started', 'none'
 );
 
 INSERT INTO public.order_issues (id, order_id, issue_type, cause_category, notes)

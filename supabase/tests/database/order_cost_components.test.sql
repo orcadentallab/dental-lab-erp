@@ -77,11 +77,11 @@ SELECT is(
 
 INSERT INTO public.orders (
     id, case_id, doctor_id, patient_name, items, total_price, cost, shade,
-    status, delivery_date, workflow_type, designer_id, design_price
+    delivery_date, workflow_type, designer_id, design_price
 ) VALUES (
     'c4000000-0000-0000-0000-000000000001', 'CASE-CC-PERPIECE',
     'c3000000-0000-0000-0000-000000000001', 'Patient PerPiece', '[]'::jsonb,
-    750.00, 450.00, 'A2', 'New Case', CURRENT_DATE,
+    750.00, 450.00, 'A2', CURRENT_DATE,
     'split', 'c2000000-0000-0000-0000-000000000001', 50.00
 );
 
@@ -98,11 +98,11 @@ SELECT is(
 
 INSERT INTO public.orders (
     id, case_id, doctor_id, patient_name, items, total_price, cost, shade,
-    status, delivery_date, workflow_type, designer_id, design_price
+    delivery_date, workflow_type, designer_id, design_price
 ) VALUES (
     'c4000000-0000-0000-0000-000000000002', 'CASE-CC-SALARIED',
     'c3000000-0000-0000-0000-000000000001', 'Patient Salaried', '[]'::jsonb,
-    750.00, 400.00, 'A2', 'New Case', CURRENT_DATE,
+    750.00, 400.00, 'A2', CURRENT_DATE,
     'split', 'c2000000-0000-0000-0000-000000000002', 50.00
 );
 
@@ -124,11 +124,11 @@ SELECT is(
 
 INSERT INTO public.orders (
     id, case_id, doctor_id, patient_name, items, total_price, cost, shade,
-    status, delivery_date, workflow_type
+    delivery_date, workflow_type
 ) VALUES (
     'c4000000-0000-0000-0000-000000000003', 'CASE-CC-FULL',
     'c3000000-0000-0000-0000-000000000001', 'Patient Full', '[]'::jsonb,
-    1200.00, 600.00, 'A2', 'New Case', CURRENT_DATE, 'full'
+    1200.00, 600.00, 'A2', CURRENT_DATE, 'full'
 );
 
 SELECT is(
@@ -145,12 +145,12 @@ SELECT is(
 
 INSERT INTO public.orders (
     id, case_id, doctor_id, patient_name, items, total_price, cost, shade,
-    status, delivery_date, workflow_type, designer_id,
+    delivery_date, workflow_type, designer_id,
     design_price, manual_design_price, manual_cost
 ) VALUES (
     'c4000000-0000-0000-0000-000000000004', 'CASE-CC-MANUALMIX',
     'c3000000-0000-0000-0000-000000000001', 'Patient ManualMix', '[]'::jsonb,
-    1000.00, 520.00, 'A2', 'New Case', CURRENT_DATE,
+    1000.00, 520.00, 'A2', CURRENT_DATE,
     'split', 'c2000000-0000-0000-0000-000000000001',
     50.00, 120.00, 400.00
 );
@@ -239,12 +239,12 @@ SELECT is(
 -- Component-first INSERT: cost is computed, not supplied.
 INSERT INTO public.orders (
     id, case_id, doctor_id, patient_name, items, total_price, cost, shade,
-    status, delivery_date, workflow_type, designer_id, design_price,
+    delivery_date, workflow_type, designer_id, design_price,
     lab_cost, designer_cost
 ) VALUES (
     'c4000000-0000-0000-0000-000000000005', 'CASE-CC-COMPONENTFIRST',
     'c3000000-0000-0000-0000-000000000001', 'Patient ComponentFirst', '[]'::jsonb,
-    900.00, 0.00, 'A2', 'New Case', CURRENT_DATE,
+    900.00, 0.00, 'A2', CURRENT_DATE,
     'split', 'c2000000-0000-0000-0000-000000000001', 70.00,
     330.00, 70.00
 );

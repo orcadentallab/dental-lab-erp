@@ -28,16 +28,16 @@ INSERT INTO public.doctors(id,name,phone,address,doctor_code,representative_name
 VALUES ('19420000-0000-0000-0000-000000000001','Type Doctor','01000000200','Test','TYPE-TEST','Type Rep');
 INSERT INTO public.suppliers(id,name,phone)
 VALUES ('29420000-0000-0000-0000-000000000001','Type Lab','01000000201');
-INSERT INTO public.orders(id,case_id,doctor_id,patient_name,items,total_price,shade,status,
+INSERT INTO public.orders(id,case_id,doctor_id,patient_name,items,total_price,shade,
     delivery_date,cost,supplier_id,representative_id,production_status,issue_state,delivery_type)
 VALUES ('49420000-0000-0000-0000-000000000001','REP-TYPE-TEST','19420000-0000-0000-0000-000000000001',
-    'Type Patient','[]',1000,'A1','Ready',current_date,400,'29420000-0000-0000-0000-000000000001',
+    'Type Patient','[]',1000,'A1',current_date,400,'29420000-0000-0000-0000-000000000001',
     '39420000-0000-0000-0000-000000000002','final_ready','none','Final');
 
-INSERT INTO public.orders(id,case_id,doctor_id,patient_name,items,total_price,cost,shade,status,delivery_date,representative_id,
+INSERT INTO public.orders(id,case_id,doctor_id,patient_name,items,total_price,cost,shade,delivery_date,representative_id,
     production_status,issue_state,delivery_type,workflow_type,designer_id,route_override_id)
 VALUES ('49420000-0000-0000-0000-000000000002','REP-ROUTE-LOCK-TEST','19420000-0000-0000-0000-000000000001',
-    'Type Route','[]',1000,0,'A1','In Progress',current_date,'39420000-0000-0000-0000-000000000002',
+    'Type Route','[]',1000,0,'A1',current_date,'39420000-0000-0000-0000-000000000002',
     'designing','none','TryIn','split','39420000-0000-0000-0000-000000000004','ba100000-0000-4000-8000-000000000001');
 
 SELECT set_config('request.jwt.claim.sub','99420000-0000-0000-0000-000000000002',true);

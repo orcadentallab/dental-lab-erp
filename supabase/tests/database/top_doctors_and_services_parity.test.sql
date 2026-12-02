@@ -17,12 +17,12 @@ INSERT INTO public.doctors (
 );
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, actual_delivery_date, cost, production_status, issue_state
 ) VALUES (
     '40000000-0000-0000-0000-000000000501', 'TOPPAR-SLIPPED',
     '10000000-0000-0000-0000-000000000501', 'Slipped delivery', '[]',
-    1000, 'A1', 'Delivered', '2026-06-15', '2026-08-05', 400,
+    1000, 'A1', '2026-06-15', '2026-08-05', 400,
     'final_delivered', 'none'
 );
 
@@ -57,12 +57,12 @@ INSERT INTO public.doctors (
 );
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, production_status, issue_state
 ) VALUES (
     '40000000-0000-0000-0000-000000000502', 'TOPPAR-SPLIT-ITEMS',
     '10000000-0000-0000-0000-000000000502', 'Mixed pricing items', '[]',
-    1000, 'A1', 'Delivered', CURRENT_DATE, 400,
+    1000, 'A1', CURRENT_DATE, 400,
     'final_delivered', 'none'
 );
 

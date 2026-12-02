@@ -51,13 +51,13 @@ INSERT INTO public.users (id, auth_id, username, role, name) VALUES
 
 -- A full-lab, final-delivery case: the simplest shape there is.
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, production_status, issue_state, priority,
     workflow_type, delivery_type
 ) VALUES (
     'c3000000-0000-0000-0000-000000000001', 'STAT-FULL',
     'c2000000-0000-0000-0000-000000000001', 'Full patient', '[]',
-    3000, 'A2', 'New Case', DATE '2026-09-10', 900, 'not_started', 'none', 'Normal',
+    3000, 'A2', DATE '2026-09-10', 900, 'not_started', 'none', 'Normal',
     'full', 'Final');
 
 -- ─── 1-3. No button: registering the case starts the vendor's clock ──────
@@ -161,13 +161,13 @@ SELECT is(
 -- ─── 11-15. A split try-in: the shape the doctor window exists for ──────
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, production_status, issue_state, priority,
     workflow_type, delivery_type
 ) VALUES (
     'c3000000-0000-0000-0000-000000000002', 'STAT-TRYIN',
     'c2000000-0000-0000-0000-000000000001', 'TryIn patient', '[]',
-    5000, 'A2', 'New Case', DATE '2026-09-20', 1500, 'not_started', 'none', 'Normal',
+    5000, 'A2', DATE '2026-09-20', 1500, 'not_started', 'none', 'Normal',
     'split', 'TryIn');
 
 -- Split work is ours first. The vendor has not seen it yet, and counting from
@@ -292,13 +292,13 @@ SELECT is(
 -- chain stamped now() would read as a case that took no time at all.
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, production_status, issue_state, priority,
     workflow_type, delivery_type, created_at
 ) VALUES (
     'c3000000-0000-0000-0000-000000000003', 'STAT-OLD',
     'c2000000-0000-0000-0000-000000000001', 'Old patient', '[]',
-    3000, 'A2', 'New Case', DATE '2026-09-10', 900, 'in_production', 'none', 'Normal',
+    3000, 'A2', DATE '2026-09-10', 900, 'in_production', 'none', 'Normal',
     'full', 'Final', NOW() - INTERVAL '90 days');
 
 SELECT is(

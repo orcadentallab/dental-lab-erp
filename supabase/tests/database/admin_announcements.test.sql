@@ -116,8 +116,8 @@ RESET ROLE;
 SELECT set_config('request.jwt.claim.sub', '', TRUE);
 SELECT set_config('app.settings.push_edge_url', 'http://127.0.0.1:56501/functions/v1/send-push', TRUE);
 
-INSERT INTO public.orders (id, case_id, doctor_id, patient_name, items, total_price, shade, status, delivery_date, cost, production_status, issue_state)
-VALUES ('44000000-0000-0000-0000-000000000001', 'PROMO-OPT-1', '14000000-0000-0000-0000-00000000000a', 'OptOut Patient', '[]', 100, 'A1', 'New Case', CURRENT_DATE, 0, 'not_started', 'none');
+INSERT INTO public.orders (id, case_id, doctor_id, patient_name, items, total_price, shade, delivery_date, cost, production_status, issue_state)
+VALUES ('44000000-0000-0000-0000-000000000001', 'PROMO-OPT-1', '14000000-0000-0000-0000-00000000000a', 'OptOut Patient', '[]', 100, 'A1', CURRENT_DATE, 0, 'not_started', 'none');
 
 SELECT is(
     (SELECT count(*)::int FROM net.http_request_queue WHERE url = 'http://127.0.0.1:56501/functions/v1/send-push' AND convert_from(body, 'utf8') LIKE '%PROMO-OPT-1%'),

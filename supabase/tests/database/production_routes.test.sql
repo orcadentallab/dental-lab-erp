@@ -147,12 +147,12 @@ VALUES ('d2000000-0000-0000-0000-000000000001', 'Route test doctor',
         '01000000000', 'Test address', 'DBROUTE', 'Test representative');
 
 INSERT INTO public.orders (
-    id, case_id, doctor_id, patient_name, items, total_price, shade, status,
+    id, case_id, doctor_id, patient_name, items, total_price, shade,
     delivery_date, cost, production_status, issue_state, created_at
 ) VALUES (
     'd3000000-0000-0000-0000-000000000001', 'ROUTE-LEGACY-1',
     'd2000000-0000-0000-0000-000000000001', 'Legacy patient', '[]',
-    500, 'A1', 'New Case', CURRENT_DATE, 200, 'not_started', 'none', '2020-01-01');
+    500, 'A1', CURRENT_DATE, 200, 'not_started', 'none', '2020-01-01');
 
 SELECT is(
     (SELECT is_fallback FROM public.production_routes
