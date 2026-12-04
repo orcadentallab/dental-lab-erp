@@ -80,7 +80,7 @@ export default function ClaimMonthOverview({month,onMonth,onOpen,onCreate,labs}:
                         {data.alerts.map(alert=><li key={alert.lab_id+alert.period} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
                             <div>
                                 <strong>{alert.lab_name} · {formatMonth(alert.period)}</strong>
-                                <p>{alert.unmatched_lines>0&&`${alert.unmatched_lines} بند بدون مطابقة · `}{alert.unmatched_orders} أوردر يحتاج مطابقة</p>
+                                <p>{alert.unmatched_lines>0&&`${alert.unmatched_lines} بند بدون مطابقة · `}{alert.unmatched_orders} {alert.uploaded?'أوردر لم يرد في المطالبة':'أوردر يحتاج مطابقة'}</p>
                             </div>
                             <button type="button" className={claimsButtonSecondary} onClick={()=>jump(alert)}>افتح المراجعة</button>
                         </li>)}

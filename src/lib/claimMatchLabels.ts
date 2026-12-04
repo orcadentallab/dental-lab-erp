@@ -30,7 +30,7 @@ export const suggestionWarnings: Record<string, string> = {
     ambiguous: 'أكثر من مرشح قريب',
     order_issue: 'الأوردر عليه مرتجع أو مشكلة',
     missing_original: 'إعادة أو تراي إن بدون أوردر أصلي مؤكد',
-    previously_billed: 'شغل مشابه اتحسب لنفس الأوردر في شهر سابق',
+    previously_billed: 'الأوردر مربوط بالفعل في مطالبة أخرى لنفس المعمل',
     possible_duplicate: 'تكرار محتمل أو مرحلتان لنفس الحالة',
     unusual_price: 'السعر بعيد عن المعتاد لنفس الخدمة والعدد',
 };

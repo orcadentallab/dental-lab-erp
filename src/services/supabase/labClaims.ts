@@ -385,3 +385,105 @@ export async function saveClaimNoCharge(line: ClaimLine, reference: string | nul
     });
     if (error) throw error;
 }
+
+export interface OrderClaimLink {
+    orderId: string;
+    claimId: string;
+    labId: string;
+    period: string;
+    claimStatus: ClaimStatus;
+    lineId: string;
+    lineNo: number;
+    claimedAmount: number | null;
+    decidedAmount: number | null;
+    decision: DecisionType | null;
+}
+
+export async function loadOrderClaimLinks(orderIds: string[]): Promise<Map<string, OrderClaimLink[]>> {
+    const uniqueIds = Array.from(new Set(orderIds.filter(Boolean)));
+    const result = new Map<string, OrderClaimLink[]>();
+    if (!uniqueIds.length) return result;
+
+    const lineRows: Array<{
+        id: string;
+        claim_id: string;
+        line_no: number;
+        claimed_amount: number | null;
+        matched_order_id: string | null;
+        raw_text: ClaimLineText | null;
+    }> = [];
+
+    for (let i = 0; i < uniqueIds.length; i += 100) {
+        const { data, error } = await supabase
+            .from('lab_claim_lines')
+            .select('id,claim_id,line_no,claimed_amount,matched_order_id,raw_text')
+            .in('matched_order_id', uniqueIds.slice(i, i + 100));
+        if (error) throw error;
+        for (const row of data ?? []) {
+            if (!row.matched_order_id) continue;
+            if (row.raw_text && typeof row.raw_text === 'object' && row.raw_text.voidAtSource === true) continue;
+            lineRows.push(row as (typeof lineRows)[number]);
+        }
+    }
+
+    if (!lineRows.length) return result;
+
+    const claimIds = Array.from(new Set(lineRows.map((row) => row.claim_id)));
+    const lineIds = lineRows.map((row) => row.id);
+    const claimsById = new Map<string, { id: string; lab_id: string; period: string; status: ClaimStatus }>();
+    const decisionsByLineId = new Map<string, { decision: DecisionType; decided_amount: number | null }>();
+
+    for (let i = 0; i < claimIds.length; i += 100) {
+        const { data, error } = await supabase
+            .from('lab_claims')
+            .select('id,lab_id,period,status')
+            .in('id', claimIds.slice(i, i + 100));
+        if (error) throw error;
+        for (const claim of data ?? []) {
+            claimsById.set(claim.id, claim as { id: string; lab_id: string; period: string; status: ClaimStatus });
+        }
+    }
+
+    for (let i = 0; i < lineIds.length; i += 100) {
+        const { data, error } = await supabase
+            .from('lab_claim_latest_decisions')
+            .select('line_id,decision,decided_amount')
+            .in('line_id', lineIds.slice(i, i + 100));
+        if (error) throw error;
+        for (const dec of data ?? []) {
+            decisionsByLineId.set(dec.line_id, {
+                decision: dec.decision as DecisionType,
+                decided_amount: dec.decided_amount ?? null,
+            });
+        }
+    }
+
+    for (const row of lineRows) {
+        const orderId = row.matched_order_id;
+        const claim = claimsById.get(row.claim_id);
+        if (!orderId || !claim) continue;
+        const dec = decisionsByLineId.get(row.id);
+        if (dec?.decision === 'reject') continue;
+
+        const entry: OrderClaimLink = {
+            orderId,
+            claimId: claim.id,
+            labId: claim.lab_id,
+            period: claim.period,
+            claimStatus: claim.status,
+            lineId: row.id,
+            lineNo: row.line_no,
+            claimedAmount: row.claimed_amount ?? null,
+            decidedAmount: dec?.decided_amount ?? null,
+            decision: dec?.decision ?? null,
+        };
+        const existing = result.get(orderId) ?? [];
+        existing.push(entry);
+        result.set(orderId, existing);
+    }
+
+    for (const list of result.values()) {
+        list.sort((a, b) => b.period.localeCompare(a.period) || a.lineNo - b.lineNo);
+    }
+    return result;
+}

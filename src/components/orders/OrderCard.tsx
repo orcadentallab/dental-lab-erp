@@ -23,6 +23,8 @@ import { canAccessDesignerFeatures, hasRepresentativeScope } from '../../lib/use
 import { isExplicitProductionRoute } from '../../services/supabase/production';
 import { CaseDoctorChatButton } from '../doctors/CaseDoctorChat';
 import { filterVisibleOrderComments, getLatestVisibleOrderComment, getOrderCardDisplayDate } from '../../utils/orderDisplay';
+import type { OrderClaimLink } from '../../services/supabase/labClaims';
+import { formatMonthAr } from '../finance/claimsUiTokens';
 import { ensureAbsoluteUrl } from '../../lib/urlUtils';
 import ProductionStatusBadge from './ProductionStatusBadge';
 import IssueStateBadge from './IssueStateBadge';
@@ -67,6 +69,7 @@ interface OrderCardProps {
     };
 
     currentUser?: any;
+    claimLinks?: OrderClaimLink[];
 }
 
 function formatStageDuration(since: string | null): string {
@@ -108,7 +111,8 @@ function OrderCard({
     onExportInvoice,
     activeStage,
 
-    currentUser
+    currentUser,
+    claimLinks,
 }: OrderCardProps) {
     const { success, error: toastError } = useToast();
     const isDesigner = userRole === 'designer' || currentUser?.role === 'designer';
@@ -699,6 +703,15 @@ function OrderCard({
                                         <span className="max-w-[130px] truncate font-semibold text-teal-800 dark:text-teal-200">{suppliers[order.supplierId]}</span>
                                     </div>
                                 )}
+                                {!isDesigner && userRole === 'admin' && claimLinks && claimLinks.length > 0 && claimLinks.map((link) => (
+                                    <div
+                                        key={link.lineId}
+                                        className="inline-flex max-w-full items-center gap-1 bg-blue-50 dark:bg-blue-900/20 px-2 py-0.5 rounded-md text-[11px] font-semibold text-blue-800 dark:text-blue-200 border border-blue-200 dark:border-blue-800/40"
+                                        title={`مربوط بمطالبة ${formatMonthAr(link.period)} · بند ${link.lineNo} · ${link.claimStatus === 'reviewed' ? 'تمت المراجعة' : 'مسودة/قيد المراجعة'}`}
+                                    >
+                                        <span>مطالبة {formatMonthAr(link.period)}</span>
+                                    </div>
+                                ))}
                                 {order.designerId && users[order.designerId] && (
                                     <div
                                         className="inline-flex max-w-full items-center gap-1.5 bg-indigo-50 dark:bg-indigo-900/10 px-2 py-0.5 rounded-md text-xs border border-indigo-100 dark:border-indigo-800/30"

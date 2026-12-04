@@ -8,6 +8,7 @@ import {
     type LabPaymentReconciliationItem,
     type CaseAction, type CaseActionPreview, type CaseOrder, type CaseReconciliation, type CaseRequest, type CaseScope,
 } from '../../services/supabase/labCaseReconciliation';
+import { loadOrderClaimLinks, type OrderClaimLink } from '../../services/supabase/labClaims';
 import { ClaimsAlertBanner, ClaimsBadge, ClaimsLoadingState, ClaimsMetricTile } from './claimsUi';
 import {
     claimsButtonDanger,
@@ -18,6 +19,7 @@ import {
     claimsSubCardClass,
     formatDateTimeAr,
     formatEgp,
+    formatMonthAr,
 } from './claimsUiTokens';
 
 const actionLabels: Record<CaseAction,string> = {
@@ -58,6 +60,7 @@ export default function LabCaseReconciliation({ scope, lab, locked, onChanged }:
     }>();
     const [busy,setBusy] = useState(false);
     const [paymentPlan,setPaymentPlan] = useState<LabPaymentReconciliationItem[]>();
+    const [orderClaimLinks, setOrderClaimLinks] = useState<Map<string, OrderClaimLink[]>>(() => new Map());
 
     const {labId,month,history}=scope;
     useEffect(() => {
@@ -180,6 +183,22 @@ export default function LabCaseReconciliation({ scope, lab, locked, onChanged }:
             setBusy(false);
         }
     }
+
+    const orderIdsKey = (data?.orders ?? []).map((o) => o.id).join(',');
+    useEffect(() => {
+        if (!orderIdsKey) return;
+        let active = true;
+        void loadOrderClaimLinks(orderIdsKey.split(','))
+            .then((links) => {
+                if (active) setOrderClaimLinks(links);
+            })
+            .catch(() => {
+                if (active) setOrderClaimLinks(new Map());
+            });
+        return () => {
+            active = false;
+        };
+    }, [orderIdsKey]);
 
     if (!data) return error ? <ClaimsAlertBanner tone="error" message={error} /> : <ClaimsLoadingState message="جارٍ تحميل الحالات والدفعات…" />;
     if (data.useClaim) return <ClaimsAlertBanner tone="warning" message="تم رفع مطالبة لهذا الشهر. افتح المطالبة لمتابعة المراجعة." />;
@@ -352,6 +371,11 @@ export default function LabCaseReconciliation({ scope, lab, locked, onChanged }:
                                 <p className="text-xs text-surface-600"><bdi>{order.work_date}</bdi></p>
                             </div>
                             <div className="flex flex-wrap gap-1">
+                                {(orderClaimLinks.get(order.id) ?? []).map((link) => (
+                                    <ClaimsBadge key={link.lineId} tone="blue">
+                                        مطالبة {formatMonthAr(link.period)} (بند {link.lineNo})
+                                    </ClaimsBadge>
+                                ))}
                                 <ClaimsBadge tone={open?'amber':'emerald'}>{
                                     order.flagged?'معلّم كغير مدفوع':!order.chargeable?'لا يوجد مستحق':open?(order.paid>0?'مدفوع جزئيًا':'غير مربوط بدفعة'):'مطابق للسداد'
                                 }</ClaimsBadge>

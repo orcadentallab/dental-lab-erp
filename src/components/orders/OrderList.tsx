@@ -12,6 +12,7 @@ import { issueCauseLabel, getStageForCause } from '../../constants/issueCauses';
 import { AppError, ErrorHandler } from '../../lib/errorHandler';
 import { useToast } from '../../context/ToastContext';
 import { getEffectiveIssueState, getEffectiveProductionStatus } from '../../constants/orderLifecycle';
+import { loadOrderClaimLinks, type OrderClaimLink } from '../../services/supabase/labClaims';
 
 // The lab-rejection RPCs raise plain English exceptions. Surface the one guard
 // users actually hit — an order past design submission or final delivery can
@@ -92,6 +93,7 @@ export default function OrderList({ orders = [], onStatusChange, userRole, onEdi
     const [designerFixedSalaryMap, setDesignerFixedSalaryMap] = useState<Record<string, boolean>>({});
     const [originalCaseIds, setOriginalCaseIds] = useState<Record<string, string>>({});
     const [redoOrdersByOriginalId, setRedoOrdersByOriginalId] = useState<Record<string, { id: string; caseId?: string }[]>>({});
+    const [claimLinksByOrderId, setClaimLinksByOrderId] = useState<Record<string, OrderClaimLink[]>>({});
 
     useEffect(() => {
         const loadAuxData = async () => {
@@ -167,6 +169,28 @@ export default function OrderList({ orders = [], onStatusChange, userRole, onEdi
             cancelled = true;
         };
     }, [orders]);
+
+    useEffect(() => {
+        if (userRole !== 'admin') return;
+        const externalIds = orders.filter((order) => Boolean(order.supplierId)).map((order) => order.id);
+        if (!externalIds.length) return;
+        let cancelled = false;
+        void loadOrderClaimLinks(externalIds)
+            .then((map) => {
+                if (cancelled) return;
+                const next: Record<string, OrderClaimLink[]> = {};
+                map.forEach((value, key) => {
+                    next[key] = value;
+                });
+                setClaimLinksByOrderId(next);
+            })
+            .catch(() => {
+                if (!cancelled) setClaimLinksByOrderId({});
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [orders, userRole]);
 
     // Keep each original case and every replacement directly behind it. This
     // preserves the surrounding board order while making a multi-redo chain
@@ -370,6 +394,7 @@ export default function OrderList({ orders = [], onStatusChange, userRole, onEdi
                         onAccept={onAccept}
                         currentUser={currentUser}
                         activeStage={activeStages?.[order.id]}
+                        claimLinks={order.supplierId ? claimLinksByOrderId[order.id] : undefined}
                     />
                 ))
             )}

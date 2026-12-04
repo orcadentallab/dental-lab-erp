@@ -30,6 +30,7 @@ import {
     listClaims,
     linkClaimOrder,
     loadClaim,
+    loadOrderClaimLinks,
     refreshClaimMatches,
     saveClaimDecision,
     updateClaimStatus,
@@ -42,6 +43,7 @@ import {
     type ClaimSuggestionSnapshot,
     type DecisionDetails,
     type DecisionType,
+    type OrderClaimLink,
 } from '../services/supabase/labClaims';
 import { canAutoExtractClaimFile, extractClaimStatement } from '../lib/claimImport/extract';
 import { claimLabPolicy, piasters, type StatementDraft } from '../lib/claimImport/model';
@@ -1291,6 +1293,8 @@ function LineReview({
     const [search, setSearch] = useState('');
     const [message, setMessage] = useState('');
     const [otherLabConfirmation,setOtherLabConfirmation] = useState<string>();
+    const [alreadyClaimedConfirmation, setAlreadyClaimedConfirmation] = useState<string>();
+    const [orderClaimLinks, setOrderClaimLinks] = useState<Map<string, OrderClaimLink[]>>(() => new Map());
     const [showOverride,setShowOverride] = useState(false);
     const zeroDraft=line.raw_text.unmatchedDraftAction==='zero_preview';
     const [type, setType] = useState<DecisionType>(latest?.decision ?? (equalCostLink?'accept':zeroDraft?'adjust':'query'));
@@ -1322,7 +1326,27 @@ function LineReview({
         };
     }, [candidateKeys]);
 
+    const allVisibleOrderIds = Array.from(new Set([...orders, ...resultOrders].map((o) => o.id))).sort().join(',');
+    useEffect(() => {
+        if (!allVisibleOrderIds) return;
+        let live = true;
+        void loadOrderClaimLinks(allVisibleOrderIds.split(','))
+            .then((links) => {
+                if (live) setOrderClaimLinks(links);
+            })
+            .catch(() => {
+                if (live) setOrderClaimLinks(new Map());
+            });
+        return () => {
+            live = false;
+        };
+    }, [allVisibleOrderIds, claim.id]);
+
+    const otherClaimLinks = (id: string) =>
+        (orderClaimLinks.get(id) ?? []).filter((link) => link.claimId !== claim.id);
+
     const selected = [...orders, ...resultOrders].find((item) => item.id === orderId);
+    const selectedOtherClaims = selected ? otherClaimLinks(selected.id) : [];
     const problem =
         selected?.issueState && selected.issueState !== 'none'
             ? issueLabels[selected.issueState] ?? 'تحتاج مراجعة مالية'
@@ -1333,6 +1357,10 @@ function LineReview({
     const systemCost=selected?.labCost;
 
     async function confirmLink(order: Order) {
+        if (otherClaimLinks(order.id).length > 0) {
+            setAlreadyClaimedConfirmation(order.id);
+            return;
+        }
         if (order.supplierId === claim.lab_id) {
             await onLink(order.id);
             return;
@@ -1442,6 +1470,11 @@ function LineReview({
                         'تفاصيل الخدمة غير متاحة'}
                 </span>
                 <div className="mt-2 flex flex-wrap gap-1.5">
+                    {otherClaimLinks(order.id).map((link) => (
+                        <ClaimsBadge key={link.lineId} tone="amber">
+                            مربوط بمطالبة {formatMonthAr(link.period)} (بند {link.lineNo})
+                        </ClaimsBadge>
+                    ))}
                     {order.supplierId !== claim.lab_id && (
                         <ClaimsBadge tone="red">معمل المطالبة {labName(claim.lab_id)} · معمل الأوردر {recordedLab(order.supplierId)}</ClaimsBadge>
                     )}
@@ -1587,6 +1620,14 @@ function LineReview({
                 {problem && (
                     <ClaimsAlertBanner tone="error" message={`${problem} · راجع استحقاق المعمل قبل القرار.`} />
                 )}
+                {selectedOtherClaims.length > 0 && (
+                    <ClaimsAlertBanner
+                        tone="warning"
+                        message={`هذا الأوردر مربوط بالفعل في ${selectedOtherClaims
+                            .map((l) => `مطالبة ${formatMonthAr(l.period)} (بند ${l.lineNo})`)
+                            .join('، ')} — تأكد أن البند ليس تكرارًا لمطالبة سابقة.`}
+                    />
+                )}
                 {isOtherLab && (
                     <ClaimsAlertBanner tone="error" message={`معمل المطالبة ${labName(claim.lab_id)} · معمل الأوردر ${recordedLab(selected.supplierId)}. راجع مرحلة الشغل قبل الربط أو اعتماد المبلغ.`} />
                 )}
@@ -1636,6 +1677,45 @@ function LineReview({
                     disabled={busy || linkLocked || Boolean(latest?.details.applyId)} onClick={()=>void confirmLink(selected)}>
                     تأكيد ربط الحالة للمراجعة
                 </button>}
+                {selected && selected.id === alreadyClaimedConfirmation && selected.id !== line.matched_order_id && (
+                    <section className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3" aria-label="تأكيد وجود الأوردر في مطالبة أخرى">
+                        <h4 className="font-bold text-amber-950">تنبيه: هذا الأوردر مربوط بالفعل بمطالبة أخرى</h4>
+                        <ul className="space-y-1 text-xs text-amber-900">
+                            {otherClaimLinks(selected.id).map((link) => (
+                                <li key={link.lineId}>
+                                    مطالبة {formatMonthAr(link.period)} · بند {link.lineNo} ·{' '}
+                                    {formatEgp(link.decidedAmount ?? link.claimedAmount)}
+                                </li>
+                            ))}
+                        </ul>
+                        <p className="text-sm text-amber-900">
+                            تأكد من أن هذا البند شغل مستقل (مثل تراي إن أو إعادة) وليس تكرارًا لنفس التكلفة.
+                        </p>
+                        <button
+                            type="button"
+                            className={claimsButtonPrimary}
+                            disabled={busy || linkLocked}
+                            onClick={async () => {
+                                setAlreadyClaimedConfirmation(undefined);
+                                if (selected.supplierId === claim.lab_id) {
+                                    await onLink(selected.id);
+                                } else {
+                                    setOtherLabConfirmation(selected.id);
+                                }
+                            }}
+                        >
+                            تأكيد الربط رغم وجوده في مطالبة أخرى
+                        </button>
+                        <button
+                            type="button"
+                            className={claimsButtonSecondary + ' mr-2'}
+                            disabled={busy}
+                            onClick={() => setAlreadyClaimedConfirmation(undefined)}
+                        >
+                            إلغاء
+                        </button>
+                    </section>
+                )}
                 {selected && selected.id===otherLabConfirmation && selected.id!==line.matched_order_id&&(
                     <section className="space-y-2 rounded-xl border border-red-200 bg-red-50 p-3" aria-label="تأكيد اختلاف المعمل">
                         <h4 className="font-bold text-red-900">أكد الربط مع معمل مختلف</h4>
