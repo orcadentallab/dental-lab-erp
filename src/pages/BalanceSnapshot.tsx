@@ -216,10 +216,10 @@ export default function BalanceSnapshotPage() {
                         totalWork += price;
                     });
                 }
-                // التسويات تضاف حتى للمرتب الثابت
-                totalWork += totalAdjCharges;
+                // التسويات تضاف حتى للمرتب الثابت (credit يزيد المستحق، charge يخصم)
+                totalWork += totalAdjCredits;
 
-                const totalPaid = entityTransactions.filter(t => t.type === 'expense').reduce((s, t) => s + (t.amount ?? 0), 0) + totalAdjCredits;
+                const totalPaid = entityTransactions.filter(t => t.type === 'expense').reduce((s, t) => s + (t.amount ?? 0), 0) + totalAdjCharges;
 
                 entities.push({
                     entityType: 'designer',

@@ -114,7 +114,8 @@ export default function AdjustmentsPanel() {
             loadData();
         } catch (error) {
             console.error(error);
-            alert('حدث خطأ أثناء الحفظ');
+            const msg = (error as { message?: string })?.message;
+            alert(msg || 'حدث خطأ أثناء الحفظ');
         }
     }
 
@@ -161,7 +162,8 @@ export default function AdjustmentsPanel() {
             alert('تم حذف القيد بنجاح');
         } catch (error) {
             console.error(error);
-            alert('حدث خطأ أثناء الحذف');
+            const msg = (error as { message?: string })?.message;
+            alert(msg || 'حدث خطأ أثناء الحذف');
         }
     }
 
@@ -491,29 +493,45 @@ export default function AdjustmentsPanel() {
                                             )
                                         )}
                                     </td>
-                                    <td className="p-4 text-sm text-gray-600">{adj.reason}</td>
+                                    <td className="p-4 text-sm text-gray-600">
+                                        {adj.reason}
+                                        {adj.lab_month_event_id && (
+                                            <span className="mt-1 inline-block rounded bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-700 border border-teal-200">
+                                                تسوية مطالبة معمل
+                                            </span>
+                                        )}
+                                    </td>
                                     <td className={`p-4 font-bold font-mono ${adj.type === 'charge' ? 'text-red-600' : 'text-green-600'}`}>
                                         {adj.amount.toLocaleString()}
                                     </td>
                                     <td className="p-4">
-                                        <div className="flex items-center gap-1">
-                                            <button
-                                                onClick={() => handleEdit(adj)}
-                                                className="p-1.5 rounded-lg text-blue-500 hover:bg-blue-50 transition-colors"
-                                                title="تعديل"
+                                        {adj.lab_month_event_id ? (
+                                            <span
+                                                className="text-xs text-gray-400"
+                                                title="يتم الإلغاء من شاشة مطالبات المعامل"
                                             >
-                                                <Pencil size={16} />
-                                            </button>
-                                            {user?.role === 'admin' && (
+                                                من مطالبات المعامل
+                                            </span>
+                                        ) : (
+                                            <div className="flex items-center gap-1">
                                                 <button
-                                                    onClick={() => handleDelete(adj.id)}
-                                                    className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 transition-colors"
-                                                    title="حذف"
+                                                    onClick={() => handleEdit(adj)}
+                                                    className="p-1.5 rounded-lg text-blue-500 hover:bg-blue-50 transition-colors"
+                                                    title="تعديل"
                                                 >
-                                                    <Trash2 size={16} />
+                                                    <Pencil size={16} />
                                                 </button>
-                                            )}
-                                        </div>
+                                                {user?.role === 'admin' && (
+                                                    <button
+                                                        onClick={() => handleDelete(adj.id)}
+                                                        className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 transition-colors"
+                                                        title="حذف"
+                                                    >
+                                                        <Trash2 size={16} />
+                                                    </button>
+                                                )}
+                                            </div>
+                                        )}
                                     </td>
                                 </tr>
                             ))}
