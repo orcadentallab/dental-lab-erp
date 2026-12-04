@@ -524,6 +524,8 @@ function ClaimReview({
         if (isFreeModify(line)) return saved.get(line.id)?.details.noCharge ? 0 : null;
         const decision = saved.get(line.id);
         if (decision?.decided_amount === 0) return 0;
+        if (equalCostLinks.has(line.id) && (!decision || decision.details.confirmedExactMatch ||
+            (decision.decision === 'query' && decision.reason === 'تم تغيير الربط؛ راجع المبلغ المقبول مرة أخرى'))) return line.claimed_amount;
         if (conflicts.has(line.id)) return null;
         if (decision) return decision.decided_amount;
         if (linkExceptions.has(line.id)) return null;
@@ -1055,7 +1057,7 @@ function ClaimReview({
                 </nav>
 
                 <div ref={lineDetailRef} className="min-w-0 scroll-mt-16 space-y-4">
-                    {active && !saved.has(active.id) && linkExceptions.get(active.id)?.map(reason=>(
+                    {active && !equalCostLinks.has(active.id) && !saved.has(active.id) && linkExceptions.get(active.id)?.map(reason=>(
                         <ClaimsAlertBanner key={reason} tone="warning" message={linkExceptionLabels[reason]} />
                     ))}
                     {active?.raw_text.voidAtSource && <>
@@ -1082,7 +1084,7 @@ function ClaimReview({
                             onExact={()=>void inspectExactMatches(active.id)}
                             latest={saved.get(active.id)}
                             busy={busy || monthLocked}
-                            conflict={conflicts.has(active.id)}
+                            conflict={conflicts.has(active.id) && !equalCostLinks.has(active.id)}
                             labName={labName}
                             onFinancialChanged={async () => setData(await loadClaim(claim))}
                             linkLocked={claim.status === 'reviewed'}
@@ -1305,7 +1307,7 @@ function LineReview({
     const [orderClaimLinks, setOrderClaimLinks] = useState<Map<string, OrderClaimLink[]>>(() => new Map());
     const [showOverride,setShowOverride] = useState(false);
     const zeroDraft=line.raw_text.unmatchedDraftAction==='zero_preview';
-    const [type, setType] = useState<DecisionType>(latest?.decision ?? (equalCostLink?'accept':zeroDraft?'adjust':'query'));
+    const [type, setType] = useState<DecisionType>(equalCostLink && latest?.decision === 'query' && latest.reason === 'تم تغيير الربط؛ راجع المبلغ المقبول مرة أخرى' ? 'accept' : latest?.decision ?? (equalCostLink?'accept':zeroDraft?'adjust':'query'));
     const [amount, setAmount] = useState(latest?.decided_amount?.toString() ?? line.claimed_amount?.toString() ?? (zeroDraft?'0':''));
     const [reason, setReason] = useState(latest?.details.confirmedExactMatch ? '' : latest?.reason ?? (line.raw_text.unmatchedDraftAction?line.raw_text.sourceWarning??'':''));
     const [action, setAction] = useState(
@@ -1495,7 +1497,7 @@ function LineReview({
         );
     }
 
-    const savedAmount = latest?.decided_amount ?? (!latest && equalCostLink ? line.claimed_amount : null);
+    const savedAmount = latest?.decided_amount ?? (defaultAcceptance ? line.claimed_amount : null);
     const savedDifference = line.claimed_amount != null && savedAmount != null ? line.claimed_amount - savedAmount : null;
     const cleanLinkedAndDecided = Boolean(linkedOrder) && !conflict && !problem && !isOtherLab &&
         (equalCostLink || (Boolean(latest) && latest?.decision !== 'query' && !hasDifference));

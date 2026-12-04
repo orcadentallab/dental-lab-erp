@@ -119,6 +119,12 @@ select (select jsonb_agg(to_jsonb(o) order by o.id) from public.orders o where o
        (select jsonb_agg(to_jsonb(f) order by f.id) from public.financial_obligations f where f.entity_id=pg_temp.ref(3)) payables,
        (select jsonb_agg(to_jsonb(a) order by a.id) from public.payment_allocations a where a.entity_id=pg_temp.ref(3)) allocations,
        (select jsonb_agg(to_jsonb(t) order by t.id) from public.transactions t where t.entity_id=pg_temp.ref(3)) payments;
+update public.lab_claim_lines set raw_text=raw_text-'externalReference' where id=pg_temp.ref(41);
+insert into public.lab_claim_lines(id,claim_id,line_no,claimed_amount,raw_text)
+    values (pg_temp.ref(59),pg_temp.ref(40),11,300,'{"patientName":"Synthetic unrelated same amount"}');
+select ok(exists(select 1 from public.lab_claim_link_exceptions(pg_temp.ref(40))
+    where line_id=pg_temp.ref(41) and reason='equal_amount_without_verified_identity'),
+    'equal price alone still requires identity confirmation before linking');
 select lives_ok($$select public.set_lab_claim_draft_match(pg_temp.ref(40),pg_temp.ref(41),null,pg_temp.ref(32),false,null)$$,
     'linking the same lab and cost records acceptance despite the service label');
 select ok(pg_temp.ref(41)=any(public.lab_claim_equal_cost_links(pg_temp.ref(40))),'linked equal-cost state is returned by a fresh read');
