@@ -1,22 +1,23 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
     AlertTriangle,
     ArrowLeftRight,
-    CalendarClock,
     CheckCircle2,
+    ChevronDown,
     Download,
     ExternalLink,
     Landmark,
     Lock,
     RotateCcw,
-    Scale,
     Unlock,
     Wallet,
     X,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { firstClaimMonth, previousClaimMonth } from '../../lib/claimMonthOverview';
 import { renderInvoiceCloseoutReport } from '../../lib/invoiceCloseoutReport';
-import type { Claim, ClaimLine } from '../../services/supabase/labClaims';
+import { labMonthReadiness } from '../../lib/labMonthReadiness';
+import { loadClaimMonthOverview, type Claim, type ClaimLine } from '../../services/supabase/labClaims';
 import {
     ClaimsAlertBanner,
     ClaimsBadge,
@@ -142,20 +143,66 @@ const monthActionLabels: Record<string, string> = {
     reverse_settlement: 'عكس التسوية',
 };
 
+const monthErrorLabels: Record<string, string> = {
+    'Finish the claim review before closing': 'أكمل مراجعة المطالبة قبل الإقفال.',
+    'Close the prior claim month first': 'أقفل شهر المطالبة الأقدم أولًا.',
+    'Reopen the later month first': 'أعد فتح الشهر الأحدث أولًا.',
+    'Close revision changed': 'تغيرت حالة الإقفال. أعد تحميل الصفحة وحاول مرة أخرى.',
+    'Settlement candidate changed': 'تغيرت البنود المتاحة للتسوية. أعد تحميل الصفحة وراجع الاختيار.',
+    'Lab, month, request key and reason required': 'أدخل سبب الإجراء.',
+};
+
+const arNumber = new Intl.NumberFormat('ar-EG');
+
+function MonthStep({ number, title, summary, done, collapsed = done, keepOpen = false, children }: {
+    number: number;
+    title: string;
+    summary?: string;
+    done: boolean;
+    collapsed?: boolean;
+    keepOpen?: boolean;
+    children: ReactNode;
+}) {
+    return (
+        <details open={!collapsed || keepOpen} className="group rounded-xl border border-surface-200 bg-white">
+            <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl px-3 py-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 sm:px-4 [&::-webkit-details-marker]:hidden">
+                <span className={`grid size-8 shrink-0 place-items-center rounded-lg text-sm font-bold ${done ? 'bg-emerald-50 text-emerald-800' : 'bg-primary-50 text-primary-800'}`}>
+                    {arNumber.format(number)}
+                </span>
+                <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-bold text-surface-900 sm:text-base">{title}</span>
+                    {summary && <span className="mt-0.5 block text-xs leading-relaxed text-surface-600">{summary}</span>}
+                </span>
+                {done && <CheckCircle2 className="size-4 shrink-0 text-emerald-700" aria-label="تم" />}
+                <ChevronDown className="size-4 shrink-0 text-surface-500 group-open:rotate-180" aria-hidden="true" />
+            </summary>
+            <div className="space-y-3 border-t border-surface-200 p-3 sm:p-4">{children}</div>
+        </details>
+    );
+}
+
 export default function LabClaimAccounting({
     claim,
+    claims,
     lab,
     lines,
+    unmatchedLines,
+    onReviewClaim,
+    onSelectMonth,
     revision,
     onLock,
     onBalance,
     view,
 }: {
     claim: Claim;
+    claims: Claim[];
     lab: string;
     lines: ClaimLine[];
+    unmatchedLines: number;
+    onReviewClaim: () => void;
+    onSelectMonth: (period: string, id?: string) => void;
     revision: object;
-    view: 'accounts' | 'month';
+    view: 'lines' | 'accounts' | 'month';
     onLock: (locked: boolean) => void;
     onBalance: (balance: { paid: number; remainder: number; allocated?: number }) => void;
 }) {
@@ -171,6 +218,8 @@ export default function LabClaimAccounting({
     const [source, setSource] = useState('');
     const [selectedSettlements, setSelectedSettlements] = useState<string[]>([]);
     const [labBalanceInput, setLabBalanceInput] = useState('');
+    const [editingBalance, setEditingBalance] = useState(false);
+    const [monthLocks, setMonthLocks] = useState<Map<string, boolean | undefined>>();
     const [moneyRequest, setMoneyRequest] = useState<{ key: string; request: MoneyRequest }>();
     const [monthRequest, setMonthRequest] = useState<{
         key: string;
@@ -180,6 +229,38 @@ export default function LabClaimAccounting({
         previewLines?: CarryItem[];
     }>();
     const { id, lab_id, period } = claim;
+    const labMonths = useMemo(() => {
+        const entries = new Map<string, Claim | undefined>();
+        for (const item of claims) {
+            if (item.lab_id === lab_id) entries.set(item.period, item);
+        }
+        const latestMonth = previousClaimMonth();
+        if (latestMonth >= firstClaimMonth && !entries.has(latestMonth + '-01')) {
+            entries.set(latestMonth + '-01', undefined);
+        }
+        return [...entries].sort(([left], [right]) => left.localeCompare(right));
+    }, [claims, lab_id]);
+    const confirmationRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (view !== 'month') return;
+        let active = true;
+        const others = labMonths.filter(([month]) => month !== period);
+        void Promise.allSettled(others.map(async ([month]) => {
+            const rows = await loadClaimMonthOverview(month.slice(0, 7));
+            return rows.find(row => row.lab_id === lab_id)?.locked;
+        })).then(results => {
+            if (active) setMonthLocks(new Map(others.map(([month], index) => {
+                const result = results[index];
+                return [month, result.status === 'fulfilled' ? result.value : undefined];
+            })));
+        });
+        return () => { active = false; };
+    }, [view, labMonths, period, lab_id]);
+
+    useEffect(() => {
+        if (view === 'month' && monthRequest) confirmationRef.current?.focus();
+    }, [view, monthRequest]);
 
     useEffect(() => {
         let active = true;
@@ -229,7 +310,10 @@ export default function LabClaimAccounting({
             setMonthRequest(undefined);
             setRefresh((version) => version + 1);
         } catch (failure) {
-            setError(failure instanceof Error ? failure.message : 'تعذر تنفيذ الإجراء.');
+            const message = failure instanceof Error ? failure.message : '';
+            setError(actionType === 'money' ? message || 'تعذر تنفيذ الإجراء.'
+                : monthErrorLabels[message] ?? (/^[\u0600-\u06ff]/.test(message) ? message
+                    : 'تعذر تنفيذ الإجراء. أعد تحميل الصفحة وراجع حالة الشهر.'));
         } finally {
             setBusy(false);
         }
@@ -326,9 +410,30 @@ export default function LabClaimAccounting({
     }
 
     const sourceChoices = moneyView.allocations.filter((item) => item.payment_id === payment);
+    const reconciliation = statement.reconciliation;
+    const ourBalance = reconciliation ? Number(reconciliation.ourBalance ?? 0) : undefined;
+    const openingDate = statement.openingDate ?? '2026-10-31';
+    const { claimDone, settlementDone, balanceEntered, difference, missing } = labMonthReadiness({
+        claimReviewed: claim.status === 'reviewed',
+        unmatchedLines,
+        settlementCandidates: statement.settlementCandidates.length,
+        ourBalance,
+        labBalanceInput,
+    });
+    const olderMonths = labMonths.filter(([month, item]) => item && month < period);
+    const priorOpen = olderMonths.find(([month]) => monthLocks?.get(month) === false);
+    const priorUnknown = olderMonths.some(([month]) => monthLocks?.get(month) === undefined);
+    const sequenceMessage = priorOpen ? `إقفال ${formatMonthAr(priorOpen[0])} أولًا` : '';
+    const closeReady = missing.length === 0 && !priorOpen && !priorUnknown;
+    const verdict = statement.locked ? 'الشهر مقفول'
+        : missing.length || sequenceMessage ? `ناقص: ${[...missing, sequenceMessage].filter(Boolean).join('، ')}`
+        : priorUnknown ? (monthLocks ? 'تعذر التحقق من إقفال الشهور السابقة' : 'جارٍ التحقق من إقفال الشهور السابقة…')
+        : 'جاهز للإقفال';
+    const closeEvent = monthHistory?.find(event => event.id === statement.closeId);
 
     return (
         <section className={claimsCardClass + ' space-y-5'} aria-label="حساب المعمل الشهري">
+            <div hidden={view !== 'accounts'} className="space-y-5">
             <header className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-100 pb-4">
                 <div className="flex items-center gap-3">
                     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary-50 text-primary-600">
@@ -392,7 +497,6 @@ export default function LabClaimAccounting({
                 </div>
             )}
 
-            <div hidden={view!=='accounts'}>
             <details
                 open
                 className="space-y-4 rounded-2xl border border-surface-200/80 bg-surface-50/40 p-4"
@@ -619,388 +723,476 @@ export default function LabClaimAccounting({
             </details>
             </div>
 
-            <div hidden={view!=='month'} className="space-y-4">
-            <div className="grid gap-3 md:grid-cols-2">
-                <details open className="space-y-3 rounded-2xl border border-surface-200/80 bg-surface-50/40 p-4">
-                    <summary className="flex cursor-pointer items-center justify-between text-sm font-bold text-surface-900">
-                        <span className="flex items-center gap-2">
-                            <CalendarClock className="h-4 w-4 text-amber-600" />
-                            بانتظار المطالبة
-                        </span>
-                        <ClaimsBadge tone={statement.pending.length > 0 ? 'amber' : 'slate'}>
-                            {statement.pending.length}
-                        </ClaimsBadge>
-                    </summary>
-                    <p className="text-xs text-surface-500">
-                        الأوردرات غير المطالب بها بعد تاريخ الافتتاح ({statement.openingDate ?? '2026-10-31'}) حسب التاريخ المحاسبي.
-                    </p>
-                    {statement.pending.length > 0 && (
-                        <ul className="space-y-1.5 text-xs">
-                            {statement.pending.map((item) => (
-                                <li
-                                    key={item.obligation_id}
-                                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-200/70 bg-white px-3 py-2"
-                                >
-                                    <div className="space-y-0.5">
-                                        <div className="flex flex-wrap items-center gap-1.5">
-                                            <bdi className="font-mono text-[11px] font-bold text-surface-700">{item.case_id}</bdi>
-                                            <span className="font-bold text-surface-900">{item.patient_name}</span>
-                                            {item.candidateLine != null && (
-                                                <span className="text-[11px] text-primary-600">
-                                                    · مرشح للبند {item.candidateLine}
-                                                </span>
-                                            )}
-                                        </div>
-                                        <div className="text-[11px] text-surface-500">
-                                            {item.doctor_name || 'بدون طبيب'} · {item.service_name || 'بدون خدمة'} · <bdi>{item.accounting_date}</bdi>
-                                        </div>
-                                    </div>
-                                    <span className="font-bold tabular-nums">{formatEgp(item.remaining)}</span>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                    {!statement.locked && (
-                        <form
-                            className="space-y-2 border-t border-surface-200/70 pt-3"
-                            onSubmit={(event) => {
-                                const form = new FormData(event.currentTarget);
-                                prepareMonth(event, 'opening_date', { openingDate: String(form.get('openingDate') ?? '') });
-                            }}
-                        >
-                            <label className="block text-xs font-semibold text-surface-700">
-                                تاريخ الرصيد الافتتاحي
-                                <input
-                                    required
-                                    name="openingDate"
-                                    type="date"
-                                    defaultValue={statement.openingDate ?? '2026-10-31'}
-                                    className={claimsFieldClass + ' mt-1'}
-                                />
-                            </label>
-                            <label className="block text-xs font-semibold text-surface-700">
-                                سبب تعديل تاريخ الافتتاح
-                                <input required name="reason" className={claimsFieldClass + ' mt-1'} />
-                            </label>
-                            <button type="submit" className={claimsButtonSecondary + ' w-full sm:w-auto'}>
-                                مراجعة الإعداد
-                            </button>
-                        </form>
-                    )}
-                </details>
+            {view === 'month' && (
+                <div dir="rtl" lang="ar" className="space-y-4">
+                    <header className="flex flex-wrap items-center justify-between gap-2">
+                        <h2 className="text-base font-bold text-surface-900 sm:text-lg">
+                            {lab} · {formatMonthAr(period)}
+                        </h2>
+                        <button type="button" className={claimsButtonSecondary} onClick={printStatement}>
+                            <Download className="size-4" aria-hidden="true" />
+                            تنزيل كشف الشهر
+                        </button>
+                    </header>
 
-                <details open className="space-y-3 rounded-2xl border border-surface-200/80 bg-surface-50/40 p-4">
-                    <summary className="flex cursor-pointer items-center justify-between text-sm font-bold text-surface-900">
-                        <span className="flex items-center gap-2">
-                            <Scale className="h-4 w-4 text-primary-600" />
-                            تسوية الأرصدة الأقدم
-                        </span>
-                        <ClaimsBadge tone={statement.settlementCandidates.length > 0 ? 'amber' : 'slate'}>
-                            {statement.settlementCandidates.length}
-                        </ClaimsBadge>
-                    </summary>
-                    <p className="text-xs text-surface-500">
-                        الأوردرات غير المسددة بتاريخ محاسبي في أو قبل {statement.openingDate ?? '2026-10-31'}.
+                    <p
+                        role="status"
+                        className={`flex items-start gap-2.5 rounded-xl border px-3 py-3 text-base font-bold leading-relaxed sm:px-4 ${
+                            statement.locked || closeReady
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-950'
+                                : 'border-amber-200 bg-amber-50 text-amber-950'
+                        }`}
+                    >
+                        {statement.locked ? <Lock className="mt-1 size-4 shrink-0" aria-hidden="true" />
+                            : closeReady ? <CheckCircle2 className="mt-1 size-4 shrink-0" aria-hidden="true" />
+                            : <AlertTriangle className="mt-1 size-4 shrink-0" aria-hidden="true" />}
+                        {verdict}
                     </p>
-                    {statement.settlementCandidates.length > 0 && (
-                        <div className="space-y-2">
-                            {!statement.locked && (
-                                <label className="flex items-center gap-2 text-xs font-semibold text-surface-700">
-                                    <input
-                                        type="checkbox"
-                                        checked={
-                                            statement.settlementCandidates.some((item) => !item.monthLocked) &&
-                                            statement.settlementCandidates
-                                                .filter((item) => !item.monthLocked)
-                                                .every((item) => selectedSettlements.includes(item.obligation_id))
-                                        }
-                                        onChange={(event) => {
-                                            if (event.target.checked) {
-                                                setSelectedSettlements(
+
+                    <nav aria-label="شهور مطالبات المعمل">
+                        <ul className="flex flex-wrap gap-2">
+                            {labMonths.map(([month, item]) => {
+                                const current = month === period;
+                                const locked = current ? statement.locked : monthLocks?.get(month);
+                                const waiting = !item ? 'بانتظار المطالبة'
+                                    : item.status !== 'reviewed' ? 'بانتظار المراجعة'
+                                    : labMonths.some(([earlier, earlierClaim]) => earlierClaim && earlier < month &&
+                                        (earlier === period ? !statement.locked : monthLocks?.get(earlier) === false))
+                                        ? 'بانتظار إقفال شهر أقدم' : '';
+                                const status = locked ? 'مقفول'
+                                    : locked === undefined && item ? (monthLocks ? 'الحالة غير متاحة' : 'جارٍ التحقق')
+                                    : waiting || 'مفتوح';
+                                return (
+                                    <li key={month}>
+                                        <button
+                                            type="button"
+                                            aria-current={current ? 'true' : undefined}
+                                            className={`flex min-h-11 flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 ${
+                                                current ? 'border-primary-300 bg-primary-50 text-primary-900' : 'border-surface-200 bg-white text-surface-700 hover:bg-surface-50'
+                                            }`}
+                                            onClick={() => { if (!current) onSelectMonth(month, item?.id); }}
+                                        >
+                                            {formatMonthAr(month)}
+                                            <ClaimsBadge tone={locked ? 'emerald' : waiting && locked !== undefined ? 'amber' : 'slate'}>
+                                                {status}
+                                            </ClaimsBadge>
+                                        </button>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    </nav>
+
+                    <div className="space-y-2.5">
+                        <MonthStep
+                            number={1}
+                            title="راجع مطالبة الشهر"
+                            summary={`المطالبة ${statement.claimed === null ? 'غير مسجلة' : formatEgp(statement.claimed)} · المستحق المقبول ${formatEgp(statement.accepted)} · المدفوع المسجل ${formatEgp(statement.paid)}`}
+                            done={statement.locked || claimDone}
+                        >
+                            <p className="text-sm text-surface-700">
+                                {statement.locked || claimDone ? 'تمت مراجعة مطالبة الشهر.'
+                                    : unmatchedLines > 0 ? `${arNumber.format(unmatchedLines)} من البنود تحتاج مطابقة أو قرارًا.`
+                                    : 'اكتملت مطابقة البنود. اعتمد المراجعة من حالة المراجعة في المطالبة.'}
+                            </p>
+                            <button type="button" className={claimsButtonSecondary} onClick={onReviewClaim}>
+                                فتح بنود المطالبة
+                            </button>
+                        </MonthStep>
+
+                        <MonthStep
+                            number={2}
+                            title="سوِّ الرصيد القديم"
+                            summary={settlementDone ? 'لا توجد بنود قديمة تنتظر التسوية'
+                                : `${arNumber.format(statement.settlementCandidates.length)} من البنود القديمة تنتظر التسوية`}
+                            done={settlementDone}
+                            collapsed={statement.locked || settlementDone}
+                        >
+                            <p className="text-sm text-surface-700">
+                                تسوية البنود القديمة تتم مرة واحدة على حساب المعمل، حتى تاريخ الافتتاح <bdi>{openingDate}</bdi>.
+                            </p>
+                            {statement.settlementCandidates.length > 0 && (
+                                <div className="space-y-2">
+                                    {!statement.locked && (
+                                        <label className="flex items-center gap-2 text-xs font-semibold text-surface-700">
+                                            <input
+                                                type="checkbox"
+                                                checked={
+                                                    statement.settlementCandidates.some((item) => !item.monthLocked) &&
                                                     statement.settlementCandidates
                                                         .filter((item) => !item.monthLocked)
-                                                        .map((item) => item.obligation_id),
-                                                );
-                                            } else {
-                                                setSelectedSettlements([]);
-                                            }
-                                        }}
-                                    />
-                                    <span>تحديد الكل (الأشهر المفتوحة)</span>
-                                </label>
-                            )}
-                            <ul className="space-y-1.5 text-xs">
-                                {statement.settlementCandidates.map((item) => {
-                                    const checked = selectedSettlements.includes(item.obligation_id);
-                                    return (
-                                        <li
-                                            key={item.obligation_id}
-                                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-200/70 bg-white px-3 py-2"
-                                        >
-                                            <label className="flex flex-1 cursor-pointer items-start gap-2">
-                                                {!statement.locked && (
-                                                    <input
-                                                        type="checkbox"
-                                                        className="mt-0.5"
-                                                        checked={checked}
-                                                        onChange={(event) => {
-                                                            setSelectedSettlements((prev) =>
-                                                                event.target.checked
-                                                                    ? [...prev, item.obligation_id]
-                                                                    : prev.filter((id) => id !== item.obligation_id),
-                                                            );
-                                                        }}
-                                                    />
-                                                )}
-                                                <div className="space-y-0.5">
-                                                    <div className="flex flex-wrap items-center gap-1.5">
-                                                        <bdi className="font-mono font-semibold text-surface-700">{item.case_id}</bdi>
-                                                        <span className="font-bold text-surface-900">{item.patient_name}</span>
-                                                        {item.monthLocked && (
-                                                            <ClaimsBadge tone="red">الشهر مقفول</ClaimsBadge>
+                                                        .every((item) => selectedSettlements.includes(item.obligation_id))
+                                                }
+                                                onChange={(event) => {
+                                                    if (event.target.checked) {
+                                                        setSelectedSettlements(
+                                                            statement.settlementCandidates
+                                                                .filter((item) => !item.monthLocked)
+                                                                .map((item) => item.obligation_id),
+                                                        );
+                                                    } else {
+                                                        setSelectedSettlements([]);
+                                                    }
+                                                }}
+                                            />
+                                            <span>تحديد الكل (الأشهر المفتوحة)</span>
+                                        </label>
+                                    )}
+                                    <ul className="space-y-1.5 text-xs">
+                                        {statement.settlementCandidates.map((item) => {
+                                            const checked = selectedSettlements.includes(item.obligation_id);
+                                            return (
+                                                <li
+                                                    key={item.obligation_id}
+                                                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-200/70 bg-white px-3 py-2"
+                                                >
+                                                    <label className="flex flex-1 cursor-pointer items-start gap-2">
+                                                        {!statement.locked && (
+                                                            <input
+                                                                type="checkbox"
+                                                                className="mt-0.5"
+                                                                checked={checked}
+                                                                onChange={(event) => {
+                                                                    setSelectedSettlements((prev) =>
+                                                                        event.target.checked
+                                                                            ? [...prev, item.obligation_id]
+                                                                            : prev.filter((id) => id !== item.obligation_id),
+                                                                    );
+                                                                }}
+                                                            />
                                                         )}
-                                                    </div>
-                                                    <div className="text-[11px] text-surface-500">
-                                                        {item.doctor_name || 'بدون طبيب'} · {item.service_name || 'بدون خدمة'} · <bdi>{item.accounting_date}</bdi>
-                                                    </div>
-                                                </div>
-                                            </label>
-                                            <span className="font-bold tabular-nums">{formatEgp(item.remaining)}</span>
-                                        </li>
-                                    );
-                                })}
-                            </ul>
-                        </div>
-                    )}
-                    {statement.settlementEntries.map((item, index) => (
-                        <p key={index} className="rounded-lg bg-white px-3 py-2 text-xs text-surface-700">
-                            <strong className="tabular-nums">{formatEgp(item.amount)}</strong> · {item.reason}
-                        </p>
-                    ))}
-                    {!statement.locked &&
-                        [
-                            ...new Map(
-                                statement.settlementEntries
-                                    .filter((item) => item.amount > 0 && !item.reversed)
-                                    .map((item) => [item.eventId, item]),
-                            ).values(),
-                        ].map((item) => (
-                            <form
-                                key={item.eventId}
-                                className="space-y-2 border-t border-surface-200/70 pt-3"
-                                onSubmit={(event) => prepareMonth(event, 'reverse_settlement', { settlementId: item.eventId })}
-                            >
-                                <label className="block text-xs font-semibold text-surface-700">
-                                    سبب عكس التسوية
-                                    <input required name="reason" className={claimsFieldClass + ' mt-1'} />
-                                </label>
-                                <button type="submit" className={claimsButtonDanger + ' w-full sm:w-auto'}>
-                                    مراجعة عكس التسوية
-                                </button>
-                            </form>
-                        ))}
-                    {!statement.locked && statement.settlementCandidates.length > 0 && (
-                        <form
-                            className="space-y-2 border-t border-surface-200/70 pt-3"
-                            onSubmit={(event) => {
-                                const chosen = statement.settlementCandidates.filter((item) =>
-                                    selectedSettlements.includes(item.obligation_id),
-                                );
-                                if (chosen.length === 0) {
-                                    event.preventDefault();
-                                    setError('اختر أوردرًا واحدًا على الأقل للتسوية.');
-                                    return;
-                                }
-                                setError('');
-                                prepareMonth(
-                                    event,
-                                    'settle',
-                                    {
-                                        items: chosen.map((item) => ({
-                                            id: item.obligation_id,
-                                            v: item.remaining,
-                                        })),
-                                    },
-                                    chosen,
-                                );
-                            }}
-                        >
-                            <label className="block text-xs font-semibold text-surface-700">
-                                سبب التسوية
-                                <input required name="reason" className={claimsFieldClass + ' mt-1'} />
-                            </label>
-                            <button
-                                type="submit"
-                                disabled={selectedSettlements.length === 0}
-                                className={claimsButtonSecondary + ' w-full sm:w-auto'}
-                            >
-                                مراجعة تسوية المحدد ({selectedSettlements.length})
-                            </button>
-                        </form>
-                    )}
-                </details>
-            </div>
-
-            {statement.reconciliation && (() => {
-                const ourBalance = Number(statement.reconciliation.ourBalance ?? 0);
-                const parsedLab = labBalanceInput.trim() === '' ? null : Number(labBalanceInput);
-                const diff = parsedLab != null && Number.isFinite(parsedLab) ? ourBalance - parsedLab : null;
-                return (
-                    <section className={claimsSubCardClass + ' space-y-3'} aria-label="مطابقة رصيد المعمل (للقراءة فقط)">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <h3 className="text-sm font-bold text-surface-900">مطابقة رصيد المعمل (للقراءة فقط)</h3>
-                            <ClaimsBadge tone="slate">
-                                بعد {statement.openingDate ?? '2026-10-31'}
-                            </ClaimsBadge>
-                        </div>
-                        <div className="grid gap-3 sm:grid-cols-3">
-                            <div className="rounded-xl border border-surface-200 bg-white p-3">
-                                <div className="text-xs text-surface-500">رصيدنا (أوردرات بعد الافتتاح)</div>
-                                <div className="mt-1 text-base font-extrabold tabular-nums text-surface-900">
-                                    {formatEgp(ourBalance)}
+                                                        <div className="space-y-0.5">
+                                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                                <bdi className="font-mono font-semibold text-surface-700">{item.case_id}</bdi>
+                                                                <span className="font-bold text-surface-900">{item.patient_name}</span>
+                                                                {item.monthLocked && (
+                                                                    <ClaimsBadge tone="red">الشهر مقفول</ClaimsBadge>
+                                                                )}
+                                                            </div>
+                                                            <div className="text-[11px] text-surface-500">
+                                                                {item.doctor_name || 'بدون طبيب'} · {item.service_name || 'بدون خدمة'} · <bdi>{item.accounting_date}</bdi>
+                                                            </div>
+                                                        </div>
+                                                    </label>
+                                                    <span className="font-bold tabular-nums">{formatEgp(item.remaining)}</span>
+                                                </li>
+                                            );
+                                        })}
+                                    </ul>
                                 </div>
-                            </div>
-                            <label className="rounded-xl border border-surface-200 bg-white p-3 text-xs text-surface-500">
-                                <span>رصيد المعمل (يُدخله المالك)</span>
-                                <input
-                                    type="number"
-                                    step="0.01"
-                                    placeholder="0.00"
-                                    value={labBalanceInput}
-                                    onChange={(event) => setLabBalanceInput(event.target.value)}
-                                    className={claimsFieldClass + ' mt-1'}
-                                />
-                            </label>
-                            <div className="rounded-xl border border-surface-200 bg-white p-3">
-                                <div className="text-xs text-surface-500">الفرق (رصيدنا - المعمل)</div>
-                                <div
-                                    className={`mt-1 text-base font-extrabold tabular-nums ${
-                                        diff === null
-                                            ? 'text-surface-400'
-                                            : diff === 0
-                                              ? 'text-emerald-700'
-                                              : 'text-amber-700'
-                                    }`}
+                            )}
+                            {statement.settlementEntries.map((item) => (
+                                <p key={item.eventId + item.id} className="rounded-lg bg-white px-3 py-2 text-xs text-surface-700">
+                                    <strong className="tabular-nums">{formatEgp(item.amount)}</strong> · {item.reason}{item.reversed && ' · معكوسة'}
+                                </p>
+                            ))}
+                            {!statement.locked &&
+                                [
+                                    ...new Map(
+                                        statement.settlementEntries
+                                            .filter((item) => item.amount > 0 && !item.reversed)
+                                            .map((item) => [item.eventId, item]),
+                                    ).values(),
+                                ].map((item) => (
+                                    <form
+                                        key={item.eventId}
+                                        className="space-y-2 border-t border-surface-200/70 pt-3"
+                                        onSubmit={(event) => prepareMonth(event, 'reverse_settlement', { settlementId: item.eventId })}
+                                    >
+                                        <label className="block text-xs font-semibold text-surface-700">
+                                            سبب عكس التسوية
+                                            <input required name="reason" className={claimsFieldClass + ' mt-1'} />
+                                        </label>
+                                        <button type="submit" className={claimsButtonDanger + ' w-full sm:w-auto'}>
+                                            مراجعة عكس التسوية
+                                        </button>
+                                    </form>
+                                ))}
+                            {!statement.locked && statement.settlementCandidates.length > 0 && (
+                                <form
+                                    className="space-y-2 border-t border-surface-200/70 pt-3"
+                                    onSubmit={(event) => {
+                                        const chosen = statement.settlementCandidates.filter((item) =>
+                                            selectedSettlements.includes(item.obligation_id),
+                                        );
+                                        if (chosen.length === 0) {
+                                            event.preventDefault();
+                                            setError('اختر طلبًا واحدًا على الأقل للتسوية.');
+                                            return;
+                                        }
+                                        setError('');
+                                        prepareMonth(
+                                            event,
+                                            'settle',
+                                            {
+                                                items: chosen.map((item) => ({
+                                                    id: item.obligation_id,
+                                                    v: item.remaining,
+                                                })),
+                                            },
+                                            chosen,
+                                        );
+                                    }}
                                 >
-                                    {diff === null ? '—' : formatEgp(diff)}
-                                </div>
-                            </div>
-                        </div>
+                                    <label className="block text-xs font-semibold text-surface-700">
+                                        سبب التسوية
+                                        <input required name="reason" className={claimsFieldClass + ' mt-1'} />
+                                    </label>
+                                    <button
+                                        type="submit"
+                                        disabled={selectedSettlements.length === 0}
+                                        className={claimsButtonSecondary + ' w-full sm:w-auto'}
+                                    >
+                                        مراجعة تسوية المحدد ({selectedSettlements.length})
+                                    </button>
+                                </form>
+                            )}
+                            {!statement.locked && (
+                                <details className={claimsSubCardClass + ' space-y-2'}>
+                                    <summary className="cursor-pointer text-sm font-semibold">تعديل تاريخ الافتتاح</summary>
+                                    <form
+                                        className="space-y-2 border-t border-surface-200/70 pt-3"
+                                        onSubmit={(event) => {
+                                            const form = new FormData(event.currentTarget);
+                                            prepareMonth(event, 'opening_date', { openingDate: String(form.get('openingDate') ?? '') });
+                                        }}
+                                    >
+                                        <label className="block text-xs font-semibold text-surface-700">
+                                            تاريخ الرصيد الافتتاحي
+                                            <input
+                                                required
+                                                name="openingDate"
+                                                type="date"
+                                                defaultValue={statement.openingDate ?? '2026-10-31'}
+                                                className={claimsFieldClass + ' mt-1'}
+                                            />
+                                        </label>
+                                        <label className="block text-xs font-semibold text-surface-700">
+                                            سبب تعديل تاريخ الافتتاح
+                                            <input required name="reason" className={claimsFieldClass + ' mt-1'} />
+                                        </label>
+                                        <button type="submit" className={claimsButtonSecondary + ' w-full sm:w-auto'}>
+                                            مراجعة الإعداد
+                                        </button>
+                                    </form>
+                                </details>
+                            )}
+                        </MonthStep>
 
-                        {statement.reconciliation.olderBalance > 0 && (
-                            <ClaimsAlertBanner
-                                tone="warning"
-                                message={`يوجد رصيد غير مسوّى قبل أو في ${statement.openingDate ?? '2026-10-31'} بقيمة ${formatEgp(statement.reconciliation.olderBalance)}.`}
-                            />
-                        )}
-
-                        {statement.reconciliation.unpaidAfterOpening.length > 0 && (
-                            <div className="space-y-1.5">
-                                <div className="text-xs font-bold text-surface-700">
-                                    الأوردرات غير المسددة بعد تاريخ الافتتاح ({statement.reconciliation.unpaidAfterOpening.length})
-                                </div>
-                                <ul className="space-y-1.5 text-xs">
-                                    {statement.reconciliation.unpaidAfterOpening.map((item) => (
-                                        <li
-                                            key={item.obligation_id}
-                                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-200/70 bg-white px-3 py-2"
-                                        >
-                                            <div className="space-y-0.5">
-                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                    <bdi className="font-mono font-semibold text-surface-700">{item.case_id}</bdi>
-                                                    <span className="font-bold text-surface-900">{item.patient_name}</span>
-                                                    <ClaimsBadge tone={item.in_claim ? 'emerald' : 'amber'}>
-                                                        {item.in_claim ? 'مرتبط بمطالبة' : 'بانتظار المطالبة'}
-                                                    </ClaimsBadge>
-                                                </div>
-                                                <div className="text-[11px] text-surface-500">
-                                                    {item.doctor_name || 'بدون طبيب'} · {item.service_name || 'بدون خدمة'} · <bdi>{item.accounting_date}</bdi>
-                                                </div>
+                        <MonthStep
+                            number={3}
+                            title="قارن رصيدنا برصيد المعمل"
+                            summary={statement.locked ? undefined
+                                : difference === 0 ? 'الرصيدان متطابقان'
+                                : balanceEntered ? 'راجع الفرق في الرصيد' : 'أدخل رصيد المعمل من كشف حسابه'}
+                            done={difference === 0}
+                            collapsed={statement.locked || difference === 0}
+                            keepOpen={editingBalance}
+                        >
+                            {reconciliation ? (
+                                <>
+                                    <p className="text-sm text-surface-700">رصيد الحساب بعد تاريخ الافتتاح <bdi>{openingDate}</bdi>.</p>
+                                    <dl className="grid gap-2 sm:grid-cols-3">
+                                        <ClaimsMetricTile label="رصيدنا" value={<bdi>{formatEgp(ourBalance)}</bdi>} />
+                                        {!statement.locked && (
+                                            <div className="rounded-xl border border-surface-200 p-3">
+                                                <dt><label htmlFor="closing-lab-balance" className="text-xs font-semibold text-surface-700">رصيد المعمل من كشف حسابه</label></dt>
+                                                <dd>
+                                                    <input
+                                                        id="closing-lab-balance"
+                                                        type="number"
+                                                        step="0.01"
+                                                        inputMode="decimal"
+                                                        placeholder="أدخل الرصيد"
+                                                        value={labBalanceInput}
+                                                        onChange={(event) => setLabBalanceInput(event.target.value)}
+                                                        onFocus={() => setEditingBalance(true)}
+                                                        onBlur={() => setEditingBalance(false)}
+                                                        className={claimsFieldClass + ' mt-1'}
+                                                    />
+                                                </dd>
                                             </div>
-                                            <span className="font-bold tabular-nums">{formatEgp(item.remaining)}</span>
-                                        </li>
-                                    ))}
-                                </ul>
-                            </div>
-                        )}
-
-                        {statement.reconciliation.payments.length > 0 && (
-                            <div className="space-y-1.5">
-                                <div className="text-xs font-bold text-surface-700">
-                                    الدفعات المؤثرة على المطابقة ({statement.reconciliation.payments.length})
-                                </div>
-                                <ul className="space-y-1.5 text-xs">
-                                    {statement.reconciliation.payments.map((pay) => (
-                                        <li
-                                            key={pay.id}
-                                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-200/70 bg-white px-3 py-2"
-                                        >
-                                            <div className="space-y-0.5">
-                                                <div className="font-bold text-surface-900">
-                                                    <bdi>{pay.date}</bdi> · {pay.description || pay.id}
-                                                </div>
-                                                <div className="text-[11px] text-surface-500">
-                                                    مخصص لما بعد الافتتاح: {formatEgp(pay.allocated_after)} · للأقدم: {formatEgp(pay.allocated_older)} · غير مخصص: {formatEgp(pay.unallocated)}
-                                                </div>
+                                        )}
+                                        {!statement.locked && (
+                                            <ClaimsMetricTile
+                                                label="الفرق"
+                                                value={difference === null ? <span className="text-sm">أدخل رصيد المعمل من كشف حسابه</span>
+                                                    : <bdi>{formatEgp(difference)}</bdi>}
+                                                tone={difference === 0 ? 'emerald' : difference === null ? 'slate' : 'amber'}
+                                            />
+                                        )}
+                                    </dl>
+                                    {(statement.pending.length > 0 || reconciliation.unpaidAfterOpening.length > 0 || reconciliation.payments.length > 0) && (
+                                    <details className={claimsSubCardClass + ' space-y-3'}>
+                                        <summary className="cursor-pointer text-sm font-semibold">تفاصيل رصيد الحساب</summary>
+                                        {statement.pending.length > 0 && (
+                                            <div className="space-y-1.5">
+                                                <h4 className="text-xs font-bold">طلبات تنتظر المطالبة</h4>
+                                                <ul className="space-y-1.5 text-xs">
+                                                    {statement.pending.map((item) => (
+                                                        <li
+                                                            key={item.obligation_id}
+                                                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-200/70 bg-white px-3 py-2"
+                                                        >
+                                                            <div className="space-y-0.5">
+                                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                                    <bdi className="font-mono text-[11px] font-bold text-surface-700">{item.case_id}</bdi>
+                                                                    <span className="font-bold text-surface-900">{item.patient_name}</span>
+                                                                    {item.candidateLine != null && (
+                                                                        <span className="text-[11px] text-primary-600">
+                                                                            · مرشح للبند {item.candidateLine}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                                <div className="text-[11px] text-surface-500">
+                                                                    {item.doctor_name || 'بدون طبيب'} · {item.service_name || 'بدون خدمة'} · <bdi>{item.accounting_date}</bdi>
+                                                                </div>
+                                                            </div>
+                                                            <span className="font-bold tabular-nums">{formatEgp(item.remaining)}</span>
+                                                        </li>
+                                                    ))}
+                                                </ul>
                                             </div>
-                                            <span className="font-bold tabular-nums">{formatEgp(pay.amount)}</span>
-                                        </li>
-                                    ))}
-                                </ul>
-                            </div>
-                        )}
-                    </section>
-                );
-            })()}
+                                        )}
+                                        {reconciliation.unpaidAfterOpening.length > 0 && (
+                                            <div className="space-y-1.5">
+                                                <div className="text-xs font-bold text-surface-700">
+                                                    الطلبات غير المسددة بعد تاريخ الافتتاح ({reconciliation.unpaidAfterOpening.length})
+                                                </div>
+                                                <ul className="space-y-1.5 text-xs">
+                                                    {reconciliation.unpaidAfterOpening.map((item) => (
+                                                        <li
+                                                            key={item.obligation_id}
+                                                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-200/70 bg-white px-3 py-2"
+                                                        >
+                                                            <div className="space-y-0.5">
+                                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                                    <bdi className="font-mono font-semibold text-surface-700">{item.case_id}</bdi>
+                                                                    <span className="font-bold text-surface-900">{item.patient_name}</span>
+                                                                    <ClaimsBadge tone={item.in_claim ? 'emerald' : 'amber'}>
+                                                                        {item.in_claim ? 'مرتبط بمطالبة' : 'بانتظار المطالبة'}
+                                                                    </ClaimsBadge>
+                                                                </div>
+                                                                <div className="text-[11px] text-surface-500">
+                                                                    {item.doctor_name || 'بدون طبيب'} · {item.service_name || 'بدون خدمة'} · <bdi>{item.accounting_date}</bdi>
+                                                                </div>
+                                                            </div>
+                                                            <span className="font-bold tabular-nums">{formatEgp(item.remaining)}</span>
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            </div>
+                                        )}
 
-            {(!statement.locked || statement.closeId) && (
-                <form
-                    className={claimsSubCardClass + ' flex flex-col gap-3 sm:flex-row sm:items-end'}
-                    onSubmit={(event) =>
-                        prepareMonth(
-                            event,
-                            statement.locked ? 'reopen' : 'close',
-                            statement.closeId ? { closeId: statement.closeId } : {},
-                        )
-                    }
-                >
-                    <label className="flex-1 text-xs font-semibold text-surface-700">
-                        {statement.locked ? 'سبب عكس الإقفال' : 'سبب إقفال الشهر'}
-                        <input
-                            required
-                            name="reason"
-                            placeholder={statement.locked ? 'سبب إعادة فتح الشهر...' : 'مثال: اكتمال مراجعة وسداد الشهر'}
-                            className={claimsFieldClass + ' mt-1'}
-                        />
-                    </label>
-                    <button
-                        type="submit"
-                        className={(statement.locked ? claimsButtonDanger : claimsButtonPrimary) + ' w-full sm:w-auto'}
-                    >
-                        {statement.locked ? <Unlock className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
-                        <span>{statement.locked ? 'مراجعة إعادة الفتح' : 'مراجعة إقفال الشهر'}</span>
-                    </button>
-                </form>
+                                        {reconciliation.payments.length > 0 && (
+                                            <div className="space-y-1.5">
+                                                <div className="text-xs font-bold text-surface-700">
+                                                    الدفعات المؤثرة على المطابقة ({reconciliation.payments.length})
+                                                </div>
+                                                <ul className="space-y-1.5 text-xs">
+                                                    {reconciliation.payments.map((pay) => (
+                                                        <li
+                                                            key={pay.id}
+                                                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-200/70 bg-white px-3 py-2"
+                                                        >
+                                                            <div className="space-y-0.5">
+                                                                <div className="font-bold text-surface-900">
+                                                                    <bdi>{pay.date}</bdi> · {pay.description || 'دفعة مسجلة'}
+                                                                </div>
+                                                                <div className="text-[11px] text-surface-500">
+                                                                    مخصص لما بعد الافتتاح: {formatEgp(pay.allocated_after)} · للأقدم: {formatEgp(pay.allocated_older)} · غير مخصص: {formatEgp(pay.unallocated)}
+                                                                </div>
+                                                            </div>
+                                                            <span className="font-bold tabular-nums">{formatEgp(pay.amount)}</span>
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            </div>
+                                        )}
+                                    </details>
+                                    )}
+                                </>
+                            ) : <p className="text-sm text-surface-700">تعذر تحميل رصيدنا.</p>}
+                        </MonthStep>
+
+                        <MonthStep
+                            number={4}
+                            title="أقفل الشهر"
+                            summary={statement.locked ? (closeEvent ? `السبب: ${closeEvent.reason}` : 'تم إقفال الشهر')
+                                : closeReady ? 'أدخل سبب الإقفال للمراجعة' : 'أكمل خطوات المراجعة'}
+                            done={statement.locked}
+                        >
+                            <p className="text-sm text-surface-700">الإقفال يؤكد المستحق بعد مراجعة مطالبة الشهر. السداد مستقل عن الإقفال.</p>
+                            {!statement.locked && priorOpen && (
+                                <button type="button" className={claimsButtonSecondary} onClick={() => onSelectMonth(priorOpen[0], priorOpen[1]?.id)}>
+                                    افتح {formatMonthAr(priorOpen[0])} لمراجعته
+                                </button>
+                            )}
+                            {!statement.locked && !priorOpen && priorUnknown && (
+                                <p className="text-sm text-surface-700">
+                                    {monthLocks ? 'تعذر التحقق من الشهور السابقة. أعد تحميل الصفحة للمحاولة مرة أخرى.'
+                                        : 'جارٍ التحقق من إقفال الشهور السابقة…'}
+                                </p>
+                            )}
+                            {(!statement.locked || statement.closeId) && (
+                                <form
+                                    className="flex flex-col gap-3 sm:flex-row sm:items-end"
+                                    onSubmit={(event) => {
+                                        if (!statement.locked && !closeReady) {
+                                            event.preventDefault();
+                                            return;
+                                        }
+                                        prepareMonth(
+                                            event,
+                                            statement.locked ? 'reopen' : 'close',
+                                            statement.closeId ? { closeId: statement.closeId } : {},
+                                        );
+                                    }}
+                                >
+                                    <label className="min-w-0 flex-1 text-xs font-semibold text-surface-700">
+                                        {statement.locked ? 'سبب إعادة فتح الشهر' : 'سبب إقفال الشهر'}
+                                        <input
+                                            required
+                                            name="reason"
+                                            disabled={busy || (!statement.locked && !closeReady)}
+                                            placeholder={statement.locked ? undefined : 'مثال: راجعت المطالبة وتأكدت من المستحق'}
+                                            className={claimsFieldClass + ' mt-1'}
+                                        />
+                                    </label>
+                                    <button
+                                        type="submit"
+                                        disabled={busy || (!statement.locked && !closeReady)}
+                                        className={(statement.locked ? claimsButtonDanger : claimsButtonPrimary) + ' w-full sm:w-auto'}
+                                    >
+                                        {statement.locked ? <Unlock className="size-4" aria-hidden="true" /> : <Lock className="size-4" aria-hidden="true" />}
+                                        {statement.locked ? 'مراجعة إعادة الفتح' : 'مراجعة إقفال الشهر'}
+                                    </button>
+                                </form>
+                            )}
+                        </MonthStep>
+                    </div>
+
+                    <details className={claimsSubCardClass}>
+                        <summary className="cursor-pointer text-sm font-bold">سجل الشهر</summary>
+                        {monthHistory === undefined ? <p className="text-sm">تعذر تحميل سجل الشهر.</p>
+                            : !monthHistory.length ? <p className="text-sm">لا توجد إجراءات مسجلة.</p>
+                            : <ul className="divide-y divide-surface-200">
+                                {monthHistory.map(event=><li key={event.id} className="py-2 text-sm">
+                                    <strong>{monthActionLabels[event.kind] ?? 'إجراء مسجل'}</strong>
+                                    <time className="mr-2 text-xs" dateTime={event.occurred_at}>
+                                        {new Date(event.occurred_at).toLocaleString('ar-EG',{timeZone:'Africa/Cairo'})}
+                                    </time>
+                                    <p>{event.reason}</p>
+                                </li>)}
+                            </ul>}
+                    </details>
+                </div>
             )}
-
-            <section className={claimsSubCardClass} aria-label="سجل الشهر">
-                <h3 className="text-sm font-bold">سجل الشهر</h3>
-                {monthHistory === undefined ? <p className="text-sm">تعذر تحميل سجل الشهر.</p>
-                    : !monthHistory.length ? <p className="text-sm">لا توجد إجراءات مسجلة.</p>
-                    : <ul className="divide-y divide-surface-200">
-                        {monthHistory.map(event=><li key={event.id} className="py-2 text-sm">
-                            <strong>{monthActionLabels[event.kind]??event.kind}</strong>
-                            <time className="mr-2 text-xs" dateTime={event.occurred_at}>
-                                {new Date(event.occurred_at).toLocaleString('ar-EG',{timeZone:'Africa/Cairo'})}
-                            </time>
-                            <p>{event.reason}</p>
-                        </li>)}
-                    </ul>}
-            </section>
-            </div>
 
             {(moneyRequest || monthRequest) && (
                 <div
+                    ref={confirmationRef}
+                    tabIndex={-1}
                     role="alertdialog"
                     aria-label="تأكيد الإجراء المالي"
                     className="space-y-3 rounded-2xl border-2 border-amber-300 bg-amber-50/90 p-4"
@@ -1023,7 +1215,7 @@ export default function LabClaimAccounting({
                     {monthRequest?.action === 'settle' && monthRequest.previewLines && (
                         <div className="space-y-1.5 rounded-xl border border-amber-200 bg-white p-3 text-xs text-surface-800">
                             <div className="font-bold text-amber-950">
-                                معاينة الكتابة (تحديث <bdi>financial_obligations</bdi> وتسجيل <bdi>lab_month_settlement_entries</bdi>):
+                                البنود التي ستتم تسويتها
                             </div>
                             <ul className="space-y-1">
                                 {monthRequest.previewLines.map((line) => (
@@ -1036,7 +1228,7 @@ export default function LabClaimAccounting({
                                 ))}
                             </ul>
                             <div className="flex items-center justify-between border-t border-surface-200 pt-1.5 font-bold">
-                                <span>الإجمالي ({monthRequest.previewLines.length} أوردر)</span>
+                                <span>الإجمالي ({arNumber.format(monthRequest.previewLines.length)} طلب)</span>
                                 <span className="tabular-nums">
                                     {formatEgp(monthRequest.previewLines.reduce((sum, item) => sum + Number(item.remaining), 0))}
                                 </span>
@@ -1059,7 +1251,7 @@ export default function LabClaimAccounting({
                         <button
                             type="button"
                             className={claimsButtonPrimary + ' w-full sm:w-auto'}
-                            disabled={busy}
+                            disabled={busy || (monthRequest?.action === 'close' && (!closeReady || statement.locked))}
                             onClick={() => void confirm(moneyRequest ? 'money' : 'month')}
                         >
                             <CheckCircle2 className="h-4 w-4" />

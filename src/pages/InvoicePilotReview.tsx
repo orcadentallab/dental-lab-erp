@@ -214,8 +214,10 @@ export default function InvoicePilotReview() {
     }, []);
 
     const claim = claims.find((item) => item.id === selected);
-    function setSelected(id: string) {
+    function setSelected(id: string, showClosing = false) {
         const next = new URLSearchParams(params);
+        if (showClosing) next.set('tab', 'month');
+        else next.delete('tab');
         if (id) next.set('claim', id);
         else {
             next.delete('claim');
@@ -280,6 +282,12 @@ export default function InvoicePilotReview() {
                 <ClaimReview
                     key={claim.id}
                     claim={claim}
+                    claims={claims}
+                    initialTab={params.get('tab') === 'month' ? 'month' : 'lines'}
+                    onSelectMonth={(period, id) => {
+                        setSelected(id ?? '', Boolean(id));
+                        if (!id) setMonth(period.slice(0, 7));
+                    }}
                     lab={labName(claim.lab_id)}
                     labName={labName}
                     onStatus={(status) =>
@@ -345,11 +353,17 @@ export default function InvoicePilotReview() {
 
 function ClaimReview({
     claim,
+    claims,
+    initialTab,
+    onSelectMonth,
     lab,
     labName,
     onStatus,
 }: {
     claim: Claim;
+    claims: Claim[];
+    initialTab: ClaimReviewTab;
+    onSelectMonth: (period: string, id?: string) => void;
     lab: string;
     labName: (id: string) => string;
     onStatus: (status: Claim['status']) => void;
@@ -367,7 +381,7 @@ function ClaimReview({
     const [groupMode, setGroupMode] = useState(false);
     const [showCostPreview, setShowCostPreview] = useState(false);
     const [monthLocked, setMonthLocked] = useState(false);
-    const [tab,setTab] = useState<ClaimReviewTab>('lines');
+    const [tab,setTab] = useState<ClaimReviewTab>(initialTab);
     const [claimBalance, setClaimBalance] = useState<{ paid: number; remainder: number; allocated?: number }>();
     const [suggestedChoice, setSuggestedChoice] = useState<{ lineId: string; orderId: string }>();
     const [showStickySummary, setShowStickySummary] = useState(false);
@@ -1205,10 +1219,20 @@ function ClaimReview({
             <div hidden={tab==='lines'} id={'claim-panel-'+(tab==='month'?'month':'accounts')} role="tabpanel" aria-labelledby={'claim-tab-'+(tab==='month'?'month':'accounts')}>
             <LabClaimAccounting
                 claim={claim}
+                claims={claims}
                 lab={lab}
                 lines={data.lines}
+                unmatchedLines={pending.length}
+                onSelectMonth={onSelectMonth}
+                onReviewClaim={() => {
+                    setSearch('');
+                    setActiveGroup([]);
+                    setFilter(pending.length ? 'pending' : 'all');
+                    setTab('lines');
+                    document.getElementById('claim-tab-lines')?.focus();
+                }}
                 revision={data}
-                view={tab==='month'?'month':'accounts'}
+                view={tab}
                 onLock={setMonthLocked}
                 onBalance={setClaimBalance}
             />

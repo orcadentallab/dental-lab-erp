@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { labMonthReadiness } from '../../src/lib/labMonthReadiness';
+
+const reviewedMonth = {
+    claimReviewed: true,
+    unmatchedLines: 0,
+    settlementCandidates: 0,
+    ourBalance: 1250.5,
+    labBalanceInput: '1250.50',
+};
+
+describe('lab month readiness', () => {
+    it('can close a reviewed month with an outstanding balance', () => {
+        expect(labMonthReadiness(reviewedMonth)).toMatchObject({
+            claimDone: true, settlementDone: true, difference: 0, missing: [],
+        });
+    });
+
+    it('lists each unresolved check once', () => {
+        expect(labMonthReadiness({
+            ...reviewedMonth, claimReviewed: false, unmatchedLines: 2, settlementCandidates: 1, labBalanceInput: '1000',
+        })).toMatchObject({
+            difference: 250.5,
+            missing: ['مطابقة بنود المطالبة', 'تسوية الرصيد القديم', 'تصفير فرق الرصيد'],
+        });
+    });
+
+    it('requires the existing reviewed status after all lines are matched', () => {
+        expect(labMonthReadiness({ ...reviewedMonth, claimReviewed: false }).missing).toEqual(['اعتماد مراجعة المطالبة']);
+    });
+
+    it('reports missing input without calculating a difference and accepts an explicitly entered zero', () => {
+        expect(labMonthReadiness({ ...reviewedMonth, ourBalance: 0, labBalanceInput: '' })).toMatchObject({
+            balanceEntered: false, difference: null, missing: ['إدخال رصيد المعمل'],
+        });
+        expect(labMonthReadiness({ ...reviewedMonth, ourBalance: 0, labBalanceInput: '0' }).missing).toEqual([]);
+    });
+});
