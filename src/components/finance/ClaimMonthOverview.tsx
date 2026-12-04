@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CheckCircle2 } from 'lucide-react';
 import { loadClaimMonthOverview } from '../../services/supabase/labClaims';
 import { loadClaimUploads, loadReconciliationAlerts, type LabReconciliationAlert } from '../../services/supabase/labCaseReconciliation';
 import { claimMonthStatus, claimMonthTotals, firstClaimMonth, isClaimOverdue, type MonthLabSummary } from '../../lib/claimMonthOverview';
@@ -95,21 +96,28 @@ export default function ClaimMonthOverview({month,onMonth,onOpen,onCreate,labs}:
                     {rows.map(row=>{
                         const hasClaim=Boolean(row.claim_id&&uploads.has(row.claim_id));
                         const completed=!hasClaim && row.work_count>0 && !data?.alerts.some(alert=>alert.lab_id===row.lab_id&&alert.period.slice(0,7)===month);
-                        const meta=completed&&!row.locked?{label:'تمت مطابقة الحالات',tone:'emerald' as const}:labels[claimMonthStatus(row)];
+                        const meta=row.locked
+                            ? {label:!hasClaim?'تمت المطابقة والإقفال':'مكتمل ومقفول',tone:'emerald' as const}
+                            : completed
+                              ? {label:'متطابق مع الدفعات · بانتظار الاعتماد',tone:'blue' as const}
+                              : labels[claimMonthStatus(row)];
                         const open=selected?.labId===row.lab_id&&selected.month===month;
                         return <li key={row.lab_id} className="space-y-3 py-3">
                             <div className="flex flex-wrap items-center justify-between gap-3">
                                 <div>
-                                    <strong>{row.lab_name}</strong>
+                                    <div className="flex items-center gap-1.5">
+                                        {row.locked && <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden="true" />}
+                                        <strong>{row.lab_name}</strong>
+                                    </div>
                                     <div className="mt-1 flex flex-wrap gap-2">
-                                        <ClaimsBadge tone={meta.tone}>{meta.label}</ClaimsBadge>
+                                        <ClaimsBadge tone={meta.tone} icon={row.locked ? <CheckCircle2 className="h-3.5 w-3.5" /> : undefined}>{meta.label}</ClaimsBadge>
                                         {!completed&&isClaimOverdue(row,month)&&<ClaimsBadge tone="amber">فات موعد المطالبة · {row.work_count} حالة</ClaimsBadge>}
                                     </div>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-2 text-sm">
                                     {hasClaim && <span>المتبقي {formatEgp(row.remaining)}</span>}
                                     {!hasClaim&&<button type="button" className={claimsButtonSecondary} aria-expanded={open}
-                                        onClick={()=>setSelected({labId:row.lab_id,month})}>مطابقة الحالات</button>}
+                                        onClick={()=>setSelected(open?undefined:{labId:row.lab_id,month})}>{row.locked?'عرض الحالات':'مطابقة الحالات'}</button>}
                                     <button type="button" className={claimsButtonSecondary} disabled={!row.claim_id&&row.locked}
                                         onClick={()=>row.claim_id?onOpen(row.claim_id):onCreate(row.lab_id)}>
                                         {hasClaim?'فتح المطالبة':row.claim_id?'متابعة رفع المطالبة':'رفع مطالبة'}
@@ -117,7 +125,7 @@ export default function ClaimMonthOverview({month,onMonth,onOpen,onCreate,labs}:
                                 </div>
                             </div>
                             {open&&!hasClaim&&<LabCaseReconciliation key={row.lab_id+month}
-                                scope={{labId:row.lab_id,month,history:false}} lab={row.lab_name} onChanged={refresh}/>}
+                                scope={{labId:row.lab_id,month,history:false}} lab={row.lab_name} locked={row.locked} onChanged={refresh}/>}
                         </li>;
                     })}
                 </ul>

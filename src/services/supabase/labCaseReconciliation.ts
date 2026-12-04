@@ -123,3 +123,57 @@ export async function applyCaseAction(scope: CaseScope, request: CaseRequest, pr
     });
     if (error) throw error;
 }
+
+export type LabMonthCloseEvent = {
+    id: string;
+    kind: 'close' | 'reopen';
+    reason: string;
+    occurred_at: string;
+};
+
+export async function loadLabMonthCloseEvent(labId: string, month: string): Promise<LabMonthCloseEvent | null> {
+    const { data, error } = await supabase
+        .from('lab_month_events')
+        .select('id,kind,reason,occurred_at')
+        .eq('lab_id', labId)
+        .eq('period', month + '-01')
+        .in('kind', ['close', 'reopen'])
+        .order('occurred_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+    if (error) throw error;
+    return data && data.kind === 'close' ? (data as LabMonthCloseEvent) : null;
+}
+
+export async function closeLabReconciliationMonth(labId: string, month: string, key: string, reason: string): Promise<string> {
+    const { data, error } = await supabase.rpc('lab_month_action', {
+        p_lab: labId,
+        p_period: month + '-01',
+        p_key: key,
+        p_action: 'close',
+        p_reason: reason,
+        p_data: {},
+    });
+    if (error) throw error;
+    return String(data ?? key);
+}
+
+export async function reopenLabReconciliationMonth(
+    labId: string,
+    month: string,
+    key: string,
+    closeId: string,
+    reason: string,
+): Promise<string> {
+    const { data, error } = await supabase.rpc('lab_month_action', {
+        p_lab: labId,
+        p_period: month + '-01',
+        p_key: key,
+        p_action: 'reopen',
+        p_reason: reason,
+        p_data: { closeId },
+    });
+    if (error) throw error;
+    return String(data ?? key);
+}
