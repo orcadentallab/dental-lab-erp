@@ -57,8 +57,10 @@ export function UnmatchedClaimOrders({claimId,orders,locked,onChanged}:{
         {!orders.length&&!records.length&&<p className="mt-2 text-sm">لا توجد أوردرات غير مرتبطة في هذا العرض.</p>}
         <ul className="divide-y divide-surface-100">
             {orders.map(row=><li key={row.orderId} className="space-y-2 py-3">
-                <div className="flex flex-wrap gap-2 text-sm">
-                    <bdi>{row.caseId}</bdi><bdi>{row.date}</bdi><span>{formatEgp(row.cost)}</span>
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <bdi className="font-mono text-xs text-surface-600">{row.caseId}</bdi>
+                    {row.patientName && <span className="font-semibold text-surface-900">{row.patientName}</span>}
+                    <bdi>{row.date}</bdi><span>{formatEgp(row.cost)}</span>
                     {row.carriedForward&&<ClaimsBadge tone="blue">مرحّل من المطالبة السابقة</ClaimsBadge>}
                     {row.hasCandidate&&<ClaimsBadge tone="amber">له مرشح لم يُربط</ClaimsBadge>}
                 </div>

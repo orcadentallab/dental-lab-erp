@@ -67,13 +67,33 @@ export interface ClaimSuggestionLine {
 }
 export interface ClaimSuggestionSnapshot {
     generation:number|null; generatedAt:string|null; dismissed:Record<string,number>; lines:ClaimSuggestionLine[];
-    unclaimed:{orderId:string;caseId:string;date:string;cost:number|null;carriedForward?:boolean;hasCandidate?:boolean}[];
+    unclaimed:{orderId:string;caseId:string;date:string;cost:number|null;carriedForward?:boolean;hasCandidate?:boolean;patientName?:string|null}[];
 }
 
 export async function readClaimSuggestions(claimId:string):Promise<ClaimSuggestionSnapshot|null> {
     const {data,error}=await supabase.rpc('get_lab_claim_suggestions',{p_claim:claimId});
     if(error) throw error;
-    return data;
+    const snapshot = data as ClaimSuggestionSnapshot | null;
+    if (!snapshot?.unclaimed?.length) return snapshot;
+    const missingIds = Array.from(
+        new Set(snapshot.unclaimed.filter((item) => item.patientName == null).map((item) => item.orderId)),
+    );
+    if (!missingIds.length) return snapshot;
+    const patientById = new Map<string, string | null>();
+    for (let i = 0; i < missingIds.length; i += 100) {
+        const orders = await supabase.from('orders').select('id,patient_name').in('id', missingIds.slice(i, i + 100));
+        if (orders.error || !orders.data) return snapshot;
+        for (const row of orders.data) {
+            patientById.set(row.id, row.patient_name ?? null);
+        }
+    }
+    return {
+        ...snapshot,
+        unclaimed: snapshot.unclaimed.map((item) => ({
+            ...item,
+            patientName: item.patientName ?? patientById.get(item.orderId) ?? null,
+        })),
+    };
 }
 
 export async function writeClaimSuggestion(claimId:string,key:string,action:'generate'|'dismiss'|'restore',
