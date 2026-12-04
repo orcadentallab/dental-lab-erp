@@ -124,8 +124,9 @@ SELECT is(
     'the payment excess becomes an active doctor credit'
 );
 
--- 2. Doctor change after payment transfers the allocation to the replacement
--- receivable and does not leave credit behind when the amount is unchanged.
+-- 2. Doctor change after payment does not transfer the allocation across
+-- different doctors; the replacement receivable stays unpaid and the original
+-- doctor's payment returns to account_credits.
 INSERT INTO public.orders (
     id, case_id, doctor_id, patient_name, items, total_price, shade, status,
     delivery_date, actual_delivery_date, cost, production_status, issue_state
@@ -172,21 +173,25 @@ SELECT is(
 );
 
 SELECT is(
-    (SELECT allocated_amount FROM public.payment_allocations
+    (SELECT COALESCE(SUM(allocated_amount), 0)
+     FROM public.payment_allocations
      WHERE payment_transaction_id = '50000000-0000-0000-0000-000000000002'
-       AND allocation_method = 'correction_transfer' AND status = 'active'),
-    500::numeric,
-    'doctor change transfers the full payment allocation'
+       AND status = 'active'),
+    0::numeric,
+    'doctor change does not transfer payment allocation across different doctors'
 );
 
 SELECT is(
-    (SELECT count(*)::integer FROM public.account_credits
-     WHERE source_transaction_id = '50000000-0000-0000-0000-000000000002'),
-    0,
-    'doctor change creates no excess credit when the amount is unchanged'
+    (SELECT remaining_amount FROM public.account_credits
+     WHERE source_transaction_id = '50000000-0000-0000-0000-000000000002'
+       AND entity_id = '10000000-0000-0000-0000-000000000002'
+       AND status = 'active'),
+    500::numeric,
+    'doctor change returns full payment to original doctor account_credits'
 );
 
--- 3. Supplier change after payment follows the same atomic replacement path.
+-- 3. Supplier change after payment does not leak the original supplier's
+-- payment to the new supplier; it returns to the original supplier's credits.
 INSERT INTO public.orders (
     id, case_id, doctor_id, patient_name, items, total_price, shade, status,
     delivery_date, cost, supplier_id, production_status, issue_state
@@ -233,11 +238,12 @@ SELECT is(
 );
 
 SELECT is(
-    (SELECT allocated_amount FROM public.payment_allocations
-     WHERE payment_transaction_id = '50000000-0000-0000-0000-000000000003'
-       AND allocation_method = 'correction_transfer' AND status = 'active'),
+    (SELECT remaining_amount FROM public.account_credits
+     WHERE source_transaction_id = '50000000-0000-0000-0000-000000000003'
+       AND entity_id = '20000000-0000-0000-0000-000000000001'
+       AND status = 'active'),
     300::numeric,
-    'supplier change transfers the full payment allocation'
+    'supplier change returns full payment to original supplier account_credits instead of leaking'
 );
 
 -- 4. Doctor Rejected keeps independently approved doctor, supplier, and
