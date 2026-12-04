@@ -54,7 +54,7 @@ SELECT
 
 ## 3. Apply Migrations (Only After Owner Approval)
 1. Apply `20261204190000_fix_cross_entity_allocation_leak.sql` (runtime guard + closed-month locks + source-transaction credit owner).
-2. Apply `20261204190100_repair_cross_lab_payment_allocations.sql` (exact tuple preflight + narrow 3-row closed-month exception + payment-scoped reconciliation).
+2. Apply `20261204190100_repair_cross_lab_payment_allocations.sql` (exact tuple preflight + allocation row entity/type/direction check + `orca.suppress_lab_auto_reconcile = '1'` to prevent deferred trigger from touching unrelated Harmony payments + narrow 3-row closed-month exception + post-lock payment-scoped reconciliation).
 
 ---
 

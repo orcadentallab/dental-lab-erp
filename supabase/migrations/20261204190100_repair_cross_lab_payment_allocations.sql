@@ -87,6 +87,7 @@ DECLARE
     v_apply NUMERIC(12, 2);
     v_new_alloc_id UUID;
 BEGIN
+    PERFORM set_config('orca.suppress_lab_auto_reconcile', '1', TRUE);
     LOCK TABLE public.accounting_closed_months IN SHARE MODE;
     PERFORM public.lock_lab_month(v_harmony_id, DATE '2026-07-01');
     PERFORM public.lock_lab_month(v_harmony_id, DATE '2026-08-01');
@@ -112,6 +113,9 @@ BEGIN
     JOIN public.financial_obligations f ON f.id = pa.obligation_id
     WHERE pa.status = 'reversed'
       AND pa.reversal_reason = 'cross_entity_allocation_leak_repair_20261204'
+      AND pa.entity_type = 'external_lab'
+      AND pa.entity_id = e.owner_id
+      AND pa.direction = 'payable'
       AND pa.payment_transaction_id = e.tx_id
       AND t.entity_id = e.payer_id
       AND pa.obligation_id = e.obl_id
@@ -151,6 +155,9 @@ BEGIN
         SELECT
             pa.id,
             pa.status AS alloc_status,
+            pa.entity_type AS alloc_entity_type,
+            pa.entity_id AS alloc_entity_id,
+            pa.direction AS alloc_direction,
             pa.payment_transaction_id,
             pa.obligation_id,
             pa.allocated_amount,
@@ -175,6 +182,9 @@ BEGIN
         END IF;
 
         IF v_row.alloc_status IS DISTINCT FROM 'active'
+           OR v_row.alloc_entity_type IS DISTINCT FROM 'external_lab'
+           OR v_row.alloc_entity_id IS DISTINCT FROM v_exp.owner_id
+           OR v_row.alloc_direction IS DISTINCT FROM 'payable'
            OR v_row.payment_transaction_id IS DISTINCT FROM v_exp.tx_id
            OR v_row.tx_entity_id IS DISTINCT FROM v_exp.payer_id
            OR v_row.tx_entity_type IS DISTINCT FROM 'supplier'
@@ -297,6 +307,20 @@ BEGIN
         FROM public.transactions
         WHERE id = v_pay_rec.tx_id
         FOR NO KEY UPDATE NOWAIT;
+
+        IF v_tx_row.entity_id IS DISTINCT FROM v_pay_rec.lab_id
+           OR v_tx_row.entity_type IS DISTINCT FROM 'supplier'
+           OR v_tx_row.type IS DISTINCT FROM 'expense'
+           OR v_tx_row.category IS DISTINCT FROM 'supplier_payment'
+           OR NOT (COALESCE(v_tx_row.status, '') IN ('approved', 'settled') OR COALESCE(v_tx_row.is_approved, FALSE))
+           OR EXISTS (SELECT 1 FROM public.lab_claim_payment_links l WHERE l.payment_id = v_tx_row.id)
+           OR EXISTS (
+               SELECT 1 FROM public.financial_exception_reviews r
+               WHERE r.transaction_id = v_tx_row.id
+                 AND (r.status = 'in_review' OR (r.status = 'open' AND (r.review_type <> 'supplier_overpayment' OR r.metadata->>'automaticFifo' IS DISTINCT FROM 'true')))
+           ) THEN
+            RAISE EXCEPTION 'Payment % failed post-lock eligibility check', v_tx_row.id;
+        END IF;
 
         v_to_reapply := LEAST(
             v_pay_rec.freed_amount,

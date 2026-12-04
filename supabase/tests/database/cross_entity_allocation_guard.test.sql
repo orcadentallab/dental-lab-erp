@@ -2,7 +2,7 @@ BEGIN;
 
 SET search_path TO public, extensions;
 
-SELECT plan(30);
+SELECT plan(33);
 
 CREATE FUNCTION pg_temp.xref(n INTEGER) RETURNS UUID
 LANGUAGE SQL IMMUTABLE AS $$
@@ -524,6 +524,92 @@ SELECT is(
      WHERE source_transaction_id = pg_temp.xref(209) AND status = 'active' LIMIT 1),
     pg_temp.xref(13)::text || ':200.00:true',
     'legacy mismatch: full 200 credit returned to Lab D (source transaction payer) with legacySourceMismatch flag'
+);
+
+-- ---------------------------------------------------------------------------
+-- 11. Deferred trigger suppression, closed-month re-insert, and doctor FIFO closed-month filter
+-- ---------------------------------------------------------------------------
+INSERT INTO public.orders (
+    id, case_id, doctor_id, patient_name, items, total_price, cost, lab_cost, shade,
+    production_status, delivery_date, actual_delivery_date, supplier_id
+) VALUES (
+    pg_temp.xref(115), '9998-261122-015', pg_temp.xref(20), 'Suppress trigger case', '[]',
+    0, 120, 120, 'A1', 'final_delivered', '2026-11-22', '2026-11-22', pg_temp.xref(11)
+);
+INSERT INTO public.transactions (
+    id, type, amount, category, date, description, entity_type, entity_id, status, is_approved
+) VALUES (
+    pg_temp.xref(210), 'expense', 120, 'supplier_payment', '2026-11-22', 'Unrelated Lab B payment',
+    'supplier', pg_temp.xref(11), 'approved', TRUE
+);
+SET CONSTRAINTS ALL IMMEDIATE;
+SET CONSTRAINTS ALL DEFERRED;
+
+-- Create an unpaid Lab B obligation in Nov and suppress auto-reconcile while updating another obligation
+INSERT INTO public.orders (
+    id, case_id, doctor_id, patient_name, items, total_price, cost, lab_cost, shade,
+    production_status, delivery_date, actual_delivery_date, supplier_id
+) VALUES (
+    pg_temp.xref(116), '9998-261123-016', pg_temp.xref(20), 'Unrelated Lab B unpaid', '[]',
+    0, 80, 80, 'A1', 'final_delivered', '2026-11-23', '2026-11-23', pg_temp.xref(11)
+);
+SELECT set_config('orca.suppress_lab_auto_reconcile', '1', TRUE);
+UPDATE public.financial_obligations
+SET allocated_amount = 0, status = 'unpaid'
+WHERE order_id = pg_temp.xref(115) AND entity_id = pg_temp.xref(11) AND status <> 'void';
+SET CONSTRAINTS ALL IMMEDIATE;
+SET CONSTRAINTS ALL DEFERRED;
+SELECT set_config('orca.suppress_lab_auto_reconcile', '0', TRUE);
+
+SELECT is(
+    (SELECT allocated_amount FROM public.financial_obligations
+     WHERE order_id = pg_temp.xref(116) AND entity_id = pg_temp.xref(11) AND status <> 'void'),
+    0::numeric,
+    'suppress_lab_auto_reconcile keeps unrelated Lab B obligation at 0 allocated'
+);
+
+-- Closed-month INSERT when a voided/other obligation exists for same order is refused
+SELECT throws_ok(
+    $$SELECT public.sync_single_order_obligation(
+        pg_temp.xref(104), 'external_lab', pg_temp.xref(12), 'payable', 'external_lab_issue_settlement',
+        'redo', DATE '2026-09-20', 50, 'order', '{}'::jsonb, pg_temp.xref(1), FALSE
+    )$$,
+    'P0001',
+    NULL,
+    'sync_single_order_obligation refuses closed-month INSERT when another obligation exists for same order'
+);
+
+-- Doctor credit FIFO skips closed accounting_closed_months
+INSERT INTO public.doctors (id, name, phone, address, doctor_code, representative_name, is_center, parent_id) VALUES
+    (pg_temp.xref(26), 'Guard Closed FIFO Doc', '01000000207', 'QA', 'XGUARD-F', 'QA', FALSE, NULL);
+INSERT INTO public.accounting_closed_months (month, reason)
+VALUES (date_trunc('month', CURRENT_DATE)::date, 'Close current month in test')
+ON CONFLICT (month) DO NOTHING;
+INSERT INTO public.orders (
+    id, case_id, doctor_id, patient_name, items, total_price, cost, shade,
+    production_status, delivery_date, actual_delivery_date
+) VALUES (
+    pg_temp.xref(117), '9998-260715-017', pg_temp.xref(26), 'Doctor closed month case', '[]',
+    100, 0, 'A1', 'final_delivered', CURRENT_DATE, CURRENT_DATE
+);
+INSERT INTO public.transactions (
+    id, type, amount, category, date, description, entity_type, entity_id, status, is_approved
+) VALUES (
+    pg_temp.xref(211), 'income', 100, 'doctor_payment', '2026-11-24', 'Doctor F payment',
+    'doctor', pg_temp.xref(26), 'pending', FALSE
+);
+INSERT INTO public.account_credits (
+    id, entity_type, entity_id, amount, remaining_amount, source, source_transaction_id, status
+) VALUES (
+    pg_temp.xref(404), 'doctor', pg_temp.xref(26), 100, 100, 'overpayment', pg_temp.xref(211), 'active'
+);
+SELECT public.apply_entity_credits_fifo('doctor', pg_temp.xref(26), 'receivable', pg_temp.xref(1));
+
+SELECT is(
+    (SELECT allocated_amount FROM public.financial_obligations
+     WHERE order_id = pg_temp.xref(117) AND entity_type = 'doctor' AND status <> 'void'),
+    0::numeric,
+    'apply_entity_credits_fifo skips doctor obligation in closed accounting_closed_months'
 );
 
 SELECT * FROM finish();

@@ -538,6 +538,26 @@ BEGIN
         RETURN;
     END IF;
 
+    IF NOT FOUND AND p_entity_id IS NOT NULL AND p_gross_amount IS NOT NULL AND p_gross_amount > 0 AND p_trigger_date IS NOT NULL THEN
+        IF EXISTS (
+            SELECT 1 FROM public.financial_obligations f
+            WHERE f.order_id = p_order_id AND f.entity_type = p_entity_type AND f.direction = p_direction
+        ) THEN
+            LOCK TABLE public.accounting_closed_months IN SHARE MODE;
+            v_new_month := date_trunc('month', p_trigger_date)::date;
+            IF p_entity_type = 'external_lab' THEN
+                PERFORM public.lock_lab_month(p_entity_id, v_new_month);
+                IF public.lab_month_locked(p_entity_id, v_new_month) THEN
+                    RAISE EXCEPTION 'Lab accounting month is closed (%) for target obligation',
+                        to_char(p_trigger_date, 'YYYY-MM');
+                END IF;
+            ELSIF EXISTS (SELECT 1 FROM public.accounting_closed_months WHERE month = v_new_month) THEN
+                RAISE EXCEPTION 'Accounting month is closed (%) for target obligation',
+                    to_char(p_trigger_date, 'YYYY-MM');
+            END IF;
+        END IF;
+    END IF;
+
     IF FOUND THEN
         LOCK TABLE public.accounting_closed_months IN SHARE MODE;
         v_old_month := date_trunc('month', v_existing.trigger_date)::date;
@@ -645,5 +665,116 @@ REVOKE ALL ON FUNCTION public.resolve_allocation_canonical_entity_id(TEXT, UUID)
 REVOKE ALL ON FUNCTION public.guard_payment_allocation_entity_match() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.reallocate_voided_obligation_allocations(UUID, UUID, UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.sync_single_order_obligation(UUID, TEXT, UUID, TEXT, TEXT, TEXT, DATE, NUMERIC, TEXT, JSONB, UUID, BOOLEAN) FROM PUBLIC, anon, authenticated;
+
+-- Suppress deferred lab auto-reconciliation during targeted repair migrations
+CREATE OR REPLACE FUNCTION public.lab_auto_allocation_allowed(p_lab UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+    SELECT COALESCE(current_setting('orca.suppress_lab_auto_reconcile', TRUE), '0') <> '1'
+       AND NOT EXISTS (
+           SELECT 1 FROM claim_apply_private.guard g
+           WHERE g.lab_id = p_lab AND g.xid = pg_current_xact_id_if_assigned()
+       );
+$$;
+GRANT EXECUTE ON FUNCTION public.lab_auto_allocation_allowed(UUID) TO authenticated, service_role, postgres;
+REVOKE ALL ON FUNCTION public.lab_auto_allocation_allowed(UUID) FROM public, anon;
+
+-- Generic doctor/designer credit FIFO must skip closed accounting months
+CREATE OR REPLACE FUNCTION public.apply_entity_credits_fifo(
+    p_entity_type TEXT,
+    p_entity_id UUID,
+    p_direction TEXT,
+    p_changed_by UUID DEFAULT NULL
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+    v_credit public.account_credits%ROWTYPE;
+    v_obligation public.financial_obligations%ROWTYPE;
+    v_amount NUMERIC(12, 2);
+    v_allocation_id UUID;
+BEGIN
+    IF p_entity_type = 'external_lab' AND EXISTS (
+        SELECT 1 FROM public.suppliers s WHERE s.id = p_entity_id
+            AND coalesce(s.supplier_type, 'external_lab') = 'external_lab'
+    ) THEN RETURN; END IF;
+    IF EXISTS (SELECT 1 FROM claim_apply_private.guard WHERE xid = pg_current_xact_id_if_assigned() AND p_entity_type = 'external_lab') THEN RETURN; END IF;
+
+    LOCK TABLE public.accounting_closed_months IN SHARE MODE;
+
+    FOR v_credit IN
+        SELECT *
+        FROM public.account_credits
+        WHERE entity_type = p_entity_type
+          AND entity_id = p_entity_id
+          AND status = 'active'
+          AND remaining_amount > 0
+          AND source_transaction_id IS NOT NULL
+        ORDER BY created_at, id
+        FOR UPDATE
+    LOOP
+        FOR v_obligation IN
+            SELECT *
+            FROM public.financial_obligations
+            WHERE entity_type = p_entity_type
+              AND entity_id = p_entity_id
+              AND direction = p_direction
+              AND status IN ('unpaid', 'partially_paid')
+              AND remaining_amount > 0
+              AND NOT EXISTS (
+                  SELECT 1 FROM public.accounting_closed_months m
+                  WHERE m.month = date_trunc('month', trigger_date)::date
+              )
+            ORDER BY due_date, trigger_date, created_at, id
+            FOR UPDATE
+        LOOP
+            EXIT WHEN v_credit.remaining_amount <= 0;
+
+            v_amount := LEAST(v_credit.remaining_amount, v_obligation.remaining_amount);
+            IF v_amount <= 0 THEN CONTINUE; END IF;
+
+            INSERT INTO public.payment_allocations (
+                payment_transaction_id, obligation_id, entity_type, entity_id, direction,
+                allocated_amount, allocation_method, status, allocated_by, metadata
+            )
+            VALUES (
+                v_credit.source_transaction_id, v_obligation.id, p_entity_type, p_entity_id, p_direction,
+                v_amount, 'credit_auto_apply', 'active', p_changed_by,
+                jsonb_build_object('creditId', v_credit.id, 'automaticFifo', true)
+            )
+            RETURNING id INTO v_allocation_id;
+
+            UPDATE public.financial_obligations
+            SET allocated_amount = allocated_amount + v_amount,
+                status = CASE WHEN allocated_amount + v_amount >= net_amount THEN 'paid' ELSE 'partially_paid' END
+            WHERE id = v_obligation.id;
+
+            UPDATE public.account_credits
+            SET remaining_amount = remaining_amount - v_amount,
+                status = CASE WHEN remaining_amount - v_amount <= 0 THEN 'used' ELSE 'active' END
+            WHERE id = v_credit.id
+            RETURNING * INTO v_credit;
+
+            INSERT INTO public.allocation_events (
+                event_type, allocation_id, transaction_id, obligation_id, credit_id,
+                entity_type, entity_id, amount, reason, changed_by, metadata
+            )
+            VALUES (
+                'credit_applied', v_allocation_id, v_credit.source_transaction_id, v_obligation.id, v_credit.id,
+                p_entity_type, p_entity_id, v_amount, 'automatic FIFO credit application', p_changed_by,
+                jsonb_build_object('creditId', v_credit.id, 'automaticFifo', true)
+            );
+        END LOOP;
+    END LOOP;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.apply_entity_credits_fifo(TEXT, UUID, TEXT, UUID) FROM PUBLIC, anon, authenticated;
 
 COMMIT;
