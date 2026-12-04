@@ -13,7 +13,7 @@ ALTER TABLE public.financial_obligations
 
 ALTER TABLE public.financial_obligations
     ADD CONSTRAINT obligation_order_or_qc_settlement
-    CHECK ((order_id IS NOT NULL) OR (design_qc_assignment_id IS NOT NULL) OR (adjustment_id IS NOT NULL));
+    CHECK ((order_id IS NOT NULL) OR (design_qc_assignment_id IS NOT NULL) OR (adjustment_id IS NOT NULL) OR (source = 'adjustment' AND status = 'void'));
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_financial_obligation_adjustment
     ON public.financial_obligations (adjustment_id)
@@ -1002,6 +1002,16 @@ DECLARE
     v_allow_closed BOOLEAN := COALESCE(current_setting('orca.allow_closed_lab_month_backfill', TRUE), '0') = '1';
     v_lab_action BOOLEAN := COALESCE(current_setting('orca.lab_month_action_active', TRUE), '0') = '1';
 BEGIN
+    IF TG_OP = 'INSERT' AND NEW.lab_month_event_id IS NOT NULL AND NOT v_lab_action THEN
+        RAISE EXCEPTION 'لا يمكن تعيين lab_month_event_id مباشرة؛ يُدار عبر تسويات مطالبات المعامل فقط.'
+            USING ERRCODE = '42501';
+    END IF;
+
+    IF TG_OP = 'UPDATE' AND NEW.lab_month_event_id IS DISTINCT FROM OLD.lab_month_event_id AND NOT v_lab_action THEN
+        RAISE EXCEPTION 'لا يمكن تعديل lab_month_event_id مباشرة؛ يُدار عبر تسويات مطالبات المعامل فقط.'
+            USING ERRCODE = '42501';
+    END IF;
+
     IF TG_OP IN ('UPDATE', 'DELETE') AND OLD.lab_month_event_id IS NOT NULL AND NOT v_lab_action THEN
         RAISE EXCEPTION 'التسوية مرتبطة بمطالبة معمل؛ لا يمكن تعديلها أو حذفها من هنا. استخدم إلغاء التسوية من مطالبات المعامل.'
             USING ERRCODE = '42501';

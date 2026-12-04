@@ -1,6 +1,6 @@
 BEGIN;
 
-SELECT plan(21);
+SELECT plan(24);
 
 -- Setup test entities
 INSERT INTO public.doctors (id, name, phone, address, representative_name, doctor_code)
@@ -267,6 +267,30 @@ SELECT is(
     (SELECT status || ':' || remaining_amount::text FROM public.financial_obligations WHERE adjustment_id = '22222222-2222-4222-8222-222222222201' AND status <> 'void'),
     'paid:0.00',
     '21. Lab payment reconciliation pays supplier credit adjustment obligation (order_id IS NULL)'
+);
+
+-- 16. Deleting a CHARGE adjustment voids its obligation cleanly without violating CHECK
+DELETE FROM public.adjustments WHERE id = '11111111-1111-4111-8111-111111111103';
+
+SELECT is(
+    (SELECT COUNT(*)::int FROM public.financial_obligations WHERE entity_type = 'doctor' AND entity_id = 'aaaaaaaa-0000-4000-8000-000000000001' AND status = 'void' AND adjustment_id IS NULL),
+    1,
+    '22. Deleting a doctor CHARGE adjustment voids its obligation cleanly'
+);
+
+-- 17. Direct INSERT or UPDATE setting lab_month_event_id is rejected
+SELECT throws_ok(
+    $$INSERT INTO public.adjustments (entity_type, entity_id, amount, type, date, reason, lab_month_event_id) VALUES ('supplier', 'bbbbbbbb-0000-4000-8000-000000000001', 50.00, 'charge', '2026-11-15', 'Direct event', '44444444-4444-4444-8444-444444444401')$$,
+    '42501',
+    NULL,
+    '23. Direct INSERT with lab_month_event_id is rejected'
+);
+
+SELECT throws_ok(
+    $$UPDATE public.adjustments SET lab_month_event_id = '44444444-4444-4444-8444-444444444401' WHERE id = '22222222-2222-4222-8222-222222222201'$$,
+    '42501',
+    NULL,
+    '24. Direct UPDATE setting lab_month_event_id is rejected'
 );
 
 SELECT * FROM finish();
