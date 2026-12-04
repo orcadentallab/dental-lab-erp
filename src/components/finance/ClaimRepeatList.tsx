@@ -1,27 +1,16 @@
-import { groupClaimRepeats } from '../../lib/claimRepeats';
-import type { ClaimDecision, ClaimLine, ClaimSuggestionSnapshot } from '../../services/supabase/labClaims';
+import type { groupClaimReviewRepeats } from '../../lib/claimRepeats';
+import type { ClaimDecision } from '../../services/supabase/labClaims';
 import { ClaimsBadge } from './claimsUi';
 import { claimsButtonSecondary, claimsCardClass, formatEgp } from './claimsUiTokens';
 
-export function ClaimRepeatList({lines, decisions, snapshot, onShow, onGroup, locked}: {
-    lines:ClaimLine[];
+export function ClaimRepeatList({groups, decisions, onShow, onGroup, locked}: {
+    groups: ReturnType<typeof groupClaimReviewRepeats>;
     decisions:ClaimDecision[];
-    snapshot:ClaimSuggestionSnapshot|null;
     onShow:(ids:string[])=>void;
     onGroup:(ids:string[])=>void;
     locked:boolean;
 }) {
-    const suggested=new Map(snapshot?.lines.map(line=>[line.lineId,line.candidates[0]]));
     const decisionsByLine=new Map(decisions.map(decision=>[decision.line_id,decision]));
-    const groups=groupClaimRepeats(lines.map(line=>{
-        const phase4=suggested.get(line.id);
-        const legacy=line.raw_text.candidates?.[0];
-        return {
-            id:line.id,line,patientName:line.raw_text.patientName,serial:line.raw_text.externalReference,
-            candidateIds:[line.matched_order_id,line.suggested_order_id,phase4?.orderId,legacy?.orderId].flatMap(id=>id?[id]:[]),
-            candidateCode:phase4?.caseId??legacy?.caseId??decisionsByLine.get(line.id)?.details.linkedCaseId??line.raw_text.orderCode,
-        };
-    }));
     if (!groups.length) return null;
     return <section className={claimsCardClass+' space-y-3'} aria-label="الحالات المتكررة">
         <h3 className="font-bold">الحالات المتكررة <ClaimsBadge tone="amber">{groups.length} مجموعة</ClaimsBadge></h3>
@@ -42,7 +31,7 @@ export function ClaimRepeatList({lines, decisions, snapshot, onShow, onGroup, lo
                             <span>{raw.sourceSheet?`شيت ${raw.sourceSheet} · `:''}سطر {raw.sourceLineNo??line.line_no}</span>
                             <bdi>{raw.date??'—'}</bdi><span>{raw.service??'—'}</span><span>الأسنان {raw.teeth??'—'}</span>
                             <span>العدد {raw.units??'—'}</span><span>{formatEgp(claimed)}</span>
-                            <span>رقم الشيت {raw.externalReference??'—'}</span><bdi>{candidateCode??'—'}</bdi>
+                            <span>رقم الشيت {raw.externalReference??'—'}</span><bdi>{candidateCode??decision?.details.linkedCaseId??'—'}</bdi>
                             <ClaimsBadge tone={resolved?'emerald':'amber'}>{raw.voidAtSource?'مشطوب · خارج الإجمالي':resolved?`المقبول ${formatEgp(accepted)}`:'بانتظار القرار'}</ClaimsBadge>
                             {resolved&&line.claimed_amount!==null&&line.claimed_amount!==accepted&&
                                 <span>الفرق {formatEgp(line.claimed_amount-accepted)}</span>}

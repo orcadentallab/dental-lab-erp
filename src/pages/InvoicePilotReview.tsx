@@ -53,6 +53,7 @@ import { groupCompetingInvoiceLines } from '../lib/invoiceRepeatReview';
 import { createTryInDraft } from '../lib/invoiceTryInDraft';
 import ClaimCostApplyPreview from '../components/finance/ClaimCostApplyPreview';
 import LabClaimAccounting from '../components/finance/LabClaimAccounting';
+import { groupClaimReviewRepeats } from '../lib/claimRepeats';
 import { ClaimRepeatList } from '../components/finance/ClaimRepeatList';
 import ClaimIntelligence from '../components/finance/ClaimIntelligence';
 import { suggestionWarnings, suggestionReasons } from '../lib/claimMatchLabels';
@@ -542,6 +543,12 @@ function ClaimReview({
     const extractedTotal = lines.reduce((total,line)=>total+Math.round((line.claimed_amount??0)*100),0)/100;
     const acceptedTotal = lines.reduce((total,line)=>total+Math.round((accepted(line)??0)*100),0)/100;
     const netDifference = differences.reduce((total,line)=>total+Math.round((line.claimed_amount??0)*100)-Math.round((accepted(line)??0)*100),0)/100;
+    const repeatGroups = groupClaimReviewRepeats(lines, suggestions);
+    const repeatedIds = new Set([
+        ...repeatGroups.flatMap(group => group.map(line => line.id)),
+        ...[...manualGroups.values()].filter(group => group.length > 1).flat(),
+        ...conflicts,
+    ]);
     const visible = lines.filter(
         (line) =>
             (!activeGroup.length || activeGroup.includes(line.id)) &&
@@ -550,6 +557,8 @@ function ClaimReview({
                     value?.includes(search.trim()),
                 )) &&
             (filter === 'all' ||
+                (filter === 'nonrepeated' && !repeatedIds.has(line.id)) ||
+                (filter === 'repeated' && repeatedIds.has(line.id)) ||
                 (filter === 'pending' && !line.raw_text.voidAtSource && accepted(line) === null) ||
                 (filter === 'differences' && differences.includes(line)) ||
                 (filter === 'reviewed' && accepted(line) !== null)),
@@ -852,7 +861,7 @@ function ClaimReview({
             )}
 
             {hiddenHarmonyTryIns > 0 && <p className="text-sm text-surface-600">تراي إن مشمول خارج المراجعة · {hiddenHarmonyTryIns} بند</p>}
-            <ClaimRepeatList lines={lines} decisions={data.decisions} snapshot={suggestions}
+            <ClaimRepeatList groups={repeatGroups} decisions={data.decisions}
                 locked={busy||monthLocked} onShow={openGroup}
                 onGroup={ids=>void run(()=>groupClaimLines(claim.id,ids),'تم حفظ مجموعة المراجعة')} />
 
@@ -881,6 +890,8 @@ function ClaimReview({
                     <div className="flex flex-wrap gap-1.5" role="group" aria-label="تصفية البنود">
                         {[
                             { id: 'all', label: 'الكل', count: lines.length },
+                            { id: 'nonrepeated', label: 'بدون تكرار', count: lines.length - repeatedIds.size },
+                            { id: 'repeated', label: 'مكررة', count: repeatedIds.size },
                             { id: 'pending', label: 'تحتاج مراجعة', count: pending.length },
                             { id: 'differences', label: 'فروق', count: differences.length },
                             { id: 'reviewed', label: 'تم حسمها', count: lines.length - pending.length },
@@ -889,7 +900,7 @@ function ClaimReview({
                                 key={item.id}
                                 type="button"
                                 aria-pressed={filter === item.id}
-                                onClick={() => setFilter(item.id)}
+                                onClick={() => { setActiveGroup([]); setFilter(item.id); }}
                                 className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${
                                     filter === item.id
                                         ? 'border-primary-600 bg-primary-600 text-white shadow-sm'

@@ -1,3 +1,4 @@
+import type { ClaimLine, ClaimSuggestionSnapshot } from '../services/supabase/labClaims';
 import { asciiDigits } from './claimImport/model';
 
 interface RepeatIdentity {
@@ -53,4 +54,18 @@ export function groupClaimRepeats<T extends RepeatIdentity>(lines:T[]):T[][] {
         if (next.length>1) groups.push(next.map(item=>item.row));
     }
     return groups;
+}
+
+export function groupClaimReviewRepeats(lines: ClaimLine[], snapshot: ClaimSuggestionSnapshot|null) {
+    const suggested=new Map(snapshot?.lines.map(line=>[line.lineId,line.candidates[0]]));
+
+    return groupClaimRepeats(lines.map(line=>{
+        const phase4=suggested.get(line.id);
+        const legacy=line.raw_text.candidates?.[0];
+        return {
+            id:line.id,line,patientName:line.raw_text.patientName,serial:line.raw_text.externalReference,
+            candidateIds:[line.matched_order_id,line.suggested_order_id,phase4?.orderId,legacy?.orderId].flatMap(id=>id?[id]:[]),
+            candidateCode:phase4?.caseId??legacy?.caseId??line.raw_text.orderCode,
+        };
+    }));
 }

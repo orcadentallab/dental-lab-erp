@@ -187,5 +187,12 @@ insert into public.lab_claim_decisions(line_id,decision,reason)
     values(pg_temp.ref(41),'query','تم تغيير الربط؛ راجع المبلغ المقبول مرة أخرى');
 select is((public.lab_month_statement(pg_temp.ref(3),'2026-11-01')->>'accepted')::numeric,
     675::numeric,'the statement includes confirmed equal-cost links that still have the old link-only marker');
+update public.lab_claim_lines set raw_text=jsonb_set(raw_text,'{service}','"فول زيركون"') where id=pg_temp.ref(41);
+select ok(exists(select 1 from jsonb_array_elements(public.get_lab_claim_suggestions(pg_temp.ref(40))->'lines') l
+    cross join lateral jsonb_array_elements(l->'candidates') candidate
+    where l->>'lineId'=pg_temp.ref(41)::text and candidate->>'orderId'=pg_temp.ref(32)::text
+      and (candidate->'reasons') ? 'service' and candidate->>'serviceNameDiffers'='false'),
+    'Arabic full zircon matches the Zirconia service on the order');
+select is(public.claim_match_service('فول زيركون زراعة'),'فول زيركون زراعه','implant qualifier is preserved');
 select * from finish();
 rollback;
