@@ -183,5 +183,9 @@ select is((select array_agg(id order by id) from public.lab_claim_lines l where 
     and public.lab_claim_included_harmony_try_in(l)), array[pg_temp.ref(54)],'only clearly zero Harmony try-ins are included work');
 select ok(not exists(select 1 from jsonb_array_elements(public.get_lab_claim_suggestions(pg_temp.ref(40))->'lines') l
     where l->>'lineId'=pg_temp.ref(54)::text),'included try-in is omitted from suggestions');
+insert into public.lab_claim_decisions(line_id,decision,reason)
+    values(pg_temp.ref(41),'query','تم تغيير الربط؛ راجع المبلغ المقبول مرة أخرى');
+select is((public.lab_month_statement(pg_temp.ref(3),'2026-11-01')->>'accepted')::numeric,
+    675::numeric,'the statement includes confirmed equal-cost links that still have the old link-only marker');
 select * from finish();
 rollback;
