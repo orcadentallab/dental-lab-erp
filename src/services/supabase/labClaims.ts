@@ -232,10 +232,21 @@ export async function uploadClaimFile(claimId: string, file: File) {
     return saved.data.id;
 }
 
-export async function recordClaimDraftDocument(claim: Claim, file: File, draft: StatementDraft, useSerial: boolean, warning: string | null) {
-    const id = await uploadClaimFile(claim.id, file);
-    const { error } = await supabase.rpc('record_lab_claim_draft_document', {
-        p_claim: claim.id, p_file: id, p_warning: warning,
+export async function downloadClaimFile(file: ClaimFile): Promise<File> {
+    const { data, error } = await supabase.storage.from(bucket).download(file.storage_path);
+    if (error || !data) throw error ?? new Error('تعذر تنزيل المستند من التخزين.');
+    return new File([data], file.original_name, { type: file.mime || data.type });
+}
+
+export async function recordClaimDraftLines(
+    claim: Claim,
+    fileId: string,
+    draft: StatementDraft,
+    useSerial: boolean,
+    warning: string | null,
+): Promise<number> {
+    const { data, error } = await supabase.rpc('record_lab_claim_draft_document', {
+        p_claim: claim.id, p_file: fileId, p_warning: warning,
         p_rows: draft.lines.map((row, index) => ({
             amount: row.charge,
             raw: {
@@ -251,6 +262,12 @@ export async function recordClaimDraftDocument(claim: Claim, file: File, draft: 
         })),
     });
     if (error) throw error;
+    return Number(data ?? 0);
+}
+
+export async function recordClaimDraftDocument(claim: Claim, file: File, draft: StatementDraft, useSerial: boolean, warning: string | null) {
+    const id = await uploadClaimFile(claim.id, file);
+    return recordClaimDraftLines(claim, id, draft, useSerial, warning);
 }
 
 export type ClaimReading = Pick<ClaimLineText, 'patientName' | 'service' | 'date' | 'sourceSheet' | 'externalReference' |

@@ -2,9 +2,23 @@ import { useState } from 'react';
 import { FileText } from 'lucide-react';
 import { signedClaimFile, type ClaimFile } from '../../services/supabase/labClaims';
 import { ClaimsAlertBanner } from './claimsUi';
-import { claimsButtonSecondary, claimsCardClass } from './claimsUiTokens';
+import { claimsButtonPrimary, claimsButtonSecondary, claimsCardClass } from './claimsUiTokens';
 
-export function SourceDocument({ file }: { file: ClaimFile }) {
+export function SourceDocument({
+    file,
+    unextracted = false,
+    extractable = false,
+    extracting = false,
+    extractBusy = false,
+    onExtract,
+}: {
+    file: ClaimFile;
+    unextracted?: boolean;
+    extractable?: boolean;
+    extracting?: boolean;
+    extractBusy?: boolean;
+    onExtract?: (file: ClaimFile) => void;
+}) {
     const [url, setUrl] = useState('');
     const [failed, setFailed] = useState(false);
     const [zoom, setZoom] = useState(100);
@@ -22,19 +36,39 @@ export function SourceDocument({ file }: { file: ClaimFile }) {
         }
     }
 
+    const showExtract = unextracted && extractable && Boolean(onExtract);
+
     return (
-        <details
-            className={claimsCardClass}
-            onToggle={(event) => {
-                if (event.currentTarget.open) void open();
-            }}
-        >
-            <summary className="flex cursor-pointer items-center justify-between text-sm font-bold text-surface-900">
-                <span className="flex items-center gap-2">
-                    <FileText className="h-4 w-4 text-primary-600" />
-                    المستند الأصلي ({file.original_name})
-                </span>
-            </summary>
+        <div className={claimsCardClass + ' space-y-3'}>
+            {(showExtract || file.draft_import_warning) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-100 pb-2.5">
+                    <span className="text-xs font-semibold text-surface-600">
+                        {unextracted ? 'هذا المستند محفوظ بدون بنود مستخرجة.' : 'ملاحظة على قراءة المستند'}
+                    </span>
+                    {showExtract && (
+                        <button
+                            type="button"
+                            className={claimsButtonPrimary}
+                            disabled={extractBusy}
+                            onClick={() => onExtract?.(file)}
+                        >
+                            {extracting ? 'جارٍ استخراج البنود…' : 'استخراج البنود تلقائيًا'}
+                        </button>
+                    )}
+                </div>
+            )}
+            {file.draft_import_warning && <ClaimsAlertBanner tone="warning" message={file.draft_import_warning} />}
+            <details
+                onToggle={(event) => {
+                    if (event.currentTarget.open) void open();
+                }}
+            >
+                <summary className="flex cursor-pointer items-center justify-between text-sm font-bold text-surface-900">
+                    <span className="flex items-center gap-2">
+                        <FileText className="h-4 w-4 text-primary-600" />
+                        المستند الأصلي ({file.original_name})
+                    </span>
+                </summary>
             {failed && (
                 <div className="mt-3">
                     <ClaimsAlertBanner tone="error" message="تعذر تحميل المستند. أغلق القسم وافتحه للمحاولة مرة أخرى." />
@@ -105,15 +139,38 @@ export function SourceDocument({ file }: { file: ClaimFile }) {
                     )}
                 </div>
             )}
-        </details>
+            </details>
+        </div>
     );
 }
 
-export function ClaimAttachments({ files }: { files: ClaimFile[] }) {
+export function ClaimAttachments({
+    files,
+    unextractedIds,
+    canExtract,
+    extractingId,
+    onExtract,
+}: {
+    files: ClaimFile[];
+    unextractedIds?: ReadonlySet<string>;
+    canExtract?: (file: ClaimFile) => boolean;
+    extractingId?: string;
+    onExtract?: (file: ClaimFile) => void;
+}) {
     if (!files.length) return null;
     return (
         <section aria-label="مرفقات المطالبة" className="space-y-2">
-            {files.map(file => <SourceDocument key={file.id} file={file} />)}
+            {files.map(file => (
+                <SourceDocument
+                    key={file.id}
+                    file={file}
+                    unextracted={unextractedIds?.has(file.id) ?? false}
+                    extractable={canExtract ? canExtract(file) : false}
+                    extracting={extractingId === file.id}
+                    extractBusy={Boolean(extractingId)}
+                    onExtract={onExtract}
+                />
+            ))}
         </section>
     );
 }

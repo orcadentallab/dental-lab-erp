@@ -1,6 +1,6 @@
 begin;
 set search_path = public, extensions;
-select plan(11);
+select plan(16);
 
 insert into auth.users(id,email) values
  ('9ae00000-0000-4000-8000-000000000001','claim-upload-admin@example.test'),
@@ -56,6 +56,23 @@ select throws_ok('select pg_temp.correct_line(0)','P0001','البند اتغير
 select lives_ok($$select save_lab_claim_reading('9ae00000-0000-4000-8000-000000000004',
     null,'9ae00000-0000-4000-8000-000000000005',1000,
     '{"patientName":"Synthetic Late","service":"Try In","sourceSheet":"2"}',null)$$,'a missed line can be appended');
+select is((select count(*) from lab_claim_lines where source_file_id='9ae00000-0000-4000-8000-000000000005'),4::bigint,'three extracted lines plus one missed line recorded on first file');
+
+-- An already-uploaded file whose first attempt yielded zero lines can be extracted later without duplicating lines.
+insert into public.lab_claim_files(id,claim_id,original_name,mime,sha256,storage_path) values
+ ('9ae00000-0000-4000-8000-000000000006','9ae00000-0000-4000-8000-000000000004','empty-first.pdf','application/pdf',
+  repeat('f',64),'9ae00000-0000-4000-8000-000000000004/'||repeat('f',64));
+select is(record_lab_claim_draft_document('9ae00000-0000-4000-8000-000000000004','9ae00000-0000-4000-8000-000000000006','[]'::jsonb,'Initial parse failed'),
+    0,'empty extraction marks file without inserting lines');
+select is(record_lab_claim_draft_document('9ae00000-0000-4000-8000-000000000004','9ae00000-0000-4000-8000-000000000006',
+    '[{"amount":500,"raw":{"patientName":"Retry Patient","service":"Guide","sourceAmountPiasters":500}}]'::jsonb,null),
+    1,'re-extracting an empty file inserts its lines and clears warning');
+select is((select draft_import_warning from lab_claim_files where id='9ae00000-0000-4000-8000-000000000006'),
+    null,'re-extraction clears previous warning');
+select is(record_lab_claim_draft_document('9ae00000-0000-4000-8000-000000000004','9ae00000-0000-4000-8000-000000000006',
+    '[{"amount":500,"raw":{"patientName":"Retry Patient","service":"Guide","sourceAmountPiasters":500}}]'::jsonb,null),
+    0,'re-extracting after lines exist remains idempotent');
+
 select set_config('request.jwt.claim.sub','9ae00000-0000-4000-8000-000000000002',true);
 select throws_ok('select pg_temp.record_document()','42501','Forbidden','non-admins cannot record a draft document');
 

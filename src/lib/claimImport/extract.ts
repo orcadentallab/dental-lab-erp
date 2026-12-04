@@ -2,8 +2,17 @@ import { isClaimCsv, readHarmonyCsv } from './harmonyCsv';
 import type { ImportKind, StatementDraft } from './model';
 import { readAllStars, readDrM, type WordBox } from './pdf';
 
+const csvMimes = new Set(['text/csv', 'application/csv', 'application/vnd.ms-excel']);
+const isCsvMime = (mime: string) => csvMimes.has(mime.toLowerCase());
+
+export function canAutoExtractClaimFile(kind: ImportKind, file: { mime: string; original_name: string }) {
+    if (kind === 'table-pdf' || kind === 'text-pdf') return file.mime === 'application/pdf';
+    if (kind === 'harmony-photo') return isClaimCsv({ name: file.original_name }) || isCsvMime(file.mime);
+    return false;
+}
+
 export async function extractClaimStatement(kind: ImportKind, file: File): Promise<StatementDraft> {
-    if (kind === 'harmony-photo' && isClaimCsv(file)) {
+    if (kind === 'harmony-photo' && (isClaimCsv(file) || isCsvMime(file.type))) {
         return readHarmonyCsv(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));
     }
     if (kind === 'harmony-photo' || kind === 'manual') return { kind, lines:[],sourceTotal:null };

@@ -23,8 +23,10 @@ import {
     type ExactClaimMatch,
     type ClaimSuggestionLine,
     createClaim,
+    downloadClaimFile,
     groupClaimLines,
     recordClaimDraftDocument,
+    recordClaimDraftLines,
     listClaims,
     linkClaimOrder,
     loadClaim,
@@ -41,6 +43,7 @@ import {
     type DecisionDetails,
     type DecisionType,
 } from '../services/supabase/labClaims';
+import { canAutoExtractClaimFile, extractClaimStatement } from '../lib/claimImport/extract';
 import { claimLabPolicy, piasters, type StatementDraft } from '../lib/claimImport/model';
 import { renderInvoiceCloseoutReport } from '../lib/invoiceCloseoutReport';
 import { groupCompetingInvoiceLines } from '../lib/invoiceRepeatReview';
@@ -377,6 +380,7 @@ function ClaimReview({
     },[exactPreview]);
     const [checked, setChecked] = useState<string[]>([]);
     const [activeGroup, setActiveGroup] = useState<string[]>([]);
+    const [extractingFileId, setExtractingFileId] = useState('');
 
     useEffect(() => {
         let live = true;
@@ -596,10 +600,35 @@ function ClaimReview({
     const claimStatus = statusMeta[claim.status];
     const statedPiasters = claim.claimed_total === null ? null : Math.round(claim.claimed_total * 100);
     const extractedPiasters = data.lines.reduce((sum, line) => sum + Math.round((line.claimed_amount ?? 0) * 100), 0);
-    const useSerial = claimLabPolicy(lab).serial;
+    const policy = claimLabPolicy(lab);
+    const useSerial = policy.serial;
     const populatedFiles = new Set(data.lines.map(line => line.source_file_id));
     const savedHashes = new Set(data.files.flatMap(file =>
-        file.sha256 && (file.draft_imported_at || populatedFiles.has(file.id)) ? [file.sha256] : []));
+        file.sha256 && populatedFiles.has(file.id) ? [file.sha256] : []));
+    const unextractedIds = new Set(data.files.filter(file => !populatedFiles.has(file.id)).map(file => file.id));
+    const extractableFiles = data.files.filter(file => unextractedIds.has(file.id) && canAutoExtractClaimFile(policy.kind, file));
+
+    async function extractStoredFile(file: ClaimFile) {
+        if (busy || monthLocked || claim.status === 'reviewed' || extractingFileId) return;
+        setExtractingFileId(file.id);
+        try {
+            await run(async () => {
+                const downloaded = await downloadClaimFile(file);
+                const draft = await extractClaimStatement(policy.kind, downloaded);
+                if (draft.lines.length === 0) {
+                    throw new Error('لم تُقرأ بنود تلقائيًا من هذا المستند. افتح المستند وأضف البنود يدويًا.');
+                }
+                const savedCount = await recordClaimDraftLines(claim, file.id, draft, policy.serial, null);
+                await refreshClaimMatches(claim.id).catch(() => {});
+                setSuggestionVersion(value => value + 1);
+                return savedCount > 0
+                    ? `تم استخراج ${savedCount} بند وتحديث اقتراحات المطابقة.`
+                    : 'بنود هذا المستند محفوظة بالفعل.';
+            }, '');
+        } finally {
+            setExtractingFileId('');
+        }
+    }
 
     return (
         <div className="space-y-5">
@@ -841,7 +870,40 @@ function ClaimReview({
                     </details>
                 </div>
             )}
-            <ClaimAttachments files={data.files} />
+            {!monthLocked && claim.status !== 'reviewed' && extractableFiles.length > 0 && (
+                <section className={claimsCardClass + ' space-y-3 border-amber-200 bg-amber-50/50'} aria-label="استخراج بنود المستندات المرفوعة">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h3 className="text-sm font-bold text-amber-950">مستندات مرفوعة بدون بنود مستخرجة</h3>
+                            <p className="text-xs text-amber-900/90">
+                                توجد مرفقات محفوظة في هذه المطالبة ولم تُستخرج بنودها بعد. استخرج البنود الآن لتشغيل المطابقة التلقائية.
+                            </p>
+                        </div>
+                    </div>
+                    <ul className="space-y-2">
+                        {extractableFiles.map(file => (
+                            <li key={file.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-white px-3 py-2">
+                                <span className="text-xs font-bold text-surface-900">{file.original_name}</span>
+                                <button
+                                    type="button"
+                                    className={claimsButtonPrimary}
+                                    disabled={busy || Boolean(extractingFileId)}
+                                    onClick={() => void extractStoredFile(file)}
+                                >
+                                    {extractingFileId === file.id ? 'جارٍ استخراج البنود…' : 'استخراج البنود والمطابقة تلقائيًا'}
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                </section>
+            )}
+            <ClaimAttachments
+                files={data.files}
+                unextractedIds={unextractedIds}
+                canExtract={(file) => !monthLocked && claim.status !== 'reviewed' && canAutoExtractClaimFile(policy.kind, file)}
+                extractingId={extractingFileId}
+                onExtract={(file) => void extractStoredFile(file)}
+            />
 
             {feedback && <ClaimsAlertBanner tone="success" message={feedback} />}
             {error && <ClaimsAlertBanner tone="error" message={error} />}

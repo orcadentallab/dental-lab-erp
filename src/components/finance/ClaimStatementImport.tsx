@@ -104,7 +104,7 @@ export default function ClaimStatementImport({ lab, busy, typedTotal, existingTo
             {reading && <p role="status" className="text-sm text-surface-600">جارٍ قراءة الملف…</p>}
             {selection && <p className="text-sm text-surface-600">عدد البنود المقروءة {selection.draft.lines.length}</p>}
             {selection?.warning && <ClaimsAlertBanner tone="warning" message={selection.warning} />}
-            {duplicate && <ClaimsAlertBanner tone="warning" message="سبق رفع ملف بنفس المحتوى. الملف الواحد يُحفظ مرة واحدة داخل المطالبة." />}
+            {duplicate && <ClaimsAlertBanner tone="warning" message="سبق رفع ملف بنفس المحتوى. إذا لم تُستخرج بنوده بعد فسيتم استكمال استخراجها دون تكرار." />}
             {selection && <ClaimTotalWarning stated={typedTotal} extracted={existingTotal + newTotal} />}
             {error && <ClaimsAlertBanner tone="error" message={error} />}
             <button type="submit" className={claimsButtonPrimary} disabled={!selection || disabled || (!additional && typedTotal === null)}>
