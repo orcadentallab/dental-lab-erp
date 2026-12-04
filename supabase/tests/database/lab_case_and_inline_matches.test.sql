@@ -194,5 +194,19 @@ select ok(exists(select 1 from jsonb_array_elements(public.get_lab_claim_suggest
       and (candidate->'reasons') ? 'service' and candidate->>'serviceNameDiffers'='false'),
     'Arabic full zircon matches the Zirconia service on the order');
 select is(public.claim_match_service('فول زيركون زراعة'),'فول زيركون زراعه','implant qualifier is preserved');
+insert into public.orders(id,case_id,doctor_id,patient_name,items,total_price,cost,lab_cost,shade,production_status,delivery_date,supplier_id)
+values(pg_temp.ref(60),'9998-261106-760',pg_temp.ref(6),'سلمى عبدالعال','[]',0,800,800,'A1','final_delivered','2026-11-06',pg_temp.ref(3));
+insert into public.order_items(order_id,product_type,teeth_numbers,price,shade,count)
+values(pg_temp.ref(60),'Zr Preshade','["11","12"]',0,'A1',2);
+insert into public.lab_claim_lines(id,claim_id,line_no,claimed_amount,raw_text) values
+    (pg_temp.ref(61),pg_temp.ref(40),12,800,'{"patientName":"سلمى عبد العال","service":"فول زيركون زراعة","date":"2026-06-11","units":2}'),
+    (pg_temp.ref(62),pg_temp.ref(40),13,900,'{"patientName":"سلمى عبد العال","service":"فول زيركون زراعة","date":"2026-06-11","units":2}');
+select ok(exists(select 1 from jsonb_array_elements(public.get_lab_claim_suggestions(pg_temp.ref(40))->'lines') l
+    where l->>'lineId'=pg_temp.ref(61)::text and l->'candidates'->0->>'orderId'=pg_temp.ref(60)::text
+      and l->'warnings' ? 'source_date_needs_review' and l->>'exact'='false'),
+    'Harmony name, lab, amount and zirconia family yield a manual candidate even when the date is misread');
+select ok(exists(select 1 from jsonb_array_elements(public.get_lab_claim_suggestions(pg_temp.ref(40))->'lines') l
+    where l->>'lineId'=pg_temp.ref(62)::text and l->'candidates'='[]'),
+    'bad date with different cost does not trigger the fallback');
 select * from finish();
 rollback;
