@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { db, type Order, type Supplier } from '../services/db';
+import { getOrder, getOrders, getRedoOrdersByOriginalIds } from '../services/supabase/orders';
 import {
     confirmExactClaimMatches,
     saveClaimNoCharge,
@@ -146,7 +147,7 @@ function FreeClaimLine({line,resolved,busy,onSave}: {
     const [error,setError]=useState('');
     useEffect(()=>{
         let live=true;
-        if (line.reference_order_id) void db.getOrder(line.reference_order_id).then(order=>{
+        if (line.reference_order_id) void getOrder(line.reference_order_id).then(order=>{
             if (live) setReference(order ?? null);
         }).catch(()=>{if(live)setError('تعذر تحميل الأوردر المرجعي.');});
         return ()=>{live=false;};
@@ -166,7 +167,7 @@ function FreeClaimLine({line,resolved,busy,onSave}: {
                 const query=String(new FormData(event.currentTarget).get('reference')??'').trim();
                 if(query.length<2) return;
                 setError('');
-                try {setResults((await db.getOrders(1,25,{search:query,includeArchived:true})).data);}
+                try {setResults((await getOrders(1,25,{search:query,includeArchived:true})).data);}
                 catch {setError('تعذر البحث عن الأوردر.');}
             }}>
                 <label className="text-sm">كود أو اسم الحالة الأصلية
@@ -1318,7 +1319,7 @@ function LineReview({
     useEffect(() => {
         if (!candidateKeys) return;
         let live = true;
-        void Promise.all(candidateKeys.split(',').map((id) => db.getOrder(id).catch(() => null))).then((rows) => {
+        void Promise.all(candidateKeys.split(',').map((id) => getOrder(id).catch(() => null))).then((rows) => {
             if (live) setOrders(rows.filter((order) => order !== null));
         });
         return () => {
@@ -1379,8 +1380,8 @@ function LineReview({
         if (!selectedId) return;
         let live=true;
         void Promise.all([
-            originalId?db.getOrder(originalId):Promise.resolve(null),
-            db.getRedoOrdersByOriginalIds([originalId??selectedId]),
+            originalId?getOrder(originalId):Promise.resolve(null),
+            getRedoOrdersByOriginalIds([originalId??selectedId]),
         ]).then(([original,replacements])=>{if(live)setRelated({forId:selectedId,original:original??undefined,replacements});})
           .catch(()=>{if(live)setRelated(undefined);});
         return ()=>{live=false;};
@@ -1391,7 +1392,7 @@ function LineReview({
         if (search.trim().length < 2) return;
         setMessage('');
         try {
-            setResultOrders((await db.getOrders(1, 30, { search: search.trim(), includeArchived: true })).data);
+            setResultOrders((await getOrders(1, 30, { search: search.trim(), includeArchived: true })).data);
         } catch {
             setMessage('تعذر البحث عن الحالات.');
         }

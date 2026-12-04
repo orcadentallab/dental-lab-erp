@@ -1,6 +1,8 @@
 export const suggestionReasons: Record<string, string> = {
     code: 'كود الأوردر',
     sheet_reference: 'رقم شيت موثّق',
+    bilingual_name: 'الاسم الأول قريب بين العربي والإنجليزي',
+    same_lab_amount: 'نفس المعمل والمبلغ',
     patient: 'اسم المريض',
     partial_patient: 'اسم قريب',
     doctor: 'الطبيب',
@@ -25,6 +27,7 @@ export const suggestionWarnings: Record<string, string> = {
     previous_month:'تاريخ أوركا في الشهر السابق',
     next_month:'تاريخ أوركا في الشهر التالي',
     different_doctor: 'الطبيب مختلف',
+    bilingual_identity_review: 'الاسم مكتوب بلغة مختلفة؛ أكّد هوية الحالة',
     different_patient: 'اسم المريض مختلف',
     amount_difference: 'فرق عن تكلفة الأوردر',
     ambiguous: 'أكثر من مرشح قريب',
