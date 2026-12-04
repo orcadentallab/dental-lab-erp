@@ -598,11 +598,13 @@ INSERT INTO public.transactions (
     pg_temp.xref(211), 'income', 100, 'doctor_payment', '2026-11-24', 'Doctor F payment',
     'doctor', pg_temp.xref(26), 'pending', FALSE
 );
+SELECT set_config('orca.doctor_fifo_reconciling', '1', TRUE);
 INSERT INTO public.account_credits (
     id, entity_type, entity_id, amount, remaining_amount, source, source_transaction_id, status
 ) VALUES (
     pg_temp.xref(404), 'doctor', pg_temp.xref(26), 100, 100, 'overpayment', pg_temp.xref(211), 'active'
 );
+SELECT set_config('orca.doctor_fifo_reconciling', '0', TRUE);
 SELECT public.apply_entity_credits_fifo('doctor', pg_temp.xref(26), 'receivable', pg_temp.xref(1));
 
 SELECT is(
