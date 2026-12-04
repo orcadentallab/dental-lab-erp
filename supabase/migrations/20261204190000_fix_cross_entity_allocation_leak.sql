@@ -538,35 +538,33 @@ BEGIN
         RETURN;
     END IF;
 
-    LOCK TABLE public.accounting_closed_months IN SHARE MODE;
     IF FOUND THEN
+        LOCK TABLE public.accounting_closed_months IN SHARE MODE;
         v_old_month := date_trunc('month', v_existing.trigger_date)::date;
-    END IF;
-    IF p_entity_id IS NOT NULL AND p_gross_amount IS NOT NULL AND p_gross_amount >= 0 AND p_trigger_date IS NOT NULL THEN
-        v_new_month := date_trunc('month', p_trigger_date)::date;
-    END IF;
+        IF p_entity_id IS NOT NULL AND p_gross_amount IS NOT NULL AND p_gross_amount >= 0 AND p_trigger_date IS NOT NULL THEN
+            v_new_month := date_trunc('month', p_trigger_date)::date;
+        END IF;
 
-    IF FOUND AND v_existing.entity_type = 'external_lab'
-       AND p_entity_type = 'external_lab' AND p_entity_id IS NOT NULL AND v_new_month IS NOT NULL THEN
-        IF (p_entity_id, v_new_month) < (v_existing.entity_id, v_old_month) THEN
-            PERFORM public.lock_lab_month(p_entity_id, v_new_month);
-            PERFORM public.lock_lab_month(v_existing.entity_id, v_old_month);
+        IF v_existing.entity_type = 'external_lab'
+           AND p_entity_type = 'external_lab' AND p_entity_id IS NOT NULL AND v_new_month IS NOT NULL THEN
+            IF (p_entity_id, v_new_month) < (v_existing.entity_id, v_old_month) THEN
+                PERFORM public.lock_lab_month(p_entity_id, v_new_month);
+                PERFORM public.lock_lab_month(v_existing.entity_id, v_old_month);
+            ELSE
+                PERFORM public.lock_lab_month(v_existing.entity_id, v_old_month);
+                IF (p_entity_id, v_new_month) IS DISTINCT FROM (v_existing.entity_id, v_old_month) THEN
+                    PERFORM public.lock_lab_month(p_entity_id, v_new_month);
+                END IF;
+            END IF;
         ELSE
-            PERFORM public.lock_lab_month(v_existing.entity_id, v_old_month);
-            IF (p_entity_id, v_new_month) IS DISTINCT FROM (v_existing.entity_id, v_old_month) THEN
+            IF v_existing.entity_type = 'external_lab' THEN
+                PERFORM public.lock_lab_month(v_existing.entity_id, v_old_month);
+            END IF;
+            IF p_entity_type = 'external_lab' AND p_entity_id IS NOT NULL AND v_new_month IS NOT NULL THEN
                 PERFORM public.lock_lab_month(p_entity_id, v_new_month);
             END IF;
         END IF;
-    ELSE
-        IF FOUND AND v_existing.entity_type = 'external_lab' THEN
-            PERFORM public.lock_lab_month(v_existing.entity_id, v_old_month);
-        END IF;
-        IF p_entity_type = 'external_lab' AND p_entity_id IS NOT NULL AND v_new_month IS NOT NULL THEN
-            PERFORM public.lock_lab_month(p_entity_id, v_new_month);
-        END IF;
-    END IF;
 
-    IF FOUND THEN
         IF v_existing.entity_type = 'external_lab' THEN
             IF public.lab_month_locked(v_existing.entity_id, v_old_month) THEN
                 RAISE EXCEPTION 'Lab accounting month is closed (%) for existing obligation %',
@@ -576,17 +574,17 @@ BEGIN
             RAISE EXCEPTION 'Accounting month is closed (%) for existing obligation %',
                 to_char(v_existing.trigger_date, 'YYYY-MM'), v_existing.id;
         END IF;
-    END IF;
 
-    IF p_entity_id IS NOT NULL AND p_gross_amount IS NOT NULL AND p_gross_amount >= 0 AND p_trigger_date IS NOT NULL THEN
-        IF p_entity_type = 'external_lab' THEN
-            IF public.lab_month_locked(p_entity_id, v_new_month) THEN
-                RAISE EXCEPTION 'Lab accounting month is closed (%) for target obligation',
+        IF p_entity_id IS NOT NULL AND p_gross_amount IS NOT NULL AND p_gross_amount >= 0 AND p_trigger_date IS NOT NULL THEN
+            IF p_entity_type = 'external_lab' THEN
+                IF public.lab_month_locked(p_entity_id, v_new_month) THEN
+                    RAISE EXCEPTION 'Lab accounting month is closed (%) for target obligation',
+                        to_char(p_trigger_date, 'YYYY-MM');
+                END IF;
+            ELSIF EXISTS (SELECT 1 FROM public.accounting_closed_months WHERE month = v_new_month) THEN
+                RAISE EXCEPTION 'Accounting month is closed (%) for target obligation',
                     to_char(p_trigger_date, 'YYYY-MM');
             END IF;
-        ELSIF EXISTS (SELECT 1 FROM public.accounting_closed_months WHERE month = v_new_month) THEN
-            RAISE EXCEPTION 'Accounting month is closed (%) for target obligation',
-                to_char(p_trigger_date, 'YYYY-MM');
         END IF;
     END IF;
 
