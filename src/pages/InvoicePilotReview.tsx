@@ -494,7 +494,13 @@ function ClaimReview({
     }
     const isIncluded = (line: ClaimLine) =>
         Boolean(!isFreeModify(line) && line.raw_text.includedTryIn && (line.claimed_amount === null || line.claimed_amount === 0) && !saved.has(line.id) && !linkExceptions.has(line.id));
-    const lines = data.lines.filter((line) => !isIncluded(line));
+    const harmony = ['harmony', 'harmonylab'].includes(lab.toLowerCase().replace(/[^a-z]/g, ''));
+    const includedHarmonyTryIn = (line: ClaimLine) => harmony && line.claimed_amount === 0 &&
+        !line.raw_text.voidAtSource && !line.raw_text.writtenPriceDifference &&
+        !(Number(saved.get(line.id)?.decided_amount) > 0) &&
+        /^(pmma|try[\s-]*in|ترا[ىي] *[إأا]ن|بروف[هة])$/i.test(line.raw_text.service?.trim() ?? '');
+    const hiddenHarmonyTryIns = data.lines.filter(includedHarmonyTryIn).length;
+    const lines = data.lines.filter(line => !includedHarmonyTryIn(line) && !isIncluded(line));
     const groups = groupCompetingInvoiceLines(
         lines.map((line) => ({
             id: line.id,
@@ -843,7 +849,8 @@ function ClaimReview({
                 </section>
             )}
 
-            <ClaimRepeatList lines={data.lines} decisions={data.decisions} snapshot={suggestions}
+            {hiddenHarmonyTryIns > 0 && <p className="text-sm text-surface-600">تراي إن مشمول خارج المراجعة · {hiddenHarmonyTryIns} بند</p>}
+            <ClaimRepeatList lines={lines} decisions={data.decisions} snapshot={suggestions}
                 locked={busy||monthLocked} onShow={openGroup}
                 onGroup={ids=>void run(()=>groupClaimLines(claim.id,ids),'تم حفظ مجموعة المراجعة')} />
 

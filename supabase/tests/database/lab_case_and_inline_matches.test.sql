@@ -167,5 +167,15 @@ select results_eq(
         (select jsonb_agg(to_jsonb(a) order by a.id) from public.payment_allocations a where a.entity_id=pg_temp.ref(3)),
         (select jsonb_agg(to_jsonb(t) order by t.id) from public.transactions t where t.entity_id=pg_temp.ref(3))$$,
     'select * from exact_financial_baseline','financial fingerprints remain unchanged by linking and accepting');
+update public.suppliers set name='Harmony--Lab' where id=pg_temp.ref(3);
+insert into public.lab_claim_lines(id,claim_id,line_no,claimed_amount,raw_text) values
+    (pg_temp.ref(54),pg_temp.ref(40),7,0,'{"service":"PMMA","patientName":"Synthetic included work"}'),
+    (pg_temp.ref(55),pg_temp.ref(40),8,null,'{"service":"PMMA","patientName":"Synthetic unreadable price"}'),
+    (pg_temp.ref(56),pg_temp.ref(40),9,50,'{"service":"Try In","patientName":"Synthetic chargeable try-in"}'),
+    (pg_temp.ref(57),pg_temp.ref(40),10,0,'{"service":"PMMA","writtenPriceDifference":true}');
+select is((select array_agg(id order by id) from public.lab_claim_lines l where l.claim_id=pg_temp.ref(40)
+    and public.lab_claim_included_harmony_try_in(l)), array[pg_temp.ref(54)],'only clearly zero Harmony try-ins are included work');
+select ok(not exists(select 1 from jsonb_array_elements(public.get_lab_claim_suggestions(pg_temp.ref(40))->'lines') l
+    where l->>'lineId'=pg_temp.ref(54)::text),'included try-in is omitted from suggestions');
 select * from finish();
 rollback;
