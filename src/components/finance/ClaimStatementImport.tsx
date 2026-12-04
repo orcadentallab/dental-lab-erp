@@ -44,7 +44,7 @@ export default function ClaimStatementImport({ lab, busy, typedTotal, existingTo
         if (!file) return;
         if ((!['application/pdf','image/jpeg','image/png'].includes(file.type) && !isClaimCsv(file)) ||
             !file.size || file.size > 20 * 1024 * 1024) {
-            setError('اختر PDF أو CSV أو صورة JPG أو PNG حتى ٢٠ ميجابايت.');
+            setError('اختر PDF أو CSV أو صورة JPG أو PNG حتى 20 ميجابايت.');
             return;
         }
 

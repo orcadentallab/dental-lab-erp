@@ -32,6 +32,7 @@ import {
     claimsCardClass,
     claimsFieldClass,
     claimsSubCardClass,
+    formatDateTimeAr,
     formatEgp,
     formatMonthAr,
 } from './claimsUiTokens';
@@ -152,7 +153,7 @@ const monthErrorLabels: Record<string, string> = {
     'Lab, month, request key and reason required': 'أدخل سبب الإجراء.',
 };
 
-const arNumber = new Intl.NumberFormat('ar-EG');
+const arNumber = new Intl.NumberFormat('en-US');
 
 function MonthStep({ number, title, summary, done, collapsed = done, keepOpen = false, children }: {
     number: number;
@@ -433,7 +434,7 @@ export default function LabClaimAccounting({
 
     return (
         <section className={claimsCardClass + ' space-y-5'} aria-label="حساب المعمل الشهري">
-            <div hidden={view !== 'accounts'} className="space-y-5">
+            <div hidden={view !== 'accounts'} className="space-y-4">
             <header className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-100 pb-4">
                 <div className="flex items-center gap-3">
                     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary-50 text-primary-600">
@@ -444,7 +445,7 @@ export default function LabClaimAccounting({
                             كشف حساب {lab} · {formatMonthAr(period)}
                         </h2>
                         <p className="text-xs text-surface-500">
-                            الدفعات والتخصيص والتسويات وإقفال الشهر المحاسبي
+                            الدفعات المرتبطة والتخصيص وإقفال الشهر المحاسبي
                         </p>
                     </div>
                 </div>
@@ -469,20 +470,17 @@ export default function LabClaimAccounting({
                 />
             )}
 
-            <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-                <ClaimsMetricTile label="الرصيد الافتتاحي" value={formatEgp(statement.opening)} tone="slate" />
-                <ClaimsMetricTile label="المطالبة" value={formatEgp(statement.claimed)} tone="primary" />
-                <ClaimsMetricTile label="المقبول" value={formatEgp(statement.accepted)} tone="emerald" />
-                <ClaimsMetricTile label="المدفوع" value={formatEgp(statement.paid)} tone="emerald" />
-                <ClaimsMetricTile label="المخصص" value={formatEgp(statement.allocated)} tone="blue" />
-                <ClaimsMetricTile
-                    label="رصيد الإقفال"
-                    value={formatEgp(statement.closing)}
-                    tone={statement.closing > 0 ? 'amber' : 'emerald'}
-                />
-            </dl>
-
-            {statement.remainder !== 0 && (
+            {statement.accepted > 0 && statement.remainder === 0 ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-sm font-bold text-emerald-950">
+                    <span className="flex items-center gap-2">
+                        <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+                        المطالبة مسددة ومغطاة بالدفعات بالكامل
+                    </span>
+                    <span className="tabular-nums text-xs sm:text-sm">
+                        المقبول {formatEgp(statement.accepted)} · المدفوع {formatEgp(statement.paid)} · المتبقي {formatEgp(0)}
+                    </span>
+                </div>
+            ) : statement.remainder !== 0 ? (
                 <div
                     className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-sm font-bold ${
                         statement.remainder > 0
@@ -495,19 +493,42 @@ export default function LabClaimAccounting({
                     </span>
                     <span className="tabular-nums">{formatEgp(Math.abs(statement.remainder))}</span>
                 </div>
-            )}
+            ) : null}
 
-            <details
-                open
-                className="space-y-4 rounded-2xl border border-surface-200/80 bg-surface-50/40 p-4"
-            >
-                <summary className="flex cursor-pointer items-center justify-between text-sm font-bold text-surface-900">
+            <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <ClaimsMetricTile
+                    label="المقبول"
+                    value={formatEgp(statement.accepted)}
+                    tone="emerald"
+                    hint={`المطالبة ${formatEgp(statement.claimed)}`}
+                />
+                <ClaimsMetricTile
+                    label="المدفوع المرتبط"
+                    value={formatEgp(statement.paid)}
+                    tone="emerald"
+                    hint={`${arNumber.format(moneyView.linked.length)} دفعة مرتبطة`}
+                />
+                <ClaimsMetricTile
+                    label={statement.remainder < 0 ? 'فائض مدفوع' : 'المتبقي على المطالبة'}
+                    value={formatEgp(statement.remainder < 0 ? Math.abs(statement.remainder) : statement.remainder)}
+                    tone={statement.remainder > 0 ? 'amber' : 'emerald'}
+                />
+                <ClaimsMetricTile
+                    label="رصيد الإقفال"
+                    value={formatEgp(statement.closing)}
+                    tone={statement.closing > 0 ? 'amber' : 'emerald'}
+                    hint={`افتتاحي ${formatEgp(statement.opening)} · مخصص للشهر ${formatEgp(statement.allocated)}`}
+                />
+            </dl>
+
+            <section className="space-y-4 rounded-2xl border border-surface-200/80 bg-surface-50/40 p-4" aria-label="الدفعات والتخصيص">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-bold text-surface-900">
                     <span className="flex items-center gap-2">
                         <Wallet className="h-4 w-4 text-primary-600" />
                         الدفعات والتخصيص
                     </span>
-                    <ClaimsBadge tone="primary">{moneyView.linked.length} دفعة مرتبطة</ClaimsBadge>
-                </summary>
+                    <ClaimsBadge tone="primary">{arNumber.format(moneyView.linked.length)} دفعة مرتبطة</ClaimsBadge>
+                </div>
 
                 {moneyView.linked.length === 0 ? (
                     <ClaimsEmptyState
@@ -517,210 +538,247 @@ export default function LabClaimAccounting({
                     />
                 ) : (
                     <ul className="grid gap-2 sm:grid-cols-2">
-                        {moneyView.linked.map((item) => (
-                            <li
-                                key={item.id}
-                                className="rounded-xl border border-surface-200/80 bg-white p-3 text-xs"
-                            >
-                                <div className="flex items-center justify-between gap-2">
-                                    <bdi className="font-mono font-semibold text-surface-500">{item.date}</bdi>
-                                    <strong className="text-sm font-extrabold tabular-nums text-surface-900">
-                                        {formatEgp(item.amount)}
-                                    </strong>
-                                </div>
-                                <div className="mt-2 flex flex-wrap gap-2 text-[11px]">
-                                    <ClaimsBadge tone="emerald">مخصص: {formatEgp(item.allocated)}</ClaimsBadge>
-                                    <ClaimsBadge tone="slate">
-                                        غير مخصص: {formatEgp(item.amount - (item.allocated ?? 0))}
-                                    </ClaimsBadge>
-                                </div>
-                            </li>
-                        ))}
+                        {moneyView.linked.map((item) => {
+                            const allocatedAmount = item.allocated ?? 0;
+                            const fullyAllocated = allocatedAmount >= item.amount;
+                            return (
+                                <li
+                                    key={item.id}
+                                    className="rounded-xl border border-surface-200/80 bg-white p-3 text-xs"
+                                >
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div className="space-y-0.5">
+                                            <bdi className="font-mono font-semibold text-surface-600">{item.date}</bdi>
+                                            {item.description && (
+                                                <p className="text-[11px] text-surface-500">{item.description}</p>
+                                            )}
+                                        </div>
+                                        <div className="flex flex-wrap items-center justify-end gap-2">
+                                            <ClaimsBadge tone="emerald">مرتبطة بالمطالبة</ClaimsBadge>
+                                            <strong className="text-sm font-extrabold tabular-nums text-surface-900">
+                                                {formatEgp(item.amount)}
+                                            </strong>
+                                        </div>
+                                    </div>
+                                    <div className="mt-2 flex flex-wrap gap-2 text-[11px]">
+                                        {fullyAllocated ? (
+                                            <ClaimsBadge tone="emerald">مخصصة بالكامل على بنود الشهر</ClaimsBadge>
+                                        ) : (
+                                            <>
+                                                <ClaimsBadge tone="blue">
+                                                    مخصص لبنود هذا الشهر: {formatEgp(allocatedAmount)}
+                                                </ClaimsBadge>
+                                                <ClaimsBadge tone="slate">
+                                                    غير مخصص لهذا الشهر: {formatEgp(item.amount - allocatedAmount)}
+                                                </ClaimsBadge>
+                                            </>
+                                        )}
+                                    </div>
+                                </li>
+                            );
+                        })}
                     </ul>
                 )}
 
                 {paymentConflicts===undefined ? (
                     <ClaimsAlertBanner tone="warning" message="تعذر التحقق من تخصيصات الشهور الأخرى." />
                 ) : paymentConflicts.length>0&&(
-                    <section className={claimsSubCardClass} aria-label="تخصيصات على شهور أخرى">
-                        <h3 className="font-bold text-amber-800">تخصيصات مسجلة على شهور أخرى</h3>
-                        <ul className="space-y-1 text-sm">
+                    <section className={claimsSubCardClass + ' space-y-1.5'} aria-label="تخصيصات على شهور أخرى">
+                        <h3 className="text-xs font-bold text-amber-900">تخصيصات مسجلة على شهور أخرى</h3>
+                        <p className="text-xs text-surface-600">
+                            هذه الدفعة مرتبطة بهذه المطالبة، ولكن التخصيص المحاسبي (الأقدم أولًا) وجّهها لمستحقات مفتوحة من شهر أقدم.
+                        </p>
+                        <ul className="space-y-1 text-xs text-surface-800">
                             {paymentConflicts.map(row=><li key={row.payment_id+row.allocated_period+row.basis}>
-                                دفعة <bdi>{row.payment_date}</bdi> · {row.basis==='claim'?'مطالبة':'مستحق'} شهر {formatMonthAr(row.allocated_period)}
-                                {' · '}{formatEgp(row.allocated_amount)} · <bdi className="break-all">{row.payment_id}</bdi>
+                                دفعة <bdi>{row.payment_date}</bdi> · <strong className="tabular-nums">{formatEgp(row.allocated_amount)}</strong> ←{' '}
+                                {row.basis==='claim'?'مطالبة':'مستحق'} شهر {formatMonthAr(row.allocated_period)}
                             </li>)}
                         </ul>
                     </section>
                 )}
+
                 {!statement.locked && (
-                    <form className={claimsSubCardClass + ' space-y-3'} onSubmit={prepareMoney}>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-surface-800">إدارة ربط وتخصيص الدفعات</span>
+                    <details open={moneyView.linked.length === 0 || statement.remainder > 0} className={claimsSubCardClass + ' space-y-3'}>
+                        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-xs font-bold text-surface-800">
+                            <span>إدارة ربط وتخصيص الدفعات (ربط / فك ربط / تخصيص يدوي)</span>
                             <a
                                 className="inline-flex items-center gap-1 text-xs font-semibold text-primary-600 hover:underline"
                                 href="/finance/transactions"
+                                onClick={(event) => event.stopPropagation()}
                             >
                                 <span>تسجيل دفعة في الحركات المالية</span>
                                 <ExternalLink className="h-3.5 w-3.5" />
                             </a>
-                        </div>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                            <label className="text-xs font-semibold text-surface-700">
-                                الإجراء
-                                <select
-                                    className={claimsFieldClass + ' mt-1'}
-                                    value={action}
-                                    onChange={(event) => {
-                                        setAction(event.target.value);
-                                        setPayment('');
-                                        setSource('');
-                                    }}
-                                >
-                                    <option value="link">ربط دفعة موجودة</option>
-                                    <option value="allocate">تخصيص دفعة لبند</option>
-                                    <option value="transfer">نقل تخصيص بين أوردرين</option>
-                                    <option value="unlink">فك ربط دفعة</option>
-                                </select>
-                            </label>
-                            <label className="text-xs font-semibold text-surface-700">
-                                الدفعة
-                                <select
-                                    required
-                                    className={claimsFieldClass + ' mt-1'}
-                                    value={payment}
-                                    onChange={(event) => {
-                                        setPayment(event.target.value);
-                                        setSource('');
-                                    }}
-                                >
-                                    <option value="">اختر دفعة</option>
-                                    {(action === 'link' ? moneyView.available : moneyView.linked).map((item) => (
-                                        <option key={item.id} value={item.id}>
-                                            {item.date} · {formatEgp(item.amount)} {item.description ?? ''}
-                                        </option>
-                                    ))}
-                                </select>
-                            </label>
-                            {action === 'transfer' && (
+                        </summary>
+                        <form className="space-y-3 border-t border-surface-200/70 pt-3" onSubmit={prepareMoney}>
+                            <div className="grid gap-3 sm:grid-cols-2">
                                 <label className="text-xs font-semibold text-surface-700">
-                                    من بند
+                                    الإجراء
+                                    <select
+                                        className={claimsFieldClass + ' mt-1'}
+                                        value={action}
+                                        onChange={(event) => {
+                                            setAction(event.target.value);
+                                            setPayment('');
+                                            setSource('');
+                                        }}
+                                    >
+                                        <option value="link">ربط دفعة موجودة</option>
+                                        <option value="allocate">تخصيص دفعة لبند</option>
+                                        <option value="transfer">نقل تخصيص بين أوردرين</option>
+                                        <option value="unlink">فك ربط دفعة</option>
+                                    </select>
+                                </label>
+                                <label className="text-xs font-semibold text-surface-700">
+                                    الدفعة
                                     <select
                                         required
                                         className={claimsFieldClass + ' mt-1'}
-                                        value={source}
-                                        onChange={(event) => setSource(event.target.value)}
+                                        value={payment}
+                                        onChange={(event) => {
+                                            setPayment(event.target.value);
+                                            setSource('');
+                                        }}
                                     >
-                                        <option value="">اختر بندًا مخصصًا</option>
-                                        {sourceChoices.map((item) => (
-                                            <option key={item.line_id} value={item.line_id}>
-                                                {lines.find((line) => line.id === item.line_id)?.raw_text.patientName ||
-                                                    'بدون اسم'}{' '}
-                                                · {formatEgp(item.amount)}
+                                        <option value="">اختر دفعة</option>
+                                        {(action === 'link' ? moneyView.available : moneyView.linked).map((item) => (
+                                            <option key={item.id} value={item.id}>
+                                                {item.date} · {formatEgp(item.amount)} {item.description ?? ''}
                                             </option>
                                         ))}
                                     </select>
                                 </label>
-                            )}
-                            {(action === 'allocate' || action === 'transfer') && (
-                                <>
+                                {action === 'transfer' && (
                                     <label className="text-xs font-semibold text-surface-700">
-                                        إلى بند
-                                        <select required className={claimsFieldClass + ' mt-1'} name="line">
-                                            <option value="">اختر بندًا</option>
-                                            {lines
-                                                .filter((line) => line.id !== source)
-                                                .map((line) => (
-                                                    <option key={line.id} value={line.id}>
-                                                        {line.line_no} · {line.raw_text.patientName || 'بدون اسم'} ·{' '}
-                                                        {formatEgp(line.claimed_amount)}
-                                                    </option>
-                                                ))}
+                                        من بند
+                                        <select
+                                            required
+                                            className={claimsFieldClass + ' mt-1'}
+                                            value={source}
+                                            onChange={(event) => setSource(event.target.value)}
+                                        >
+                                            <option value="">اختر بندًا مخصصًا</option>
+                                            {sourceChoices.map((item) => (
+                                                <option key={item.line_id} value={item.line_id}>
+                                                    {lines.find((line) => line.id === item.line_id)?.raw_text.patientName ||
+                                                        'بدون اسم'}{' '}
+                                                    · {formatEgp(item.amount)}
+                                                </option>
+                                            ))}
                                         </select>
                                     </label>
-                                    <label className="text-xs font-semibold text-surface-700">
-                                        المبلغ
-                                        <input
-                                            required
-                                            name="amount"
-                                            type="number"
-                                            min="0.01"
-                                            step="0.01"
-                                            className={claimsFieldClass + ' mt-1'}
-                                        />
-                                    </label>
-                                </>
-                            )}
-                            <label className="text-xs font-semibold text-surface-700 sm:col-span-2">
-                                السبب
-                                <input required name="reason" placeholder="سبب الإجراء المالي..." className={claimsFieldClass + ' mt-1'} />
-                            </label>
-                        </div>
-                        <button type="submit" className={claimsButtonSecondary + ' w-full sm:w-auto'}>
-                            <ArrowLeftRight className="h-4 w-4" />
-                            <span>مراجعة الإجراء</span>
-                        </button>
-                    </form>
+                                )}
+                                {(action === 'allocate' || action === 'transfer') && (
+                                    <>
+                                        <label className="text-xs font-semibold text-surface-700">
+                                            إلى بند
+                                            <select required className={claimsFieldClass + ' mt-1'} name="line">
+                                                <option value="">اختر بندًا</option>
+                                                {lines
+                                                    .filter((line) => line.id !== source)
+                                                    .map((line) => (
+                                                        <option key={line.id} value={line.id}>
+                                                            {line.line_no} · {line.raw_text.patientName || 'بدون اسم'} ·{' '}
+                                                            {formatEgp(line.claimed_amount)}
+                                                        </option>
+                                                    ))}
+                                            </select>
+                                        </label>
+                                        <label className="text-xs font-semibold text-surface-700">
+                                            المبلغ
+                                            <input
+                                                required
+                                                name="amount"
+                                                type="number"
+                                                min="0.01"
+                                                step="0.01"
+                                                className={claimsFieldClass + ' mt-1'}
+                                            />
+                                        </label>
+                                    </>
+                                )}
+                                <label className="text-xs font-semibold text-surface-700 sm:col-span-2">
+                                    السبب
+                                    <input required name="reason" placeholder="سبب الإجراء المالي..." className={claimsFieldClass + ' mt-1'} />
+                                </label>
+                            </div>
+                            <button type="submit" className={claimsButtonSecondary + ' w-full sm:w-auto'}>
+                                <ArrowLeftRight className="h-4 w-4" />
+                                <span>مراجعة الإجراء</span>
+                            </button>
+                        </form>
+                    </details>
                 )}
 
                 {moneyView.events.length > 0 && (
-                    <ul className="space-y-2 text-xs">
-                        {moneyView.events.map((entry) => (
-                            <li
-                                key={entry.id}
-                                className="space-y-2 rounded-xl border border-surface-200/80 bg-white p-3"
-                            >
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <ClaimsBadge tone={entry.reversed ? 'slate' : 'primary'}>
-                                            {eventLabels[entry.kind] ?? entry.kind}
-                                        </ClaimsBadge>
-                                        <span className="font-semibold text-surface-800">{entry.reason}</span>
-                                        {entry.transfer && (
-                                            <span className="text-surface-500">
-                                                · {formatEgp(entry.transfer.amount)} بين مستحقين لنفس المعمل
-                                            </span>
-                                        )}
+                    <details className={claimsSubCardClass + ' space-y-3'}>
+                        <summary className="cursor-pointer text-xs font-bold text-surface-800">
+                            سجل حركات الدفعات ({arNumber.format(moneyView.events.length)})
+                        </summary>
+                        <ul className="space-y-2 border-t border-surface-200/70 pt-3 text-xs">
+                            {moneyView.events.map((entry) => (
+                                <li
+                                    key={entry.id}
+                                    className="space-y-2 rounded-xl border border-surface-200/80 bg-white p-3"
+                                >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <ClaimsBadge tone={entry.reversed ? 'slate' : 'primary'}>
+                                                {eventLabels[entry.kind] ?? entry.kind}
+                                            </ClaimsBadge>
+                                            <span className="font-semibold text-surface-800">{entry.reason}</span>
+                                            {entry.transfer && (
+                                                <span className="text-surface-500">
+                                                    · {formatEgp(entry.transfer.amount)} بين مستحقين لنفس المعمل
+                                                </span>
+                                            )}
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <bdi className="text-[11px] text-surface-500">
+                                                {formatDateTimeAr(entry.occurred_at, 'Africa/Cairo')}
+                                            </bdi>
+                                            {entry.reversed && <ClaimsBadge tone="red">معكوس</ClaimsBadge>}
+                                        </div>
                                     </div>
-                                    {entry.reversed && <ClaimsBadge tone="red">معكوس</ClaimsBadge>}
-                                </div>
-                                {!statement.locked && !entry.reversed && ['allocate', 'transfer'].includes(entry.kind) && (
-                                    <form
-                                        className="flex flex-col gap-2 sm:flex-row"
-                                        onSubmit={(event) => {
-                                            event.preventDefault();
-                                            const form = new FormData(event.currentTarget);
-                                            setMoneyRequest({
-                                                key: crypto.randomUUID(),
-                                                request: {
-                                                    p_action: 'reverse',
-                                                    p_payment: null,
-                                                    p_line: null,
-                                                    p_from: null,
-                                                    p_amount: null,
-                                                    p_reverse: entry.id,
-                                                    p_reason: String(form.get('reason') ?? ''),
-                                                },
-                                            });
-                                        }}
-                                    >
-                                        <input
-                                            required
-                                            aria-label="سبب العكس"
-                                            placeholder="سبب عكس التخصيص..."
-                                            name="reason"
-                                            className={claimsFieldClass + ' flex-1'}
-                                        />
-                                        <button type="submit" className={claimsButtonDanger + ' w-full sm:w-auto'}>
-                                            <RotateCcw className="h-4 w-4" />
-                                            <span>عكس</span>
-                                        </button>
-                                    </form>
-                                )}
-                            </li>
-                        ))}
-                    </ul>
+                                    {!statement.locked && !entry.reversed && ['allocate', 'transfer'].includes(entry.kind) && (
+                                        <form
+                                            className="flex flex-col gap-2 sm:flex-row"
+                                            onSubmit={(event) => {
+                                                event.preventDefault();
+                                                const form = new FormData(event.currentTarget);
+                                                setMoneyRequest({
+                                                    key: crypto.randomUUID(),
+                                                    request: {
+                                                        p_action: 'reverse',
+                                                        p_payment: null,
+                                                        p_line: null,
+                                                        p_from: null,
+                                                        p_amount: null,
+                                                        p_reverse: entry.id,
+                                                        p_reason: String(form.get('reason') ?? ''),
+                                                    },
+                                                });
+                                            }}
+                                        >
+                                            <input
+                                                required
+                                                aria-label="سبب العكس"
+                                                placeholder="سبب عكس التخصيص..."
+                                                name="reason"
+                                                className={claimsFieldClass + ' flex-1'}
+                                            />
+                                            <button type="submit" className={claimsButtonDanger + ' w-full sm:w-auto'}>
+                                                <RotateCcw className="h-4 w-4" />
+                                                <span>عكس</span>
+                                            </button>
+                                        </form>
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                    </details>
                 )}
-            </details>
+            </section>
             </div>
 
             {view === 'month' && (
@@ -1180,7 +1238,7 @@ export default function LabClaimAccounting({
                                 {monthHistory.map(event=><li key={event.id} className="py-2 text-sm">
                                     <strong>{monthActionLabels[event.kind] ?? 'إجراء مسجل'}</strong>
                                     <time className="mr-2 text-xs" dateTime={event.occurred_at}>
-                                        {new Date(event.occurred_at).toLocaleString('ar-EG',{timeZone:'Africa/Cairo'})}
+                                        {formatDateTimeAr(event.occurred_at, 'Africa/Cairo')}
                                     </time>
                                     <p>{event.reason}</p>
                                 </li>)}

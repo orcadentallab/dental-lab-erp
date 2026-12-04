@@ -151,7 +151,7 @@ function FreeClaimLine({line,resolved,busy,onSave}: {
     },[line.reference_order_id]);
     return <section className={claimsCardClass+' space-y-3'} aria-label="بند بلا مقابل">
         <h2 className="font-bold">{line.raw_text.patientName} · بند بلا مقابل، بدون أثر مالي</h2>
-        {resolved ? <ClaimsBadge tone="emerald">المقبول ٠ ج.م · تم الحسم</ClaimsBadge> :
+        {resolved ? <ClaimsBadge tone="emerald">المقبول 0 ج.م · تم الحسم</ClaimsBadge> :
             <button type="button" className={claimsButtonPrimary} disabled={busy}
                 onClick={()=>void onSave(null,true)}>اعتماد بند بلا مقابل</button>}
         <details className="space-y-2">
@@ -1650,138 +1650,165 @@ function LineReview({
                 )}
             </section>
 
-            {/* Decision Form */}
-            <form className={claimsCardClass + ' space-y-4'} onSubmit={submit}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-bold text-surface-900">قرار المراجعة</h3>
-                    {reviewCost&&systemCost!=null&&<button type="button" disabled={busy} className={claimsButtonSecondary}
-                        onClick={()=>{setType('adjust');setAction('');setAmount(String(systemCost));setReason('اعتماد تكلفة أوركا المسجلة');}}>
-                        اعتماد تكلفة أوركا للمراجعة
-                    </button>}
-                </div>
-                {related&&related.forId===selectedId&&(related.original||related.replacements.length>0)&&
-                    <p className="text-sm">الأصلي <bdi>{related.original?.caseId??selected?.caseId}</bdi> · البديل <bdi>{related.replacements.map(order=>order.caseId).join('، ')||'—'}</bdi></p>}
+            {(() => {
+                const cleanMatchedNoDiff =
+                    Boolean(linkedOrder) &&
+                    comparable &&
+                    !hasDifference &&
+                    !reviewCost &&
+                    !showOverride &&
+                    !latest?.details.applyId &&
+                    (equalCostLink || (latest?.decision === 'accept' && !latest?.details.costDecision));
 
-                {equalCostLink && !showOverride && defaultAcceptance && (
-                    <button type="button" className={claimsButtonSecondary} onClick={()=>setShowOverride(true)}>تعديل قرار المبلغ</button>
-                )}
-                {(!defaultAcceptance || showOverride) && (
-                <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="text-xs font-semibold text-surface-700">
-                        القرار
-                        <select
-                            className={claimsFieldClass + ' mt-1'}
-                            value={type}
-                            onChange={(event) => {
-                                const value = event.target.value;
-                                if (value === 'accept' || value === 'adjust' || value === 'reject' || value === 'query') {
-                                    setType(value);
-                                    if (value === 'reject' || value === 'query') setAction('');
-                                }
-                            }}
-                        >
-                            {Object.entries(decisionsAr).map(([value, title]) => (
-                                <option key={value} value={value}>
-                                    {title}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                    {type === 'adjust' && (
-                        <label className="text-xs font-semibold text-surface-700">
-                            المبلغ المقبول (ج.م)
-                            <input
-                                className={claimsFieldClass + ' mt-1'}
-                                type="number"
-                                min="0"
-                                step=".01"
-                                value={amount}
-                                onChange={(event) => setAmount(event.target.value)}
-                                required
-                            />
-                        </label>
-                    )}
-                    {(type === 'accept' || type === 'adjust') && (reviewCost || Boolean(action) || !comparable) && (
-                        <label className="text-xs font-semibold text-surface-700">
-                            نوع المراجعة
-                            <select
-                                className={claimsFieldClass + ' mt-1'}
-                                value={action}
-                                onChange={(event) => setAction(event.target.value)}
+                const decisionAndApply = (
+                    <>
+                        {/* Decision Form */}
+                        <form className={claimsCardClass + ' space-y-4'} onSubmit={submit}>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h3 className="text-sm font-bold text-surface-900">قرار المراجعة</h3>
+                                {reviewCost&&systemCost!=null&&<button type="button" disabled={busy} className={claimsButtonSecondary}
+                                    onClick={()=>{setType('adjust');setAction('');setAmount(String(systemCost));setReason('اعتماد تكلفة أوركا المسجلة');}}>
+                                    اعتماد تكلفة أوركا للمراجعة
+                                </button>}
+                            </div>
+                            {related&&related.forId===selectedId&&(related.original||related.replacements.length>0)&&
+                                <p className="text-sm">الأصلي <bdi>{related.original?.caseId??selected?.caseId}</bdi> · البديل <bdi>{related.replacements.map(order=>order.caseId).join('، ')||'—'}</bdi></p>}
+
+                            {equalCostLink && !showOverride && defaultAcceptance && (
+                                <button type="button" className={claimsButtonSecondary} onClick={()=>setShowOverride(true)}>تعديل قرار المبلغ</button>
+                            )}
+                            {(!defaultAcceptance || showOverride) && (
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                <label className="text-xs font-semibold text-surface-700">
+                                    القرار
+                                    <select
+                                        className={claimsFieldClass + ' mt-1'}
+                                        value={type}
+                                        onChange={(event) => {
+                                            const value = event.target.value;
+                                            if (value === 'accept' || value === 'adjust' || value === 'reject' || value === 'query') {
+                                                setType(value);
+                                                if (value === 'reject' || value === 'query') setAction('');
+                                            }
+                                        }}
+                                    >
+                                        {Object.entries(decisionsAr).map(([value, title]) => (
+                                            <option key={value} value={value}>
+                                                {title}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </label>
+                                {type === 'adjust' && (
+                                    <label className="text-xs font-semibold text-surface-700">
+                                        المبلغ المقبول (ج.م)
+                                        <input
+                                            className={claimsFieldClass + ' mt-1'}
+                                            type="number"
+                                            min="0"
+                                            step=".01"
+                                            value={amount}
+                                            onChange={(event) => setAmount(event.target.value)}
+                                            required
+                                        />
+                                    </label>
+                                )}
+                                {(type === 'accept' || type === 'adjust') && (reviewCost || Boolean(action) || !comparable) && (
+                                    <label className="text-xs font-semibold text-surface-700">
+                                        نوع المراجعة
+                                        <select
+                                            className={claimsFieldClass + ' mt-1'}
+                                            value={action}
+                                            onChange={(event) => setAction(event.target.value)}
+                                        >
+                                            <option value="">تكلفة المطالبة</option>
+                                            <option value="agreed_amount">مبلغ متفق عليه لتعديل التكلفة</option>
+                                            <option value="correct_order">تصحيح تكلفة</option>
+                                            <option value="rejection">تكلفة الرفض أو الإعادة</option>
+                                            <option value="try_in">تراي إن مستقل</option>
+                                            <option value="separate_work">شغل مستقل لنفس الأوردر</option>
+                                        </select>
+                                    </label>
+                                )}
+                                {action === 'separate_work' && (
+                                    <label className="text-xs font-semibold text-surface-700">
+                                        وصف الشغل
+                                        <input
+                                            required
+                                            className={claimsFieldClass + ' mt-1'}
+                                            value={description}
+                                            onChange={(event) => setDescription(event.target.value)}
+                                        />
+                                    </label>
+                                )}
+                            </div>
+                            )}
+                            <label className="block text-xs font-semibold text-surface-700">
+                                {defaultAcceptance ? 'ملاحظة اختيارية' : 'السبب أو الملاحظة'}
+                                <textarea
+                                    rows={2}
+                                    className={claimsFieldClass + ' mt-1 min-h-20'}
+                                    value={reason}
+                                    placeholder="اكتب سبب القرار أو التعديل المالي..."
+                                    onChange={(event) => setReason(event.target.value)}
+                                />
+                            </label>
+                            {message && <ClaimsAlertBanner tone="error" message={message} />}
+                            <button
+                                type="submit"
+                                className={claimsButtonSecondary + ' w-full sm:w-auto'}
+                                disabled={busy || Boolean(latest?.details.applyId)}
                             >
-                                <option value="">تكلفة المطالبة</option>
-                                <option value="agreed_amount">مبلغ متفق عليه لتعديل التكلفة</option>
-                                <option value="correct_order">تصحيح تكلفة</option>
-                                <option value="rejection">تكلفة الرفض أو الإعادة</option>
-                                <option value="try_in">تراي إن مستقل</option>
-                                <option value="separate_work">شغل مستقل لنفس الأوردر</option>
-                            </select>
-                        </label>
-                    )}
-                    {action === 'separate_work' && (
-                        <label className="text-xs font-semibold text-surface-700">
-                            وصف الشغل
-                            <input
-                                required
-                                className={claimsFieldClass + ' mt-1'}
-                                value={description}
-                                onChange={(event) => setDescription(event.target.value)}
-                            />
-                        </label>
-                    )}
-                </div>
-                )}
-                <label className="block text-xs font-semibold text-surface-700">
-                    {defaultAcceptance ? 'ملاحظة اختيارية' : 'السبب أو الملاحظة'}
-                    <textarea
-                        rows={2}
-                        className={claimsFieldClass + ' mt-1 min-h-20'}
-                        value={reason}
-                        placeholder="اكتب سبب القرار أو التعديل المالي..."
-                        onChange={(event) => setReason(event.target.value)}
-                    />
-                </label>
-                {message && <ClaimsAlertBanner tone="error" message={message} />}
-                <button
-                    type="submit"
-                    className={claimsButtonSecondary + ' w-full sm:w-auto'}
-                    disabled={busy || Boolean(latest?.details.applyId)}
-                >
-                    <CheckCircle2 className="h-4 w-4" />
-                    <span>حفظ للمراجعة</span>
-                </button>
-            </form>
+                                <CheckCircle2 className="h-4 w-4" />
+                                <span>حفظ للمراجعة</span>
+                            </button>
+                        </form>
 
-            {/* Financial Apply / Preview / Confirmation / Result / Reverse */}
-            <ClaimFinancialApply
-                claimId={claim.id}
-                lineId={line.id}
-                orderId={orderId}
-                reason={reason.trim() || (defaultAcceptance ? 'المبلغ مطابق لتكلفة المعمل' : '')}
-                disabled={busy || !orderId || orderId!==line.matched_order_id}
-                conflict={conflict}
-                kind={
-                    type === 'query' || action === 'separate_work' || (!action && type !== 'reject' && !defaultAcceptance)
-                        ? null
-                        : type === 'reject'
-                          ? 'zero'
-                          : action === 'rejection'
-                            ? 'rejection'
-                            : action === 'try_in'
-                              ? 'try_in'
-                              : 'cost'
-                }
-                amount={
-                    type === 'reject'
-                        ? 0
-                        : type === 'accept'
-                          ? line.claimed_amount
-                          : type === 'adjust' && amount.trim()
-                            ? Number(amount)
-                            : null
-                }
-                onChanged={onFinancialChanged}
-            />
+                        {/* Financial Apply / Preview / Confirmation / Result / Reverse */}
+                        <ClaimFinancialApply
+                            claimId={claim.id}
+                            lineId={line.id}
+                            orderId={orderId}
+                            reason={reason.trim() || (defaultAcceptance ? 'المبلغ مطابق لتكلفة المعمل' : '')}
+                            disabled={busy || !orderId || orderId!==line.matched_order_id}
+                            conflict={conflict}
+                            kind={
+                                type === 'query' || action === 'separate_work' || (!action && type !== 'reject' && !defaultAcceptance)
+                                    ? null
+                                    : type === 'reject'
+                                      ? 'zero'
+                                      : action === 'rejection'
+                                        ? 'rejection'
+                                        : action === 'try_in'
+                                          ? 'try_in'
+                                          : 'cost'
+                            }
+                            amount={
+                                type === 'reject'
+                                    ? 0
+                                    : type === 'accept'
+                                      ? line.claimed_amount
+                                      : type === 'adjust' && amount.trim()
+                                        ? Number(amount)
+                                        : null
+                            }
+                            onChanged={onFinancialChanged}
+                        />
+                    </>
+                );
+
+                if (!cleanMatchedNoDiff) return decisionAndApply;
+
+                return (
+                    <details className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4">
+                        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-xs font-bold text-emerald-900">
+                            <span>المبلغ مطابق ومقبول — لا يلزم تعديل مالي</span>
+                            <span className="font-semibold text-surface-600">فتح قرار المراجعة أو التنفيذ (اختياري)</span>
+                        </summary>
+                        <div className="mt-3 space-y-4">{decisionAndApply}</div>
+                    </details>
+                );
+            })()}
 
             {file && <SourceDocument key={file.id} file={file} />}
         </div>

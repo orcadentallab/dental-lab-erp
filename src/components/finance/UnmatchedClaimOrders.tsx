@@ -3,7 +3,7 @@ import { piasters } from '../../lib/claimImport/model';
 import { listClaimOrderDispositions, planClaimOrder, type ClaimOrderAction, type ClaimOrderDisposition,
     type ClaimSuggestionSnapshot } from '../../services/supabase/labClaims';
 import { ClaimsAlertBanner, ClaimsBadge } from './claimsUi';
-import { claimsButtonSecondary, claimsFieldClass, formatEgp } from './claimsUiTokens';
+import { claimsButtonSecondary, claimsFieldClass, formatDateTimeAr, formatEgp } from './claimsUiTokens';
 
 const actions:ClaimOrderAction[]=['next_claim','add_line','zero_preview'];
 const titles:Record<ClaimOrderAction,string>={
@@ -79,7 +79,7 @@ export function UnmatchedClaimOrders({claimId,orders,locked,onChanged}:{
         </ul>
         {records.length>0&&<ul className="space-y-2 pt-3 text-sm" aria-label="سجل قرارات الأوردرات">
             {records.map(row=><li key={row.order_id+row.action}>
-                <strong>{titles[row.action]}</strong> · {row.reason} · {new Date(row.recorded_at).toLocaleString('ar-EG')}
+                <strong>{titles[row.action]}</strong> · {row.reason} · <bdi>{formatDateTimeAr(row.recorded_at)}</bdi>
                 <details><summary className="cursor-pointer">المرجع والمنفذ</summary><bdi>{row.order_id} / {row.actor}</bdi></details>
                 {row.line_id&&<button type="button" className={claimsButtonSecondary} onClick={()=>void onChanged(row.line_id)}>فتح المسودة</button>}
             </li>)}

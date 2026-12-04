@@ -25,6 +25,7 @@ import {
     claimsFieldClass,
     claimsSubCardClass,
     type ClaimsTone,
+    formatDateTimeAr,
     formatEgp,
 } from './claimsUiTokens';
 
@@ -173,7 +174,7 @@ export default function ClaimIntelligence({
                         </div>
                         {snapshot?.generatedAt && (
                             <p className="text-xs text-surface-500">
-                                آخر تحليل <bdi>{new Date(snapshot.generatedAt).toLocaleString('ar-EG')}</bdi>
+                                آخر تحليل <bdi>{formatDateTimeAr(snapshot.generatedAt)}</bdi>
                             </p>
                         )}
                     </div>

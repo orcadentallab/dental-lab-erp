@@ -234,7 +234,7 @@ export async function hasClaimFileHash(sha256: string) {
 export async function uploadClaimFile(claimId: string, file: File) {
     const mime = isClaimCsv(file) ? 'text/csv' : file.type;
     if (!['application/pdf','image/jpeg','image/png','text/csv'].includes(mime) || file.size === 0 || file.size > 20 * 1024 * 1024) {
-        throw new Error('استخدم PDF أو CSV أو صورة JPG أو PNG حتى ٢٠ ميجابايت.');
+        throw new Error('استخدم PDF أو CSV أو صورة JPG أو PNG حتى 20 ميجابايت.');
     }
     const sha256 = await claimFileHash(file);
     const existing = await supabase.from('lab_claim_files').select('id').eq('claim_id', claimId).eq('sha256', sha256).maybeSingle();

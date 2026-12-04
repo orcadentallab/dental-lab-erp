@@ -20,8 +20,12 @@ export const claimsButtonDanger =
 
 export function formatEgp(amount: number | null | undefined, withCurrency = true): string {
     if (amount == null || !Number.isFinite(amount)) return '—';
-    const formatted = amount.toLocaleString('ar-EG');
+    const formatted = amount.toLocaleString('en-US');
     return withCurrency ? `${formatted} ج.م` : formatted;
+}
+
+export function formatCount(value: number): string {
+    return value.toLocaleString('en-US');
 }
 
 export function formatMonthAr(period: string): string {
@@ -29,5 +33,9 @@ export function formatMonthAr(period: string): string {
     const [year, month] = raw.split('-').map(Number);
     if (!year || !month) return raw;
     const date = new Date(Date.UTC(year, month - 1, 1));
-    return date.toLocaleDateString('ar-EG', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    return date.toLocaleDateString('ar-EG-u-nu-latn', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+export function formatDateTimeAr(value: string | Date, timeZone?: string): string {
+    return new Date(value).toLocaleString('ar-EG-u-nu-latn', timeZone ? { timeZone } : undefined);
 }

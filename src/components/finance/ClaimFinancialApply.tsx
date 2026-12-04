@@ -17,6 +17,7 @@ import {
     claimsCardClass,
     claimsFieldClass,
     claimsSubCardClass,
+    formatDateTimeAr,
     formatEgp,
 } from './claimsUiTokens';
 
@@ -243,7 +244,7 @@ export default function ClaimFinancialApply({
                             الإجراء النشط: {kinds[active.kind]}
                         </span>
                         <span className="text-xs text-surface-500">
-                            <bdi>{new Date(active.occurredAt).toLocaleString('ar-EG')}</bdi>
+                            <bdi>{formatDateTimeAr(active.occurredAt)}</bdi>
                         </span>
                     </div>
                     <p className="text-xs text-surface-600">السبب: {active.reason}</p>
@@ -464,7 +465,7 @@ export default function ClaimFinancialApply({
                                     <p className="text-surface-700">{entry.reason}</p>
                                 </div>
                                 <bdi className="text-[11px] text-surface-500">
-                                    {new Date(entry.occurredAt).toLocaleString('ar-EG')}
+                                    {formatDateTimeAr(entry.occurredAt)}
                                 </bdi>
                             </li>
                         ))}

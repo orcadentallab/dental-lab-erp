@@ -119,9 +119,9 @@ export default function LabCaseReconciliation({ scope, lab, onChanged }: {
     const payments = new Map(data.payments.map(payment => [payment.id,payment]));
     const available = data.payments.filter(payment => payment.available > 0);
 
-    return <section className={claimsCardClass+' space-y-4'} aria-label={scope.history?'الحسابات قبل أكتوبر ٢٠٢٦':'مطابقة حالات المعمل'}>
+    return <section className={claimsCardClass+' space-y-4'} aria-label={scope.history?'الحسابات قبل أكتوبر 2026':'مطابقة حالات المعمل'}>
         <div>
-            <h3 className="text-base font-bold">{scope.history?'تسوية ما قبل أكتوبر ٢٠٢٦':'مطابقة حالات المعمل'} · {lab}</h3>
+            <h3 className="text-base font-bold">{scope.history?'تسوية ما قبل أكتوبر 2026':'مطابقة حالات المعمل'} · {lab}</h3>
             {scope.history&&<p className="mt-1 text-sm text-surface-600">كل الحالات القديمة المفتوحة ودفعاتها في عرض واحد. تظهر الشهور المقفولة للرجوع إليها.</p>}
         </div>
         <dl className="grid grid-cols-2 gap-2 md:grid-cols-4">

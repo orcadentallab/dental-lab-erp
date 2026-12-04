@@ -4,7 +4,7 @@ import { loadClaimUploads, loadReconciliationAlerts, type LabReconciliationAlert
 import { claimMonthStatus, claimMonthTotals, firstClaimMonth, isClaimOverdue, type MonthLabSummary } from '../../lib/claimMonthOverview';
 import LabCaseReconciliation from './LabCaseReconciliation';
 import { ClaimsAlertBanner, ClaimsBadge, ClaimsLoadingState, ClaimsMetricTile } from './claimsUi';
-import { claimsButtonSecondary, claimsCardClass, claimsFieldClass, formatEgp, type ClaimsTone } from './claimsUiTokens';
+import { claimsButtonSecondary, claimsCardClass, claimsFieldClass, formatEgp, formatMonthAr, type ClaimsTone } from './claimsUiTokens';
 
 const labels: Record<ReturnType<typeof claimMonthStatus>,{label:string;tone:ClaimsTone}> = {
     missing:{label:'لم تُرفع مطالبة',tone:'slate'},
@@ -14,8 +14,7 @@ const labels: Record<ReturnType<typeof claimMonthStatus>,{label:string;tone:Clai
     closed:{label:'مقفول',tone:'red'},
 };
 
-const monthFormat = new Intl.DateTimeFormat('ar-EG',{month:'long',year:'numeric',timeZone:'UTC'});
-const formatMonth = (period: string) => monthFormat.format(new Date(period.slice(0,7)+'-01T00:00:00Z'));
+const formatMonth = (period: string) => formatMonthAr(period);
 
 export default function ClaimMonthOverview({month,onMonth,onOpen,onCreate,labs}:{
     month:string;
@@ -69,7 +68,7 @@ export default function ClaimMonthOverview({month,onMonth,onOpen,onCreate,labs}:
                     }
                 }} />
         </label>
-        {month<firstClaimMonth ? <ClaimsAlertBanner tone="warning" message="المراجعة الشهرية تبدأ من أكتوبر ٢٠٢٦. افتح عرض التسوية المجمعة للحسابات الأقدم." />
+        {month<firstClaimMonth ? <ClaimsAlertBanner tone="warning" message="المراجعة الشهرية تبدأ من أكتوبر 2026. افتح عرض التسوية المجمعة للحسابات الأقدم." />
             : failed===month ? <ClaimsAlertBanner tone="error" message="تعذر تحميل ملخص الشهر." />
             : !rows ? <ClaimsLoadingState message="جارٍ تحميل مطالبات الشهر…" />
             : <>
@@ -124,8 +123,8 @@ export default function ClaimMonthOverview({month,onMonth,onOpen,onCreate,labs}:
                 </ul>
                 {rows.length===0&&<p>لا توجد معامل خارجية لهذا الشهر.</p>}
             </>}
-        <section aria-label="تسوية ما قبل أكتوبر ٢٠٢٦" className="space-y-3 border-t border-surface-200 pt-4">
-            <label className="block w-fit text-sm font-semibold">تسوية كل الحسابات قبل أكتوبر ٢٠٢٦
+        <section aria-label="تسوية ما قبل أكتوبر 2026" className="space-y-3 border-t border-surface-200 pt-4">
+            <label className="block w-fit text-sm font-semibold">تسوية كل الحسابات قبل أكتوبر 2026
                 <select className={claimsFieldClass+' mt-1'} value={historyLab} onChange={event=>setHistoryLab(event.target.value)}>
                     <option value="">اختر المعمل لعرض الحسابات القديمة</option>
                     {labs.map(lab=><option key={lab.id} value={lab.id}>{lab.name}</option>)}
