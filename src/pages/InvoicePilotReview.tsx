@@ -630,10 +630,13 @@ function ClaimReview({
         }
     }
 
+    const matchedCount = lines.filter((line) => accepted(line) !== null && accepted(line) === line.claimed_amount).length;
+    const linkedCount = lines.filter(line => line.matched_order_id).length;
+
     return (
-        <div className="space-y-5">
+        <div className="space-y-4">
             <ClaimReviewTabs current={tab} onChange={setTab} />
-            <div hidden={tab!=='lines'} id="claim-panel-lines" role="tabpanel" aria-labelledby="claim-tab-lines" className="space-y-5">
+            <div hidden={tab!=='lines'} id="claim-panel-lines" role="tabpanel" aria-labelledby="claim-tab-lines" className="space-y-4">
             {/* Compact Sticky Month Summary — appears ONLY after the main summary card scrolls out of view */}
             {showStickySummary && (
                 <div
@@ -673,7 +676,7 @@ function ClaimReview({
                 </div>
             )}
 
-            {/* Main Claim Header & Summary Card */}
+            {/* Main Claim Header & Single Unified Summary Card */}
             <section ref={summaryCardRef} className={claimsCardClass + ' space-y-4'} aria-label="ملخص المطالبة">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-1">
@@ -687,7 +690,8 @@ function ClaimReview({
                             )}
                         </div>
                         <p className="text-xs font-medium text-surface-500">
-                            مطالبة شهر {formatMonthAr(claim.period)} · {lines.length} بند للمراجعة
+                            مطالبة شهر {formatMonthAr(claim.period)} · {lines.length} بند · مربوط {linkedCount}
+                            {claimBalance ? ` · مدفوع ${formatEgp(claimBalance.paid)} · مخصص ${formatEgp(claimBalance.allocated ?? 0)}` : ''}
                         </p>
                     </div>
                     <label className="flex items-center gap-2 text-xs font-semibold text-surface-700">
@@ -725,36 +729,48 @@ function ClaimReview({
                         value={formatEgp(claim.claimed_total)}
                         tone="primary"
                         icon={<Receipt className="h-4 w-4" />}
+                        hint={`مجموع البنود ${formatEgp(extractedTotal)} · ${lines.length} بند`}
                     />
                     <ClaimsMetricTile
                         label="المقبول"
                         value={formatEgp(acceptedTotal)}
                         tone="emerald"
                         icon={<CheckCircle2 className="h-4 w-4" />}
+                        hint={`مربوط ${linkedCount} · مطابق ${matchedCount}`}
                     />
                     <ClaimsMetricTile
                         label="صافي الفروق"
                         value={formatEgp(netDifference)}
                         tone={netDifference === 0 ? 'slate' : 'amber'}
                         icon={<AlertTriangle className="h-4 w-4" />}
+                        hint={`${differences.length} بند به فرق`}
                     />
                     <ClaimsMetricTile
                         label="بانتظار مراجعة"
                         value={pending.length}
                         tone={pending.length > 0 ? 'red' : 'emerald'}
                         icon={<Clock className="h-4 w-4" />}
+                        hint={claimBalance
+                            ? `${claimBalance.remainder < 0 ? 'رصيد غير مستهلك' : 'متبقي'} ${formatEgp(Math.abs(claimBalance.remainder))}`
+                            : undefined}
                     />
                 </dl>
 
-                <p className="text-sm">
-                    مجموع البنود {formatEgp(extractedTotal)} · مربوط {lines.filter(line=>line.matched_order_id).length}
-                    {claimBalance&&<> · مدفوع {formatEgp(claimBalance.paid)} · مخصص {formatEgp(claimBalance.allocated)}
-                        {' · '}متبقي {formatEgp(claimBalance.remainder)}</>}
-                </p>
-                <div className="flex flex-wrap gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-2 border-t border-surface-100 pt-3">
+                    {!monthLocked && claim.status !== 'reviewed' && exactLineIds.size > 0 && (
+                        <button
+                            type="button"
+                            className={claimsButtonPrimary + ' w-full sm:w-auto'}
+                            disabled={busy}
+                            onClick={() => void inspectExactMatches(null)}
+                        >
+                            <CheckCircle2 className="h-4 w-4" />
+                            <span>اقبل كل المطابق تماما ({exactLineIds.size})</span>
+                        </button>
+                    )}
                     <button
                         type="button"
-                        className={claimsButtonPrimary + ' w-full sm:w-auto'}
+                        className={(exactLineIds.size > 0 && !monthLocked && claim.status !== 'reviewed' ? claimsButtonSecondary : claimsButtonPrimary) + ' w-full sm:w-auto'}
                         aria-expanded={showCostPreview}
                         onClick={() => setShowCostPreview(!showCostPreview)}
                     >
@@ -781,95 +797,7 @@ function ClaimReview({
                 )}
             </section>
 
-            <ClaimRepeatList lines={data.lines} decisions={data.decisions} snapshot={suggestions}
-                locked={busy||monthLocked} onShow={openGroup}
-                onGroup={ids=>void run(()=>groupClaimLines(claim.id,ids),'تم حفظ مجموعة المراجعة')} />
-            {!monthLocked && claim.status!=='reviewed' && exactLineIds.size>0 && (
-                <button type="button" className={claimsButtonPrimary} disabled={busy}
-                    onClick={()=>void inspectExactMatches(null)}>اقبل كل المطابق تماما</button>
-            )}
-            {exactPreview&&<section className="space-y-3 rounded-xl border border-primary-200 bg-primary-50 p-4"
-                role="dialog" aria-label="تأكيد المطابقات التامة" ref={exactPreviewRef}>
-                <h3 className="font-bold">تأكيد الربط وقبول المبلغ · {exactPreview.matches.length} بند</h3>
-                <ul className="max-h-60 divide-y divide-primary-200 overflow-auto text-sm">
-                    {exactPreview.matches.map(match=><li key={match.lineId} className="flex flex-wrap justify-between gap-2 py-2">
-                        <span>{match.patient} · <bdi>{match.noCharge ? 'بند بلا مقابل' : match.caseId}</bdi>{match.date&&<> · <bdi>{match.date}</bdi></>}</span>
-                        <strong>{formatEgp(match.amount)}</strong>
-                    </li>)}
-                </ul>
-                <p className="text-sm">إجمالي المقبول {formatEgp(exactPreview.matches.reduce((sum,match)=>sum+Math.round(match.amount*100),0)/100)} · حفظ قرار المراجعة فقط.</p>
-                <div className="flex flex-wrap gap-2">
-                    <button type="button" className={claimsButtonPrimary} disabled={busy} onClick={()=>void acceptExactMatches()}>تأكيد الربط والقبول</button>
-                    <button type="button" className={claimsButtonSecondary} disabled={busy} onClick={()=>setExactPreview(undefined)}>إلغاء</button>
-                </div>
-            </section>}
-            <ClaimIntelligence
-                key={data.lines.length + ':' + suggestionVersion}
-                onSnapshot={setSuggestions}
-                onDraft={async lineId=>{
-                    setData(await loadClaim(claim));
-                    setSuggestionVersion(value=>value+1);
-                    if (lineId) openGroup([lineId]);
-                }}
-                claim={claim}
-                activeId={active?.id ?? ''}
-                matched={lines.filter((line) => accepted(line) !== null && accepted(line) === line.claimed_amount).length}
-                differences={differences.length}
-                pending={pending.length}
-                balance={claimBalance}
-                locked={monthLocked}
-                onShow={(lineId) => openGroup([lineId])}
-                onUse={(lineId, orderId) => {
-                    setSuggestedChoice({ lineId, orderId });
-                    openGroup([lineId]);
-                    requestAnimationFrame(() => reviewArea.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
-                }}
-            />
-
-            {data.datedOrders.length > 0 && (
-                <section className={claimsCardClass + ' space-y-3'} aria-label="حالات بتاريخ محاسبي يدوي">
-                    <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-sm font-bold text-surface-900">حالات بتاريخ محاسبي يدوي</h3>
-                        <ClaimsBadge tone="blue">{data.datedOrders.length}</ClaimsBadge>
-                    </div>
-                    <ul className="divide-y divide-surface-100">
-                        {data.datedOrders.map((order) => (
-                            <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
-                                <div>
-                                    <span className="font-semibold text-surface-900">{order.patient_name}</span>
-                                    <bdi className="mr-2 font-mono text-xs text-surface-500">{order.case_id}</bdi>
-                                </div>
-                                <div className="flex items-center gap-3 text-xs tabular-nums">
-                                    <bdi className="text-surface-500">{order.accounting_delivery_date}</bdi>
-                                    <strong className="text-sm font-bold text-surface-900">{formatEgp(order.lab_cost)}</strong>
-                                </div>
-                            </li>
-                        ))}
-                    </ul>
-                </section>
-            )}
-
-            {!monthLocked && claim.status !== 'reviewed' && (
-                <div className="grid gap-3 md:grid-cols-2">
-                    <ClaimReadingEditor period={claim.period} busy={busy} useSerial={useSerial} files={data.files}
-                        onSave={(reading, amount, fileId) => run(async () => {
-                            const lineId = await saveClaimReading(claim.id, undefined, reading, amount, fileId);
-                            openGroup([]);
-                            setActiveId(lineId);
-                            await updateSuggestions();
-                        }, 'تم حفظ البند اليدوي')} />
-                    <details className={claimsCardClass}>
-                        <summary className="cursor-pointer text-sm font-bold text-surface-900">رفع مستند إضافي</summary>
-                        <ClaimStatementImport lab={lab} busy={busy} typedTotal={statedPiasters} existingTotal={extractedPiasters} savedHashes={savedHashes} additional
-                            onSave={async (file, draft, serial, warning) => {
-                                await recordClaimDraftDocument(claim, file, draft, serial, warning);
-                                await updateSuggestions();
-                                setData(await loadClaim(claim));
-                                setFeedback('تم حفظ المستند وبنوده.');
-                            }} />
-                    </details>
-                </div>
-            )}
+            {/* Conditional Action Banners (only visible when action is required) */}
             {!monthLocked && claim.status !== 'reviewed' && extractableFiles.length > 0 && (
                 <section className={claimsCardClass + ' space-y-3 border-amber-200 bg-amber-50/50'} aria-label="استخراج بنود المستندات المرفوعة">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -897,20 +825,99 @@ function ClaimReview({
                     </ul>
                 </section>
             )}
-            <ClaimAttachments
-                files={data.files}
-                unextractedIds={unextractedIds}
-                canExtract={(file) => !monthLocked && claim.status !== 'reviewed' && canAutoExtractClaimFile(policy.kind, file)}
-                extractingId={extractingFileId}
-                onExtract={(file) => void extractStoredFile(file)}
-            />
+
+            <ClaimRepeatList lines={data.lines} decisions={data.decisions} snapshot={suggestions}
+                locked={busy||monthLocked} onShow={openGroup}
+                onGroup={ids=>void run(()=>groupClaimLines(claim.id,ids),'تم حفظ مجموعة المراجعة')} />
+
+            {exactPreview&&<section className="space-y-3 rounded-xl border border-primary-200 bg-primary-50 p-4"
+                role="dialog" aria-label="تأكيد المطابقات التامة" ref={exactPreviewRef}>
+                <h3 className="font-bold">تأكيد الربط وقبول المبلغ · {exactPreview.matches.length} بند</h3>
+                <ul className="max-h-60 divide-y divide-primary-200 overflow-auto text-sm">
+                    {exactPreview.matches.map(match=><li key={match.lineId} className="flex flex-wrap justify-between gap-2 py-2">
+                        <span>{match.patient} · <bdi>{match.noCharge ? 'بند بلا مقابل' : match.caseId}</bdi>{match.date&&<> · <bdi>{match.date}</bdi></>}</span>
+                        <strong>{formatEgp(match.amount)}</strong>
+                    </li>)}
+                </ul>
+                <p className="text-sm">إجمالي المقبول {formatEgp(exactPreview.matches.reduce((sum,match)=>sum+Math.round(match.amount*100),0)/100)} · حفظ قرار المراجعة فقط.</p>
+                <div className="flex flex-wrap gap-2">
+                    <button type="button" className={claimsButtonPrimary} disabled={busy} onClick={()=>void acceptExactMatches()}>تأكيد الربط والقبول</button>
+                    <button type="button" className={claimsButtonSecondary} disabled={busy} onClick={()=>setExactPreview(undefined)}>إلغاء</button>
+                </div>
+            </section>}
 
             {feedback && <ClaimsAlertBanner tone="success" message={feedback} />}
             {error && <ClaimsAlertBanner tone="error" message={error} />}
 
-            {/* Filter & Grouping Toolbar */}
-            <div className={claimsCardClass + ' flex flex-wrap items-center gap-2.5 p-3 sm:p-4'}>
-                <div className="relative min-w-44 flex-1">
+            {/* Main Lines Review Workspace: Instant Filters + Master-Detail */}
+            <div className={claimsCardClass + ' space-y-3 p-3 sm:p-4'}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap gap-1.5" role="group" aria-label="تصفية البنود">
+                        {[
+                            { id: 'all', label: 'الكل', count: lines.length },
+                            { id: 'pending', label: 'تحتاج مراجعة', count: pending.length },
+                            { id: 'differences', label: 'فروق', count: differences.length },
+                            { id: 'reviewed', label: 'تم حسمها', count: lines.length - pending.length },
+                        ].map((item) => (
+                            <button
+                                key={item.id}
+                                type="button"
+                                aria-pressed={filter === item.id}
+                                onClick={() => setFilter(item.id)}
+                                className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${
+                                    filter === item.id
+                                        ? 'border-primary-600 bg-primary-600 text-white shadow-sm'
+                                        : 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-100'
+                                }`}
+                            >
+                                <span>{item.label}</span>
+                                <span className={`rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${
+                                    filter === item.id ? 'bg-white/20 text-white' : 'bg-white text-surface-600'
+                                }`}>
+                                    {item.count}
+                                </span>
+                            </button>
+                        ))}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {activeGroup.length > 0 && (
+                            <button type="button" className={claimsButtonSecondary} onClick={() => setActiveGroup([])}>
+                                كل بنود المطالبة
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            className={claimsButtonSecondary}
+                            disabled={monthLocked}
+                            onClick={() => {
+                                setGroupMode(!groupMode);
+                                setChecked([]);
+                            }}
+                        >
+                            <Layers className="h-4 w-4" />
+                            <span>{groupMode ? 'إلغاء التحديد' : 'تجميع'}</span>
+                        </button>
+                        {groupMode && (
+                            <button
+                                type="button"
+                                className={claimsButtonPrimary}
+                                disabled={busy || monthLocked || checked.length < 2}
+                                onClick={() => {
+                                    void run(async () => {
+                                        await groupClaimLines(claim.id, checked);
+                                        openGroup(checked);
+                                        setGroupMode(false);
+                                        setChecked([]);
+                                    }, 'تم حفظ المجموعة');
+                                }}
+                            >
+                                <FolderPlus className="h-4 w-4" />
+                                <span>حفظ المجموعة ({checked.length})</span>
+                            </button>
+                        )}
+                    </div>
+                </div>
+                <div className="relative">
                     <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-surface-400" />
                     <input
                         className={claimsFieldClass + ' pr-9'}
@@ -920,89 +927,12 @@ function ClaimReview({
                         aria-label="بحث البنود"
                     />
                 </div>
-                <select
-                    className={claimsFieldClass + ' w-full sm:w-44'}
-                    value={filter}
-                    onChange={(event) => setFilter(event.target.value)}
-                    aria-label="تصفية البنود"
-                >
-                    <option value="all">كل البنود ({lines.length})</option>
-                    <option value="pending">تحتاج مراجعة ({pending.length})</option>
-                    <option value="reviewed">تم حسمها ({lines.length - pending.length})</option>
-                    <option value="differences">فروق مسجلة ({differences.length})</option>
-                </select>
-                <button
-                    type="button"
-                    className={claimsButtonSecondary}
-                    disabled={monthLocked}
-                    onClick={() => {
-                        setGroupMode(!groupMode);
-                        setChecked([]);
-                    }}
-                >
-                    <Layers className="h-4 w-4" />
-                    <span>{groupMode ? 'إلغاء التحديد' : 'تجميع بنود يدويًا'}</span>
-                </button>
-                {activeGroup.length > 0 && (
-                    <button type="button" className={claimsButtonSecondary} onClick={() => setActiveGroup([])}>
-                        كل بنود المطالبة
-                    </button>
-                )}
-                {groupMode && (
-                    <button
-                        type="button"
-                        className={claimsButtonPrimary}
-                        disabled={busy || monthLocked || checked.length < 2}
-                        onClick={() => {
-                            void run(async () => {
-                                await groupClaimLines(claim.id, checked);
-                                openGroup(checked);
-                                setGroupMode(false);
-                                setChecked([]);
-                            }, 'تم حفظ المجموعة');
-                        }}
-                    >
-                        <FolderPlus className="h-4 w-4" />
-                        <span>حفظ المجموعة ({checked.length})</span>
-                    </button>
-                )}
             </div>
 
-            {(groups.length > 0 || manualGroups.size > 0) && (
-                <details className={claimsCardClass}>
-                    <summary className="flex cursor-pointer items-center justify-between text-sm font-bold text-surface-900">
-                        <span className="flex items-center gap-2">
-                            <Layers className="h-4 w-4 text-amber-600" />
-                            مجموعات البنود المتنافسة واليدوية
-                        </span>
-                        <ClaimsBadge tone="amber">{groups.length + manualGroups.size}</ClaimsBadge>
-                    </summary>
-                    <ul className="mt-3 divide-y divide-surface-100">
-                        {[...groups.map((group) => group.map((row) => row.id)), ...manualGroups.values()].map(
-                            (ids, index) => (
-                                <li key={index} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                                    <span className="text-sm font-semibold text-surface-800">
-                                        {lines.find((line) => line.id === ids[0])?.raw_text.patientName || 'بنود مرتبطة'} ·{' '}
-                                        <span className="text-xs text-surface-500">{ids.length} بنود</span>
-                                    </span>
-                                    <button
-                                        type="button"
-                                        className={claimsButtonSecondary}
-                                        onClick={() => openGroup(ids)}
-                                    >
-                                        مراجعة المجموعة
-                                    </button>
-                                </li>
-                            ),
-                        )}
-                    </ul>
-                </details>
-            )}
-
             {/* Main Split Review Area */}
-            <div ref={reviewArea} className="grid scroll-mt-24 items-start gap-5 lg:grid-cols-[310px_minmax(0,1fr)]">
+            <div ref={reviewArea} className="grid scroll-mt-24 items-start gap-5 lg:grid-cols-[330px_minmax(0,1fr)]">
                 <nav
-                    className={claimsCardClass + ' max-h-[520px] space-y-2 overflow-auto p-3 lg:max-h-[760px]'}
+                    className={claimsCardClass + ' max-h-[480px] space-y-2 overflow-auto p-3 lg:sticky lg:top-16 lg:max-h-[calc(100vh-7rem)]'}
                     aria-label="بنود المطالبة"
                 >
                     {!visible.length ? (
@@ -1071,6 +1001,9 @@ function ClaimReview({
                                     >
                                         <div className="flex items-start justify-between gap-2">
                                             <strong className="text-sm font-bold text-surface-900">
+                                                <span className="ml-1.5 inline-block rounded bg-surface-100 px-1.5 py-0.5 text-[11px] font-bold text-surface-600 tabular-nums">
+                                                    #{line.line_no}
+                                                </span>
                                                 {line.raw_text.patientName || 'اسم غير مقروء'}
                                             </strong>
                                             <span className="shrink-0 text-xs font-extrabold tabular-nums text-surface-900">
@@ -1078,7 +1011,7 @@ function ClaimReview({
                                             </span>
                                         </div>
                                         <p className="mt-1 text-xs text-surface-500">
-                                            بند {line.line_no} · {line.raw_text.service || '—'}
+                                            {line.raw_text.service || '—'}{line.raw_text.date ? ` · ${line.raw_text.date}` : ''}
                                         </p>
                                         <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
                                             <ClaimsBadge tone={tone}>{statusText}</ClaimsBadge>
@@ -1097,7 +1030,7 @@ function ClaimReview({
                     )}
                 </nav>
 
-                <div ref={lineDetailRef} className="min-w-0 scroll-mt-16">
+                <div ref={lineDetailRef} className="min-w-0 scroll-mt-16 space-y-4">
                     {active && !saved.has(active.id) && linkExceptions.get(active.id)?.map(reason=>(
                         <ClaimsAlertBanner key={reason} tone="warning" message={linkExceptionLabels[reason]} />
                     ))}
@@ -1105,17 +1038,6 @@ function ClaimReview({
                         <ClaimsAlertBanner tone="warning" message={`مشطوب في المستند · المبلغ المكتوب ${formatEgp(active.raw_text.sourceAmountPiasters==null?null:active.raw_text.sourceAmountPiasters/100)}`} />
                         {original&&<SourceDocument key={original.id} file={original}/>}
                     </>}
-                    {active && !monthLocked && claim.status !== 'reviewed' && !saved.get(active.id)?.details.applyId && (
-                        <div className="mb-3">
-                            <ClaimReadingEditor key={active.id + ':' + active.reading_revision} line={active}
-                                period={claim.period} busy={busy} useSerial={useSerial}
-                                onSave={(reading, amount) => run(async () => {
-                                    await saveClaimReading(claim.id, active, reading, amount, null);
-                                    setSuggestedChoice(undefined);
-                                    await updateSuggestions();
-                                }, 'تم حفظ تصحيح القراءة')} />
-                        </div>
-                    )}
                     {active && isFreeModify(active) && <>
                         <FreeClaimLine key={active.id} line={active} resolved={Boolean(saved.get(active.id)?.details.noCharge)}
                             busy={busy||monthLocked||claim.status==='reviewed'} onSave={(reference,resolve)=>run(
@@ -1162,7 +1084,122 @@ function ClaimReview({
                             }
                         />
                     )}
+                    {active && !monthLocked && claim.status !== 'reviewed' && !saved.get(active.id)?.details.applyId && (
+                        <ClaimReadingEditor key={active.id + ':' + active.reading_revision} line={active}
+                            period={claim.period} busy={busy} useSerial={useSerial}
+                            onSave={(reading, amount) => run(async () => {
+                                await saveClaimReading(claim.id, active, reading, amount, null);
+                                setSuggestedChoice(undefined);
+                                await updateSuggestions();
+                            }, 'تم حفظ تصحيح القراءة')} />
+                    )}
                 </div>
+            </div>
+
+            {/* Secondary Tools Section (below the main workspace) */}
+            <div className="space-y-3 border-t border-surface-200/80 pt-4">
+                <ClaimIntelligence
+                    key={data.lines.length + ':' + suggestionVersion}
+                    onSnapshot={setSuggestions}
+                    onDraft={async lineId=>{
+                        setData(await loadClaim(claim));
+                        setSuggestionVersion(value=>value+1);
+                        if (lineId) openGroup([lineId]);
+                    }}
+                    claim={claim}
+                    activeId={active?.id ?? ''}
+                    locked={monthLocked}
+                    onShow={(lineId) => openGroup([lineId])}
+                    onUse={(lineId, orderId) => {
+                        setSuggestedChoice({ lineId, orderId });
+                        openGroup([lineId]);
+                        requestAnimationFrame(() => reviewArea.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+                    }}
+                />
+
+                {!monthLocked && claim.status !== 'reviewed' && (
+                    <div className="grid gap-3 md:grid-cols-2">
+                        <ClaimReadingEditor period={claim.period} busy={busy} useSerial={useSerial} files={data.files}
+                            onSave={(reading, amount, fileId) => run(async () => {
+                                const lineId = await saveClaimReading(claim.id, undefined, reading, amount, fileId);
+                                openGroup([]);
+                                setActiveId(lineId);
+                                await updateSuggestions();
+                            }, 'تم حفظ البند اليدوي')} />
+                        <details className={claimsCardClass}>
+                            <summary className="cursor-pointer text-sm font-bold text-surface-900">رفع مستند إضافي</summary>
+                            <ClaimStatementImport lab={lab} busy={busy} typedTotal={statedPiasters} existingTotal={extractedPiasters} savedHashes={savedHashes} additional
+                                onSave={async (file, draft, serial, warning) => {
+                                    await recordClaimDraftDocument(claim, file, draft, serial, warning);
+                                    await updateSuggestions();
+                                    setData(await loadClaim(claim));
+                                    setFeedback('تم حفظ المستند وبنوده.');
+                                }} />
+                        </details>
+                    </div>
+                )}
+
+                <ClaimAttachments
+                    files={data.files}
+                    unextractedIds={unextractedIds}
+                    canExtract={(file) => !monthLocked && claim.status !== 'reviewed' && canAutoExtractClaimFile(policy.kind, file)}
+                    extractingId={extractingFileId}
+                    onExtract={(file) => void extractStoredFile(file)}
+                />
+
+                {data.datedOrders.length > 0 && (
+                    <details className={claimsCardClass}>
+                        <summary className="flex cursor-pointer items-center justify-between text-sm font-bold text-surface-900">
+                            <span>حالات بتاريخ محاسبي يدوي</span>
+                            <ClaimsBadge tone="blue">{data.datedOrders.length}</ClaimsBadge>
+                        </summary>
+                        <ul className="mt-3 divide-y divide-surface-100">
+                            {data.datedOrders.map((order) => (
+                                <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+                                    <div>
+                                        <span className="font-semibold text-surface-900">{order.patient_name}</span>
+                                        <bdi className="mr-2 font-mono text-xs text-surface-500">{order.case_id}</bdi>
+                                    </div>
+                                    <div className="flex items-center gap-3 text-xs tabular-nums">
+                                        <bdi className="text-surface-500">{order.accounting_delivery_date}</bdi>
+                                        <strong className="text-sm font-bold text-surface-900">{formatEgp(order.lab_cost)}</strong>
+                                    </div>
+                                </li>
+                            ))}
+                        </ul>
+                    </details>
+                )}
+
+                {(groups.length > 0 || manualGroups.size > 0) && (
+                    <details className={claimsCardClass}>
+                        <summary className="flex cursor-pointer items-center justify-between text-sm font-bold text-surface-900">
+                            <span className="flex items-center gap-2">
+                                <Layers className="h-4 w-4 text-amber-600" />
+                                مجموعات البنود المتنافسة واليدوية
+                            </span>
+                            <ClaimsBadge tone="amber">{groups.length + manualGroups.size}</ClaimsBadge>
+                        </summary>
+                        <ul className="mt-3 divide-y divide-surface-100">
+                            {[...groups.map((group) => group.map((row) => row.id)), ...manualGroups.values()].map(
+                                (ids, index) => (
+                                    <li key={index} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                                        <span className="text-sm font-semibold text-surface-800">
+                                            {lines.find((line) => line.id === ids[0])?.raw_text.patientName || 'بنود مرتبطة'} ·{' '}
+                                            <span className="text-xs text-surface-500">{ids.length} بنود</span>
+                                        </span>
+                                        <button
+                                            type="button"
+                                            className={claimsButtonSecondary}
+                                            onClick={() => openGroup(ids)}
+                                        >
+                                            مراجعة المجموعة
+                                        </button>
+                                    </li>
+                                ),
+                            )}
+                        </ul>
+                    </details>
+                )}
             </div>
             </div>
             <div hidden={tab==='lines'} id={'claim-panel-'+(tab==='month'?'month':'accounts')} role="tabpanel" aria-labelledby={'claim-tab-'+(tab==='month'?'month':'accounts')}>
@@ -1393,9 +1430,70 @@ function LineReview({
         );
     }
 
+    const savedAmount = latest?.decided_amount ?? (!latest && equalCostLink ? line.claimed_amount : null);
+    const savedDifference = line.claimed_amount != null && savedAmount != null ? line.claimed_amount - savedAmount : null;
+    const cleanLinkedAndDecided = Boolean(linkedOrder) && !conflict && !problem && !isOtherLab &&
+        (equalCostLink || (Boolean(latest) && latest?.decision !== 'query' && !hasDifference));
+
+    const candidateBody = (
+        <div className="space-y-3">
+            <div className="space-y-2" aria-label="الأوردرات المرشحة">
+                <div className="flex flex-wrap items-center gap-2">
+                    <ClaimsBadge tone={exact || equalCostLink ? 'emerald' : autoCandidates.length ? 'amber' : 'slate'}>
+                        {exact || equalCostLink ? 'مطابق تماما' : autoCandidates.length ? 'يحتاج مراجعة' : suggestion ? 'لا يوجد تطابق' : 'جارٍ التحقق من الترشيحات'}
+                    </ClaimsBadge>
+                    {exact && (
+                        <button type="button" className={claimsButtonPrimary} disabled={busy || linkLocked} onClick={onExact}>
+                            مطابق، اربط واقبل
+                        </button>
+                    )}
+                </div>
+                {suggestion?.warnings.length ? (
+                    <p className="text-sm text-amber-900">
+                        {suggestion.warnings.map(key => suggestionWarnings[key] ?? key).join(' · ')}
+                    </p>
+                ) : null}
+                {autoCandidates.map((candidate, index) => {
+                    const order = orders.find(item => item.id === candidate.orderId);
+                    const evidence = (
+                        <span className="mt-1 block text-xs text-surface-600">
+                            {index === 0 ? 'أفضل ترشيح' : 'ترشيح بديل'} · {candidate.serviceNameDiffers && 'تسمية الخدمة مختلفة · '} {candidate.reasons.map(key => suggestionReasons[key] ?? label(key)).join(' · ')}
+                        </span>
+                    );
+                    return order ? selectOrder(order, evidence) : (
+                        <div key={candidate.orderId} className="rounded-xl border border-surface-200 p-3 text-sm">
+                            <bdi>{candidate.caseId}</bdi> · {candidate.patient} · <bdi>{candidate.orderDate}</bdi> · {formatEgp(candidate.cost)}
+                            {!candidate.sameLab && (
+                                <p className="text-red-800">
+                                    معمل المطالبة {labName(claim.lab_id)} · معمل الأوردر {recordedLab(candidate.labId)}
+                                </p>
+                            )}
+                            {evidence}
+                        </div>
+                    );
+                })}
+                {legacyCandidates.filter(candidate => !autoCandidates.some(auto => auto.orderId === candidate.orderId)).map(candidate => {
+                    const order = orders.find(item => item.id === candidate.orderId);
+                    return order ? selectOrder(order, <span className="text-xs text-surface-600">ترشيح من المراجعة المستوردة</span>) : null;
+                })}
+            </div>
+            <details className="rounded-xl border border-surface-200 p-3">
+                <summary className="cursor-pointer text-sm font-semibold">بحث يدوي لو الأوردر الصحيح مش في الترشيحات</summary>
+                <form onSubmit={findCases} className="mt-3 flex flex-col gap-2 sm:flex-row">
+                    <input className={claimsFieldClass + ' flex-1'} placeholder="ابحث بكود الحالة أو اسم المريض..."
+                        aria-label="ابحث عن حالة" value={search} onChange={event => setSearch(event.target.value)} />
+                    <button type="submit" className={claimsButtonSecondary + ' w-full sm:w-auto'}>
+                        <Search className="h-4 w-4" /> بحث
+                    </button>
+                </form>
+                {resultOrders.length > 0 && <div className="mt-2 space-y-2">{resultOrders.map(order => selectOrder(order))}</div>}
+            </details>
+        </div>
+    );
+
     return (
         <div className="min-w-0 space-y-4">
-            {/* Active Line Info Card */}
+            {/* Active Line Info & Quick Cost Comparison Card */}
             <section className={claimsCardClass + ' space-y-3'}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
@@ -1404,6 +1502,7 @@ function LineReview({
                                 {line.raw_text.patientName || 'اسم غير مقروء'}
                             </h2>
                             <ClaimsBadge tone="primary">بند {line.line_no}</ClaimsBadge>
+                            {comparable && !hasDifference && <ClaimsBadge tone="emerald">المبلغ مطابق</ClaimsBadge>}
                         </div>
                         <p className="mt-1 text-sm font-medium text-surface-700">
                             {line.raw_text.service || '—'} · {line.raw_text.units ?? '—'} وحدة
@@ -1421,17 +1520,38 @@ function LineReview({
                     </div>
                 </div>
 
+                <dl className="grid grid-cols-2 gap-2 rounded-xl border border-surface-200/80 bg-surface-50/60 p-2.5 text-xs sm:grid-cols-4">
+                    <div>
+                        <dt className="text-surface-500">المطالبة</dt>
+                        <dd className="mt-0.5 font-bold tabular-nums text-surface-900">{formatEgp(line.claimed_amount)}</dd>
+                    </div>
+                    <div>
+                        <dt className="text-surface-500">تكلفة أوركا</dt>
+                        <dd className="mt-0.5 font-bold tabular-nums text-surface-900">{formatEgp(systemCost)}</dd>
+                    </div>
+                    <div>
+                        <dt className="text-surface-500">المقبول</dt>
+                        <dd className="mt-0.5 font-bold tabular-nums text-emerald-700">{formatEgp(savedAmount)}</dd>
+                    </div>
+                    <div>
+                        <dt className="text-surface-500">الفرق</dt>
+                        <dd className={`mt-0.5 font-bold tabular-nums ${savedDifference ? 'text-amber-700' : 'text-surface-700'}`}>
+                            {savedDifference != null ? formatEgp(savedDifference) : '—'}
+                        </dd>
+                    </div>
+                </dl>
+
                 {line.raw_text.writtenPriceDifference && <ClaimsAlertBanner tone="warning" message="فرق السعر في المصدر. المبلغ الظاهر هو المبلغ المكتوب في المطالبة." />}
                 {line.raw_text.originalTranscription && <details className="text-xs">
                     <summary className="cursor-pointer font-semibold">القيم الأصلية من المصدر</summary>
-                    <dl className="grid grid-cols-2 gap-1 sm:grid-cols-3">
+                    <dl className="mt-2 grid grid-cols-2 gap-1 sm:grid-cols-3">
                         {Object.entries(line.raw_text.originalTranscription).map(([key,value])=><div key={key}>
-                            <dt>{key}</dt><dd>{value==null||value===''?'—':String(value)}</dd>
+                            <dt className="text-surface-500">{key}</dt><dd>{value==null||value===''?'—':String(value)}</dd>
                         </div>)}
                     </dl>
                 </details>}
-                {line.raw_text.documentDate&&<p className="text-xs">تاريخ المستند <bdi>{line.raw_text.documentDate}</bdi></p>}
-                {line.raw_text.sourceOrderReference&&<p className="text-xs">مرجع المعمل <bdi>{line.raw_text.sourceOrderReference}</bdi></p>}
+                {line.raw_text.documentDate&&<p className="text-xs text-surface-600">تاريخ المستند <bdi>{line.raw_text.documentDate}</bdi></p>}
+                {line.raw_text.sourceOrderReference&&<p className="text-xs text-surface-600">مرجع المعمل <bdi>{line.raw_text.sourceOrderReference}</bdi></p>}
                 {line.raw_text.sourceFlag && <ClaimsAlertBanner tone="warning" message={line.raw_text.sourceFlag} />}
                 {line.raw_text.sourceWarning && <ClaimsAlertBanner tone="warning" message={line.raw_text.sourceWarning} />}
                 {conflict && (
@@ -1448,13 +1568,19 @@ function LineReview({
                 )}
             </section>
 
-
-
             {/* Order Linking */}
             <section className={claimsCardClass + ' space-y-3'}>
-                <div className="flex items-center gap-2">
-                    <Link2 className="h-4 w-4 text-primary-600" />
-                    <h3 className="text-sm font-bold text-surface-900">ربط الأوردر</h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                        <Link2 className="h-4 w-4 text-primary-600" />
+                        <h3 className="text-sm font-bold text-surface-900">ربط الأوردر</h3>
+                    </div>
+                    {line.matched_order_id && (
+                        <button type="button" className={claimsButtonSecondary}
+                            disabled={busy || linkLocked || Boolean(latest?.details.applyId)} onClick={async () => {
+                                if (await onLink(null)) setOrderId(undefined);
+                            }}>إلغاء ربط الحالة</button>
+                    )}
                 </div>
                 {linkedOrder&&<div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3" aria-label="الأوردر المرتبط">
                     <span className="font-bold text-emerald-900">الأوردر المرتبط</span>
@@ -1474,44 +1600,14 @@ function LineReview({
                         مرجع الربط المستورد <bdi className="font-mono font-semibold">{latest.details.linkedCaseId}</bdi>
                     </p>
                 )}
-                <div className="space-y-2" aria-label="الأوردرات المرشحة">
-                    <ClaimsBadge tone={exact?'emerald':autoCandidates.length?'amber':'slate'}>
-                        {exact||equalCostLink?'مطابق تماما':autoCandidates.length?'يحتاج مراجعة':suggestion?'لا يوجد تطابق':'جارٍ التحقق من الترشيحات'}
-                    </ClaimsBadge>
-                    {exact&&<button type="button" className={claimsButtonPrimary+' mr-2'} disabled={busy||linkLocked}
-                        onClick={onExact}>مطابق، اربط واقبل</button>}
-                    {suggestion?.warnings.length ? <p className="text-sm text-amber-900">
-                        {suggestion.warnings.map(key=>suggestionWarnings[key] ?? key).join(' · ')}
-                    </p> : null}
-                    {autoCandidates.map((candidate,index) => {
-                        const order = orders.find(item=>item.id===candidate.orderId);
-                        const evidence=<span className="mt-1 block text-xs text-surface-600">
-                            {index===0?'أفضل ترشيح':'ترشيح بديل'} · {candidate.serviceNameDiffers&&'تسمية الخدمة مختلفة · '} {candidate.reasons.map(key=>suggestionReasons[key] ?? label(key)).join(' · ')}
-                        </span>;
-                        return order ? selectOrder(order,evidence) : <div key={candidate.orderId} className="rounded-xl border border-surface-200 p-3 text-sm">
-                            <bdi>{candidate.caseId}</bdi> · {candidate.patient} · <bdi>{candidate.orderDate}</bdi> · {formatEgp(candidate.cost)}
-                            {!candidate.sameLab&&<p className="text-red-800">
-                                معمل المطالبة {labName(claim.lab_id)} · معمل الأوردر {recordedLab(candidate.labId)}
-                            </p>}
-                            {evidence}
-                        </div>;
-                    })}
-                    {legacyCandidates.filter(candidate=>!autoCandidates.some(auto=>auto.orderId===candidate.orderId)).map(candidate => {
-                        const order = orders.find(item=>item.id===candidate.orderId);
-                        return order ? selectOrder(order,<span className="text-xs text-surface-600">ترشيح من المراجعة المستوردة</span>) : null;
-                    })}
-                </div>
-                <details className="rounded-xl border border-surface-200 p-3">
-                    <summary className="cursor-pointer text-sm font-semibold">بحث يدوي لو الأوردر الصحيح مش في الترشيحات</summary>
-                    <form onSubmit={findCases} className="mt-3 flex flex-col gap-2 sm:flex-row">
-                        <input className={claimsFieldClass + ' flex-1'} placeholder="ابحث بكود الحالة أو اسم المريض..."
-                            aria-label="ابحث عن حالة" value={search} onChange={event=>setSearch(event.target.value)}/>
-                        <button type="submit" className={claimsButtonSecondary + ' w-full sm:w-auto'}>
-                            <Search className="h-4 w-4" /> بحث
-                        </button>
-                    </form>
-                    {resultOrders.length>0&&<div className="mt-2 space-y-2">{resultOrders.map(order=>selectOrder(order))}</div>}
-                </details>
+                {cleanLinkedAndDecided ? (
+                    <details className="rounded-xl border border-surface-200/80 bg-surface-50/50 p-3">
+                        <summary className="cursor-pointer text-xs font-bold text-surface-700">
+                            عرض الترشيحات أو تغيير الربط
+                        </summary>
+                        <div className="mt-3">{candidateBody}</div>
+                    </details>
+                ) : candidateBody}
                 {selected && orderId!==line.matched_order_id && <button type="button" className={claimsButtonSecondary}
                     disabled={busy || linkLocked || Boolean(latest?.details.applyId)} onClick={()=>void confirmLink(selected)}>
                     تأكيد ربط الحالة للمراجعة
@@ -1528,28 +1624,17 @@ function LineReview({
                             onClick={()=>setOtherLabConfirmation(undefined)}>إلغاء</button>
                     </section>
                 )}
-                {line.matched_order_id && <button type="button" className={claimsButtonSecondary}
-                    disabled={busy || linkLocked || Boolean(latest?.details.applyId)} onClick={async () => {
-                        if (await onLink(null)) setOrderId(undefined);
-                    }}>إلغاء ربط الحالة</button>}
             </section>
-
-            {file && <SourceDocument key={file.id} file={file} />}
 
             {/* Decision Form */}
             <form className={claimsCardClass + ' space-y-4'} onSubmit={submit}>
-                <h3 className="text-sm font-bold text-surface-900">قرار المراجعة</h3>
-                <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
-                    <div><dt>المطالبة</dt><dd>{formatEgp(line.claimed_amount)}</dd></div>
-                    <div><dt>تكلفة أوركا</dt><dd>{formatEgp(systemCost)}</dd></div>
-                    <div><dt>المقبول المحفوظ</dt><dd>{formatEgp(latest?.decided_amount ?? (!latest && equalCostLink ? line.claimed_amount : null))}</dd></div>
-                    <div><dt>الفرق المحفوظ</dt><dd>{line.claimed_amount!=null&&latest?.decided_amount!=null?formatEgp(line.claimed_amount-latest.decided_amount):'—'}</dd></div>
-                </dl>
-                {comparable&&!hasDifference&&<ClaimsBadge tone="emerald">المبلغ مطابق</ClaimsBadge>}
-                {reviewCost&&systemCost!=null&&<button type="button" disabled={busy} className={claimsButtonSecondary}
-                    onClick={()=>{setType('adjust');setAction('');setAmount(String(systemCost));setReason('اعتماد تكلفة أوركا المسجلة');}}>
-                    اعتماد تكلفة أوركا للمراجعة
-                </button>}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-surface-900">قرار المراجعة</h3>
+                    {reviewCost&&systemCost!=null&&<button type="button" disabled={busy} className={claimsButtonSecondary}
+                        onClick={()=>{setType('adjust');setAction('');setAmount(String(systemCost));setReason('اعتماد تكلفة أوركا المسجلة');}}>
+                        اعتماد تكلفة أوركا للمراجعة
+                    </button>}
+                </div>
                 {related&&related.forId===selectedId&&(related.original||related.replacements.length>0)&&
                     <p className="text-sm">الأصلي <bdi>{related.original?.caseId??selected?.caseId}</bdi> · البديل <bdi>{related.replacements.map(order=>order.caseId).join('، ')||'—'}</bdi></p>}
 
@@ -1673,6 +1758,8 @@ function LineReview({
                 }
                 onChanged={onFinancialChanged}
             />
+
+            {file && <SourceDocument key={file.id} file={file} />}
         </div>
     );
 }

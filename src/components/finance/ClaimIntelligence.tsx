@@ -3,8 +3,6 @@ import { suggestionReasons, suggestionWarnings } from '../../lib/claimMatchLabel
 import {
     AlertCircle,
     AlertTriangle,
-    CheckCircle2,
-    Clock,
     Eye,
     EyeOff,
     HelpCircle,
@@ -12,7 +10,6 @@ import {
     RefreshCw,
     ShieldCheck,
     Sparkles,
-    Wallet,
 } from 'lucide-react';
 import {
     readClaimSuggestions,
@@ -21,7 +18,7 @@ import {
     type ClaimSuggestionSnapshot,
 } from '../../services/supabase/labClaims';
 import { UnmatchedClaimOrders } from './UnmatchedClaimOrders';
-import { ClaimsAlertBanner, ClaimsBadge, ClaimsMetricTile } from './claimsUi';
+import { ClaimsAlertBanner, ClaimsBadge } from './claimsUi';
 import {
     claimsButtonSecondary,
     claimsCardClass,
@@ -60,10 +57,6 @@ function ConfidenceIcon({ level }: { level: 'high' | 'medium' | 'low' | 'none' }
 export default function ClaimIntelligence({
     claim,
     activeId,
-    matched,
-    differences,
-    pending,
-    balance,
     locked,
     onUse,
     onShow,
@@ -72,10 +65,6 @@ export default function ClaimIntelligence({
 }: {
     claim: Claim;
     activeId: string;
-    matched: number;
-    differences: number;
-    pending: number;
-    balance?: { paid: number; remainder: number };
     locked: boolean;
     onUse: (lineId: string, orderId: string) => void;
     onShow: (lineId: string) => void;
@@ -159,20 +148,32 @@ export default function ClaimIntelligence({
     const warningLines = snapshot
         ? snapshot.lines.filter((line) => line.warnings.length && !snapshot.dismissed[line.lineId])
         : [];
-    const remainderTone: ClaimsTone = !balance ? 'slate' : balance.remainder > 0 ? 'red' : 'emerald';
+    const unclaimedCount = snapshot?.unclaimed.length ?? 0;
 
     return (
-        <section aria-label="ملخص المطابقة الذكية" className={claimsCardClass + ' space-y-4'}>
+        <section aria-label="ملخص المطابقة الذكية" className={claimsCardClass + ' space-y-3'}>
             <header className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary-50 text-primary-600">
                         <Sparkles className="h-5 w-5" />
                     </span>
                     <div>
-                        <h2 className="text-base font-bold text-surface-900">ملخص الشهر والمطابقة</h2>
-                        {snapshot && (
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="text-sm font-bold text-surface-900 sm:text-base">التنبيهات والمطابقة الذكية</h2>
+                            {snapshot && (
+                                <>
+                                    <ClaimsBadge tone={warningLines.length > 0 ? 'amber' : 'slate'}>
+                                        تنبيهات {warningLines.length}
+                                    </ClaimsBadge>
+                                    <ClaimsBadge tone={unclaimedCount > 0 ? 'amber' : 'slate'}>
+                                        غير مرتبطة {unclaimedCount}
+                                    </ClaimsBadge>
+                                </>
+                            )}
+                        </div>
+                        {snapshot?.generatedAt && (
                             <p className="text-xs text-surface-500">
-                                {snapshot.generatedAt ? <>آخر تحليل <bdi>{new Date(snapshot.generatedAt).toLocaleString('ar-EG')}</bdi> · </> : null}اقتراحات للمراجعة
+                                آخر تحليل <bdi>{new Date(snapshot.generatedAt).toLocaleString('ar-EG')}</bdi>
                             </p>
                         )}
                     </div>
@@ -182,162 +183,6 @@ export default function ClaimIntelligence({
                     <span>تحديث الترشيحات</span>
                 </button>
             </header>
-
-            <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
-                <ClaimsMetricTile
-                    label="مطابق"
-                    value={matched}
-                    tone="emerald"
-                    icon={<CheckCircle2 className="h-4 w-4" />}
-                />
-                <ClaimsMetricTile
-                    label="بها فروق"
-                    value={differences}
-                    tone={differences > 0 ? 'amber' : 'slate'}
-                    icon={<AlertTriangle className="h-4 w-4" />}
-                />
-                <ClaimsMetricTile
-                    label="بانتظار القرار"
-                    value={pending}
-                    tone={pending > 0 ? 'red' : 'emerald'}
-                    icon={<Clock className="h-4 w-4" />}
-                />
-                <ClaimsMetricTile
-                    label="المدفوع"
-                    value={balance ? formatEgp(balance.paid) : '—'}
-                    tone="primary"
-                    icon={<Wallet className="h-4 w-4" />}
-                />
-                <ClaimsMetricTile
-                    label={balance && balance.remainder < 0 ? 'رصيد غير مستهلك' : 'المتبقي'}
-                    value={balance ? formatEgp(Math.abs(balance.remainder)) : '—'}
-                    tone={remainderTone}
-                    icon={<Wallet className="h-4 w-4" />}
-                />
-            </dl>
-
-            {active && (
-                <div className={claimsSubCardClass + ' space-y-3'}>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="text-sm font-bold text-surface-900">تحليل البند {active.lineNo}</h3>
-                        <ClaimsBadge
-                            tone={confidenceMeta[active.confidence].tone}
-                            icon={<ConfidenceIcon level={active.confidence} />}
-                        >
-                            {confidenceMeta[active.confidence].label}
-                        </ClaimsBadge>
-                    </div>
-
-                    {dismissal ? (
-                        <p className="rounded-lg bg-surface-100 px-3 py-2 text-xs font-medium text-surface-600">
-                            الاقتراح مخفي لهذا البند.
-                        </p>
-                    ) : (
-                        <>
-                            {active.warnings.length > 0 && (
-                                <ul className="flex flex-wrap gap-1.5" aria-label="تنبيهات البند">
-                                    {active.warnings.map((key) => (
-                                        <li key={key}>
-                                            <ClaimsBadge tone="amber" icon={<AlertTriangle className="h-3 w-3" />}>
-                                                {suggestionWarnings[key] ?? key}
-                                            </ClaimsBadge>
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
-
-                            {active.candidates.length > 0 && (
-                                <div className="space-y-2">
-                                    {active.candidates.map((candidate) => (
-                                        <div
-                                            key={candidate.orderId}
-                                            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-surface-200/80 bg-white p-3"
-                                        >
-                                            <div className="space-y-1">
-                                                <div className="flex flex-wrap items-center gap-2">
-                                                    <ClaimsBadge tone="primary">
-                                                        درجة التطابق {candidate.score}/100
-                                                    </ClaimsBadge>
-                                                    <bdi className="font-mono text-xs font-semibold text-surface-500">
-                                                        {candidate.caseId}
-                                                    </bdi>
-                                                </div>
-                                                <p className="text-xs text-surface-800">
-                                                    {candidate.patient??'—'} · {candidate.services?.join('، ')||'—'} · العدد {candidate.units??'—'}
-                                                    {' · '}الأسنان {candidate.teeth?.join('، ')||'—'} · {formatEgp(candidate.cost)}
-                                                </p>
-                                                <p className="text-xs">المعمل {candidate.sameLab?'مطابق':'يحتاج مراجعة'} · {candidate.status??'—'} {candidate.issue&&candidate.issue!=='none'?candidate.issue:''}</p>
-                                                <p className="text-xs">تاريخ المطالبة <bdi>{candidate.sourceDate??'—'}</bdi> · تاريخ أوركا <bdi>{candidate.orderDate??'—'}</bdi></p>
-                                                {(!candidate.sameLab || (candidate.sheetLabId && candidate.sheetLabId!==candidate.labId)) &&
-                                                    <p className="break-all text-xs text-red-800">معمل المطالبة {candidate.claimLabId??claim.lab_id} · معمل الأوردر {candidate.labId??'غير مسجل'} · معمل مرجع الشيت {candidate.sheetLabId??'—'}</p>}
-                                                <details className="text-xs">
-                                                    <summary className="cursor-pointer">أسباب الترشيح</summary>
-                                                    {candidate.reasons.map(key=>suggestionReasons[key]??key).join(' · ')||'مرشح يحتاج مقارنة'}
-                                                </details>
-                                                {candidate.amountDifference !== null && candidate.amountDifference !== 0 && (
-                                                    <p className="text-xs font-bold text-amber-800">
-                                                        فرق المبلغ: {formatEgp(candidate.amountDifference)}
-                                                    </p>
-                                                )}
-                                            </div>
-                                            {!locked && (
-                                                <button
-                                                    type="button"
-                                                    className={claimsButtonSecondary + ' w-full sm:w-auto'}
-                                                    onClick={() => onUse(active.lineId, candidate.orderId)}
-                                                >
-                                                    اختيار للمراجعة
-                                                </button>
-                                            )}
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-
-                            {active.history && (
-                                <p className="flex flex-wrap items-center gap-1.5 rounded-xl bg-white/80 px-3 py-2 text-xs text-surface-700">
-                                    <History className="h-3.5 w-3.5 shrink-0 text-surface-400" />
-                                    <span>من آخر {active.history.months} شهر</span>
-                                    {active.history.usual !== null && (
-                                        <span>
-                                            · المعتاد <strong className="tabular-nums">{formatEgp(active.history.usual)}</strong> من{' '}
-                                            {active.history.sampleCount} بنود مماثلة
-                                        </span>
-                                    )}
-                                    {active.history.rejected > 0 && (
-                                        <span className="font-semibold text-red-700">
-                                            · {active.history.rejected} بنود مرفوضة
-                                        </span>
-                                    )}
-                                </p>
-                            )}
-                        </>
-                    )}
-
-                    <form
-                        className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-end"
-                        onSubmit={(event) => {
-                            event.preventDefault();
-                            disposition();
-                        }}
-                    >
-                        <label className="flex-1 text-xs font-semibold text-surface-700">
-                            سبب {dismissal ? 'الاستعادة' : 'الإخفاء'}
-                            <input
-                                required
-                                value={reason}
-                                placeholder={dismissal ? 'سبب استعادة الاقتراح...' : 'سبب إخفاء الاقتراح...'}
-                                onChange={(event) => setReason(event.target.value)}
-                                className={claimsFieldClass + ' mt-1'}
-                            />
-                        </label>
-                        <button type="submit" className={claimsButtonSecondary + ' w-full sm:w-auto'} disabled={busy}>
-                            {dismissal ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-                            <span>{dismissal ? 'استعادة الاقتراح' : 'إخفاء الاقتراح'}</span>
-                        </button>
-                    </form>
-                </div>
-            )}
 
             {snapshot && (
                 <div className="grid gap-3 md:grid-cols-2">
@@ -380,6 +225,131 @@ export default function ClaimIntelligence({
                             await onDraft(lineId);
                         }} />
                 </div>
+            )}
+
+            {active && (
+                <details className={claimsSubCardClass + ' space-y-3'}>
+                    <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-xs font-bold text-surface-900">
+                        <span>تحليل وإخفاء اقتراح البند {active.lineNo}</span>
+                        <ClaimsBadge
+                            tone={confidenceMeta[active.confidence].tone}
+                            icon={<ConfidenceIcon level={active.confidence} />}
+                        >
+                            {confidenceMeta[active.confidence].label}
+                        </ClaimsBadge>
+                    </summary>
+
+                    <div className="mt-3 space-y-3">
+                        {dismissal ? (
+                            <p className="rounded-lg bg-surface-100 px-3 py-2 text-xs font-medium text-surface-600">
+                                الاقتراح مخفي لهذا البند.
+                            </p>
+                        ) : (
+                            <>
+                                {active.warnings.length > 0 && (
+                                    <ul className="flex flex-wrap gap-1.5" aria-label="تنبيهات البند">
+                                        {active.warnings.map((key) => (
+                                            <li key={key}>
+                                                <ClaimsBadge tone="amber" icon={<AlertTriangle className="h-3 w-3" />}>
+                                                    {suggestionWarnings[key] ?? key}
+                                                </ClaimsBadge>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+
+                                {active.candidates.length > 0 && (
+                                    <div className="space-y-2">
+                                        {active.candidates.map((candidate) => (
+                                            <div
+                                                key={candidate.orderId}
+                                                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-surface-200/80 bg-white p-3"
+                                            >
+                                                <div className="space-y-1">
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <ClaimsBadge tone="primary">
+                                                            درجة التطابق {candidate.score}/100
+                                                        </ClaimsBadge>
+                                                        <bdi className="font-mono text-xs font-semibold text-surface-500">
+                                                            {candidate.caseId}
+                                                        </bdi>
+                                                    </div>
+                                                    <p className="text-xs text-surface-800">
+                                                        {candidate.patient??'—'} · {candidate.services?.join('، ')||'—'} · العدد {candidate.units??'—'}
+                                                        {' · '}الأسنان {candidate.teeth?.join('، ')||'—'} · {formatEgp(candidate.cost)}
+                                                    </p>
+                                                    <p className="text-xs">المعمل {candidate.sameLab?'مطابق':'يحتاج مراجعة'} · {candidate.status??'—'} {candidate.issue&&candidate.issue!=='none'?candidate.issue:''}</p>
+                                                    <p className="text-xs">تاريخ المطالبة <bdi>{candidate.sourceDate??'—'}</bdi> · تاريخ أوركا <bdi>{candidate.orderDate??'—'}</bdi></p>
+                                                    {(!candidate.sameLab || (candidate.sheetLabId && candidate.sheetLabId!==candidate.labId)) &&
+                                                        <p className="break-all text-xs text-red-800">معمل المطالبة {candidate.claimLabId??claim.lab_id} · معمل الأوردر {candidate.labId??'غير مسجل'} · معمل مرجع الشيت {candidate.sheetLabId??'—'}</p>}
+                                                    <details className="text-xs">
+                                                        <summary className="cursor-pointer">أسباب الترشيح</summary>
+                                                        {candidate.reasons.map(key=>suggestionReasons[key]??key).join(' · ')||'مرشح يحتاج مقارنة'}
+                                                    </details>
+                                                    {candidate.amountDifference !== null && candidate.amountDifference !== 0 && (
+                                                        <p className="text-xs font-bold text-amber-800">
+                                                            فرق المبلغ: {formatEgp(candidate.amountDifference)}
+                                                        </p>
+                                                    )}
+                                                </div>
+                                                {!locked && (
+                                                    <button
+                                                        type="button"
+                                                        className={claimsButtonSecondary + ' w-full sm:w-auto'}
+                                                        onClick={() => onUse(active.lineId, candidate.orderId)}
+                                                    >
+                                                        اختيار للمراجعة
+                                                    </button>
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+
+                                {active.history && (
+                                    <p className="flex flex-wrap items-center gap-1.5 rounded-xl bg-white/80 px-3 py-2 text-xs text-surface-700">
+                                        <History className="h-3.5 w-3.5 shrink-0 text-surface-400" />
+                                        <span>من آخر {active.history.months} شهر</span>
+                                        {active.history.usual !== null && (
+                                            <span>
+                                                · المعتاد <strong className="tabular-nums">{formatEgp(active.history.usual)}</strong> من{' '}
+                                                {active.history.sampleCount} بنود مماثلة
+                                            </span>
+                                        )}
+                                        {active.history.rejected > 0 && (
+                                            <span className="font-semibold text-red-700">
+                                                · {active.history.rejected} بنود مرفوضة
+                                            </span>
+                                        )}
+                                    </p>
+                                )}
+                            </>
+                        )}
+
+                        <form
+                            className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-end"
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                disposition();
+                            }}
+                        >
+                            <label className="flex-1 text-xs font-semibold text-surface-700">
+                                سبب {dismissal ? 'الاستعادة' : 'الإخفاء'}
+                                <input
+                                    required
+                                    value={reason}
+                                    placeholder={dismissal ? 'سبب استعادة الاقتراح...' : 'سبب إخفاء الاقتراح...'}
+                                    onChange={(event) => setReason(event.target.value)}
+                                    className={claimsFieldClass + ' mt-1'}
+                                />
+                            </label>
+                            <button type="submit" className={claimsButtonSecondary + ' w-full sm:w-auto'} disabled={busy}>
+                                {dismissal ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+                                <span>{dismissal ? 'استعادة الاقتراح' : 'إخفاء الاقتراح'}</span>
+                            </button>
+                        </form>
+                    </div>
+                </details>
             )}
 
             {error && (
