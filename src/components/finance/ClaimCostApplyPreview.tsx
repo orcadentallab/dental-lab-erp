@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, FileCheck2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import {
     loadCostPreviewOrders,
     loadCostPreviewPayables,
@@ -7,7 +7,6 @@ import {
     type ClaimDecision,
     type ClaimLine,
 } from '../../services/supabase/labClaims';
-import { octoberOwnerCostPlan, type OctoberCostRow } from '../../lib/octoberOwnerCostPlan';
 import { ResponsiveTable } from '../ui/ResponsiveTable';
 import {
     ClaimsAlertBanner,
@@ -19,23 +18,24 @@ import {
 import { claimsFieldClass, claimsSubCardClass, formatEgp } from './claimsUiTokens';
 
 function targetAmount(line: ClaimLine, decision: ClaimDecision | undefined) {
-    if (line.raw_text.voidAtSource || decision?.decision === 'reject' || decision?.decision === 'query') return null;
-    const details = decision?.details;
+    if (line.raw_text.voidAtSource || !decision || decision.decision === 'reject' || decision.decision === 'query') return null;
+    const details = decision.details;
     if (details?.tryInAmount != null) return details.tryInAmount;
-    if (
-        details?.costDecision === 'correct_order' ||
-        details?.costDecision === 'agreed_amount' ||
-        details?.separateWork ||
-        line.raw_text.sourceCorrection
-    )
-        return decision?.decided_amount ?? null;
-    if (line.raw_text.sourceLineNo != null) return decision?.decided_amount ?? null;
+    if (decision.decision === 'accept' || decision.decision === 'adjust') return decision.decided_amount ?? null;
     return null;
+}
+
+function effectiveOrderLabCost(
+    order?: { issue_state: string | null; lab_cost: number | null; rejected_lab_cost: number | null },
+) {
+    if (!order) return undefined;
+    if (order.issue_state === 'redo' || order.issue_state === 'doctor_rejected') return order.rejected_lab_cost ?? null;
+    if (order.issue_state === 'cancelled' || order.issue_state === 'lab_rejected') return 0;
+    return order.lab_cost;
 }
 
 export default function ClaimCostApplyPreview({
     claim,
-    lab,
     lines,
     decisions,
 }: {
@@ -44,146 +44,7 @@ export default function ClaimCostApplyPreview({
     lines: ClaimLine[];
     decisions: ClaimDecision[];
 }) {
-    const finalOctober = claim.period === '2026-10-01' ? octoberOwnerCostPlan[lab.trim().toLowerCase()] : undefined;
-    if (finalOctober) return <OctoberPreview rows={finalOctober} lines={lines} />;
     return <LiveCostPreview claim={claim} lines={lines} decisions={decisions} />;
-}
-
-function OctoberPreview({ rows, lines }: { rows: readonly OctoberCostRow[]; lines: ClaimLine[] }) {
-    const labDelta = rows.reduce((sum, row) => sum + (row.newLab ?? row.oldLab) - row.oldLab, 0);
-    const orderDelta = rows.reduce((sum, row) => sum + (row.newOrder ?? row.oldOrder) - row.oldOrder, 0);
-    const payableDelta = rows.reduce((sum, row) => sum + row.payableDelta, 0);
-
-    return (
-        <div className="mt-4 space-y-4 border-t border-surface-200/80 pt-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-bold text-surface-800">
-                    قرارات المالك النهائية لأكتوبر · القيم السابقة من النسخة المعزولة
-                </p>
-                <ClaimsBadge tone="primary">{new Set(rows.map((row) => row.caseId)).size} أوردر</ClaimsBadge>
-            </div>
-
-            {rows.length ? (
-                <>
-                    <dl className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                        <ClaimsMetricTile
-                            label="فرق تكلفة المعمل"
-                            value={formatEgp(labDelta)}
-                            tone={labDelta === 0 ? 'slate' : 'amber'}
-                        />
-                        <ClaimsMetricTile
-                            label="فرق تكلفة الأوردر"
-                            value={formatEgp(orderDelta)}
-                            tone={orderDelta === 0 ? 'slate' : 'amber'}
-                        />
-                        <ClaimsMetricTile
-                            label="فرق المستحق"
-                            value={formatEgp(payableDelta)}
-                            tone={payableDelta === 0 ? 'emerald' : 'primary'}
-                        />
-                    </dl>
-
-                    <div className="space-y-2 md:hidden">
-                        {rows.map((row) => {
-                            const patient = lines.find((line) => line.line_no === row.lineNo)?.raw_text.patientName || '—';
-                            return (
-                                <div key={row.lineNo} className={claimsSubCardClass + ' space-y-2'}>
-                                    <div className="flex items-start justify-between gap-2">
-                                        <div>
-                                            <p className="text-sm font-bold text-surface-900">{patient}</p>
-                                            <bdi className="font-mono text-xs text-surface-500">{row.caseId}</bdi>
-                                        </div>
-                                        <ClaimsBadge tone={row.status === 'ready' ? 'emerald' : 'amber'}>
-                                            {row.status === 'ready' ? 'جاهز' : 'يحتاج قرار'}
-                                        </ClaimsBadge>
-                                    </div>
-                                    <div className="grid grid-cols-2 gap-2 text-xs">
-                                        <div>
-                                            <span className="text-surface-500">القديم (معمل/أوردر): </span>
-                                            <strong className="tabular-nums">
-                                                {formatEgp(row.oldLab, false)} / {formatEgp(row.oldOrder, false)}
-                                            </strong>
-                                        </div>
-                                        <div>
-                                            <span className="text-surface-500">الجديد (معمل/أوردر): </span>
-                                            <strong className="tabular-nums">
-                                                {formatEgp(row.newLab ?? row.oldLab, false)} /{' '}
-                                                {formatEgp(row.newOrder ?? row.oldOrder, false)}
-                                            </strong>
-                                        </div>
-                                    </div>
-                                    {row.component != null && (
-                                        <p className="text-xs font-semibold text-primary-700">
-                                            مكوّن مستقل: {formatEgp(row.component)}
-                                        </p>
-                                    )}
-                                    <p className="text-xs text-surface-600">المستحق: {row.effect}</p>
-                                </div>
-                            );
-                        })}
-                    </div>
-
-                    <div className="hidden overflow-hidden rounded-xl border border-surface-200 md:block">
-                        <ResponsiveTable label="معاينة قرارات أكتوبر">
-                            <table className="w-full text-start text-sm">
-                                <thead className="bg-surface-50 text-xs font-bold text-surface-600">
-                                    <tr>
-                                        {['المريض', 'الأوردر', 'القديم معمل / أوردر', 'الجديد معمل / أوردر', 'المستحق', 'الحالة'].map(
-                                            (label) => (
-                                                <th key={label} className="p-3 text-start">
-                                                    {label}
-                                                </th>
-                                            ),
-                                        )}
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-surface-100">
-                                    {rows.map((row) => (
-                                        <tr key={row.lineNo} className="align-top transition-colors hover:bg-surface-50/70">
-                                            <td className="p-3 font-semibold text-surface-900">
-                                                {lines.find((line) => line.line_no === row.lineNo)?.raw_text.patientName || '—'}
-                                            </td>
-                                            <td className="p-3 font-mono text-xs text-surface-600">
-                                                <bdi>{row.caseId}</bdi>
-                                            </td>
-                                            <td className="p-3 tabular-nums">
-                                                {formatEgp(row.oldLab, false)} / {formatEgp(row.oldOrder, false)}
-                                            </td>
-                                            <td className="p-3 tabular-nums">
-                                                {formatEgp(row.newLab ?? row.oldLab, false)} /{' '}
-                                                {formatEgp(row.newOrder ?? row.oldOrder, false)}
-                                                {row.component != null && (
-                                                    <span className="mt-0.5 block text-xs text-primary-700">
-                                                        مكوّن مستقل {formatEgp(row.component)}
-                                                    </span>
-                                                )}
-                                            </td>
-                                            <td className="p-3 text-surface-700">{row.effect}</td>
-                                            <td className="p-3">
-                                                <ClaimsBadge tone={row.status === 'ready' ? 'emerald' : 'amber'}>
-                                                    {row.status === 'ready' ? 'جاهز' : 'يحتاج قرار'}
-                                                </ClaimsBadge>
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </ResponsiveTable>
-                    </div>
-                </>
-            ) : (
-                <ClaimsEmptyState
-                    title="المراجعة مكتملة بدون تغييرات مالية"
-                    description="لا توجد تعديلات على الأوردرات أو المستحقات في هذه المطالبة."
-                    icon={<FileCheck2 className="h-6 w-6" />}
-                />
-            )}
-
-            <p className="text-xs text-surface-500">
-                جاهز يعني أن قرار المالك محدد. المعاينة فقط حتى اعتماد مسار الترحيل بدون تخصيص تلقائي.
-            </p>
-        </div>
-    );
 }
 
 function LiveCostPreview({
@@ -246,6 +107,14 @@ function LiveCostPreview({
             const order = orderId ? data.orders.get(orderId) : undefined;
             const payables = data.payables.filter((item) => item.order_id === orderId);
             const target = targetAmount(line, saved);
+            const effectiveLab = effectiveOrderLabCost(order);
+            const matched =
+                effectiveLab != null &&
+                target != null &&
+                Math.round((effectiveLab - target) * 100) === 0 &&
+                !saved?.details.tryInAmount &&
+                !saved?.details.separateWork &&
+                order?.supplier_id === claim.lab_id;
             let reason = '';
             if (!reason && target == null) {
                 reason = line.raw_text.voidAtSource
@@ -262,6 +131,7 @@ function LiveCostPreview({
                 reason = 'أكّد ربط الأوردر قبل التنفيذ.';
             if (!reason && order?.supplier_id !== claim.lab_id)
                 reason = 'معمل الأوردر مختلف. اعتمد طريقة فصل التراي إن عن الفاينال.';
+            if (!reason && matched) reason = 'التكلفة الحالية مطابقة.';
             if (
                 !reason &&
                 ((order?.issue_state && order.issue_state !== 'none') ||
@@ -270,7 +140,6 @@ function LiveCostPreview({
             ) {
                 reason = 'حالة خاصة أو شغل مستقل. حدّد مكوّن التكلفة والمستحق أولًا.';
             }
-            if (!reason && order?.lab_cost === target && order.cost === target) reason = 'التكلفة الحالية مطابقة.';
             if (!reason && payables.some((item) => item.allocated_amount > 0))
                 reason = 'يوجد تخصيص سداد. اعتمد تعديلًا مرتبطًا بالمستحق يحفظ السداد ويمنع التوزيع التلقائي للفرق.';
             if (!reason && (payables.length !== 1 || payables[0].entity_id !== claim.lab_id))
@@ -282,14 +151,19 @@ function LiveCostPreview({
                 !saved?.details.separateWork &&
                 (!order?.issue_state || order.issue_state === 'none');
             const payableDelta = comparable && target != null ? target - payables[0].net_amount : null;
-            return { line, saved, order, orderId, payables, target, payableDelta, reason };
+            return { line, saved, order, orderId, payables, target, effectiveLab, matched, payableDelta, reason };
+        })
+        .sort((a, b) => {
+            const rank = (row: { target: number | null; matched: boolean }) =>
+                row.target != null && !row.matched ? 0 : row.target == null ? 1 : 2;
+            return rank(a) - rank(b) || a.line.line_no - b.line.line_no;
         });
 
     const ready = rows.filter(
         (row) => !row.reason && !rows.some((other) => other !== row && other.orderId === row.orderId && other.target != null),
     );
     const readyIds = new Set(ready.map((row) => row.line.id));
-    const orderCostDelta = ready.reduce((sum, row) => sum + (row.target ?? 0) - (row.order?.cost ?? 0), 0);
+    const orderCostDelta = ready.reduce((sum, row) => sum + (row.target ?? 0) - (row.effectiveLab ?? 0), 0);
     const totalPayableDelta = ready.reduce((sum, row) => sum + (row.payableDelta ?? 0), 0);
 
     return (
@@ -338,16 +212,16 @@ function LiveCostPreview({
                                             <bdi className="font-mono text-xs text-surface-500">{caseRef}</bdi>
                                         </div>
                                         <ClaimsBadge
-                                            tone={isReady ? 'emerald' : 'amber'}
+                                            tone={isReady || row.matched ? 'emerald' : row.target != null ? 'amber' : 'slate'}
                                             icon={
-                                                isReady ? (
+                                                isReady || row.matched ? (
                                                     <CheckCircle2 className="h-3 w-3" />
                                                 ) : (
                                                     <AlertTriangle className="h-3 w-3" />
                                                 )
                                             }
                                         >
-                                            {isReady ? 'جاهز' : 'يحتاج قرار'}
+                                            {isReady ? 'جاهز' : row.matched ? 'مطابق' : row.target != null ? 'يحتاج قرار' : 'مراجعة'}
                                         </ClaimsBadge>
                                     </div>
                                     <div className="grid grid-cols-2 gap-2 text-xs">
@@ -365,7 +239,7 @@ function LiveCostPreview({
                                         <div>
                                             <span className="text-surface-500">تكلفة المعمل / الأوردر: </span>
                                             <strong className="tabular-nums">
-                                                {formatEgp(row.order?.lab_cost, false)} /{' '}
+                                                {formatEgp(row.effectiveLab, false)} /{' '}
                                                 {formatEgp(row.order?.cost, false)}
                                             </strong>
                                         </div>
@@ -382,7 +256,7 @@ function LiveCostPreview({
                                     {!isReady &&
                                         row.order &&
                                         row.target != null &&
-                                        (row.order.lab_cost !== row.target || row.order.cost !== row.target) && (
+                                        row.effectiveLab !== row.target && (
                                             <label className="block text-xs font-semibold text-surface-700">
                                                 المعالجة المقترحة
                                                 <select
@@ -456,7 +330,7 @@ function LiveCostPreview({
                                                     {formatEgp(row.saved?.decided_amount, false)}
                                                 </td>
                                                 <td className="p-3 tabular-nums">
-                                                    {formatEgp(row.order?.lab_cost, false)} /{' '}
+                                                    {formatEgp(row.effectiveLab, false)} /{' '}
                                                     {formatEgp(row.order?.cost, false)}
                                                 </td>
                                                 <td className="p-3 font-bold tabular-nums text-primary-700">
@@ -479,16 +353,15 @@ function LiveCostPreview({
                                                         <ClaimsBadge tone="emerald">جاهز</ClaimsBadge>
                                                     ) : (
                                                         <div className="space-y-1.5">
-                                                            <ClaimsBadge tone="amber">
-                                                                {row.target != null ? 'يحتاج قرار' : 'مراجعة'}
+                                                            <ClaimsBadge tone={row.matched ? 'emerald' : row.target != null ? 'amber' : 'slate'}>
+                                                                {row.matched ? 'مطابق' : row.target != null ? 'يحتاج قرار' : 'مراجعة'}
                                                             </ClaimsBadge>
                                                             <p className="text-surface-700">
                                                                 {row.reason || 'أكثر من قرار تكلفة لنفس الأوردر.'}
                                                             </p>
                                                             {row.order &&
                                                                 row.target != null &&
-                                                                (row.order.lab_cost !== row.target ||
-                                                                    row.order.cost !== row.target) && (
+                                                                row.effectiveLab !== row.target && (
                                                                     <label className="block font-semibold">
                                                                         المعالجة المقترحة
                                                                         <select

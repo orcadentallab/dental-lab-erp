@@ -1265,6 +1265,13 @@ function ClaimReview({
     );
 }
 
+function effectiveOrderLabCost(order?: Pick<Order, 'issueState' | 'labCost' | 'rejectedLabCost'>) {
+    if (!order) return undefined;
+    if (order.issueState === 'redo' || order.issueState === 'doctor_rejected') return order.rejectedLabCost ?? null;
+    if (order.issueState === 'cancelled' || order.issueState === 'lab_rejected') return 0;
+    return order.labCost;
+}
+
 function LineReview({
     line,
     claim,
@@ -1375,7 +1382,7 @@ function LineReview({
     const isOtherLab = selected && selected.supplierId !== claim.lab_id;
     const linkedOrder=[...orders,...resultOrders].find(order=>order.id===line.matched_order_id);
     const recordedLab = (id: string | null | undefined) => id ? labName(id) : 'بدون معمل خارجي مسجّل';
-    const systemCost=selected?.labCost;
+    const systemCost = effectiveOrderLabCost(selected);
 
     async function confirmLink(order: Order) {
         if (otherClaimLinks(order.id).length > 0) {
@@ -1482,7 +1489,7 @@ function LineReview({
                         </bdi>
                     </div>
                     <span className="text-sm font-extrabold tabular-nums text-primary-700">
-                        {formatEgp(order.labCost)}
+                        {formatEgp(effectiveOrderLabCost(order))}
                     </span>
                 </div>
                 <span className="mt-1.5 block text-xs text-surface-600">
@@ -1673,7 +1680,7 @@ function LineReview({
                     <p className="text-sm">
                         <bdi className="font-mono">{linkedOrder.caseId}</bdi> · {linkedOrder.patientName} ·
                         {' '}<bdi>{linkedOrder.accountingDeliveryDate || linkedOrder.actualDeliveryDate || linkedOrder.deliveryDate || 'التاريخ غير مسجل'}</bdi> ·
-                        {' '}{formatEgp(linkedOrder.labCost)} · {recordedLab(linkedOrder.supplierId)}
+                        {' '}{formatEgp(effectiveOrderLabCost(linkedOrder))} · {recordedLab(linkedOrder.supplierId)}
                     </p>
                     {linkedOrder.supplierId !== claim.lab_id&&<p className="mt-1 text-sm font-bold text-red-800">
                         معمل المطالبة {labName(claim.lab_id)} · معمل الأوردر {recordedLab(linkedOrder.supplierId)}

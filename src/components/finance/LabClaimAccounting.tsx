@@ -112,6 +112,7 @@ type MoneyView = {
     allocations: { payment_id: string; line_id: string; amount: number }[];
 };
 type MonthEvent = {id:string; kind:string; reason:string; occurred_at:string};
+type CostMismatch = { lineId: string; lineNo: number; patient: string | null; caseId: string | null; decided: number; system: number | null; reason: string };
 type MoneyRequest = {
     p_action: string;
     p_payment: string | null;
@@ -211,6 +212,7 @@ export default function LabClaimAccounting({
     const [monthHistory,setMonthHistory] = useState<MonthEvent[]>();
     const [moneyView, setMoneyView] = useState<MoneyView>();
     const [paymentConflicts,setPaymentConflicts] = useState<PaymentConflict[]>();
+    const [costMismatches, setCostMismatches] = useState<CostMismatch[]>();
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
     const [refresh, setRefresh] = useState(0);
@@ -269,9 +271,10 @@ export default function LabClaimAccounting({
             supabase.rpc('lab_month_statement', { p_lab: lab_id, p_period: period }),
             supabase.rpc('lab_claim_money_view', { p_claim: id }),
             supabase.rpc('get_lab_claim_payment_conflicts',{p_claim:id}),
+            supabase.rpc('lab_claim_cost_mismatches', { p_lab: lab_id, p_period: period }),
             supabase.from('lab_month_events').select('id,kind,reason,occurred_at').eq('lab_id',lab_id)
                 .eq('period',period).order('occurred_at',{ascending:false}).order('id',{ascending:false}),
-        ]).then(([month, finance, conflicts, history]) => {
+        ]).then(([month, finance, conflicts, mismatches, history]) => {
             if (!active) return;
             if (month.error || finance.error) {
                 setError('تعذر تحميل الحسابات الشهرية.');
@@ -282,6 +285,7 @@ export default function LabClaimAccounting({
             setMonthHistory(history.error ? undefined : history.data);
             setMoneyView(finance.data);
             setPaymentConflicts(conflicts.error?undefined:conflicts.data);
+            setCostMismatches(mismatches.error ? undefined : mismatches.data);
             onLock(Boolean(month.data.locked));
             onBalance({ paid: month.data.paid, remainder: month.data.remainder, allocated:month.data.allocated });
         });
@@ -425,8 +429,11 @@ export default function LabClaimAccounting({
     const priorOpen = olderMonths.find(([month]) => monthLocks?.get(month) === false);
     const priorUnknown = olderMonths.some(([month]) => monthLocks?.get(month) === undefined);
     const sequenceMessage = priorOpen ? `إقفال ${formatMonthAr(priorOpen[0])} أولًا` : '';
-    const closeReady = missing.length === 0 && !priorOpen && !priorUnknown;
+    const mismatchBlock = costMismatches === undefined || costMismatches.length > 0;
+    const closeReady = missing.length === 0 && !priorOpen && !priorUnknown && !mismatchBlock;
     const verdict = statement.locked ? 'الشهر مقفول'
+        : costMismatches?.length ? `قرارات مختلفة عن تكلفة السيستم (${costMismatches.length})`
+        : costMismatches === undefined ? 'تعذر التحقق من مطابقة القرارات لتكلفة السيستم'
         : missing.length || sequenceMessage ? `ناقص: ${[...missing, sequenceMessage].filter(Boolean).join('، ')}`
         : priorUnknown ? (monthLocks ? 'تعذر التحقق من إقفال الشهور السابقة' : 'جارٍ التحقق من إقفال الشهور السابقة…')
         : 'جاهز للإقفال';
@@ -1181,6 +1188,18 @@ export default function LabClaimAccounting({
                             done={statement.locked}
                         >
                             <p className="text-sm text-surface-700">الإقفال يؤكد المستحق بعد مراجعة مطالبة الشهر. السداد مستقل عن الإقفال.</p>
+                            {!statement.locked && costMismatches && costMismatches.length > 0 && (
+                                <div className="space-y-1 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900" role="alert">
+                                    <strong>قرارات مختلفة عن تكلفة السيستم ({costMismatches.length})</strong>
+                                    <ul className="space-y-1 text-xs">
+                                        {costMismatches.map((item) => (
+                                            <li key={item.lineId}>
+                                                بند {item.lineNo} · {item.patient || '—'} · <bdi>{item.caseId || 'غير مربوط'}</bdi> · القرار {formatEgp(item.decided)} · السيستم {item.reason === 'unlinked' ? 'غير مربوط' : formatEgp(item.system)}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            )}
                             {!statement.locked && priorOpen && (
                                 <button type="button" className={claimsButtonSecondary} onClick={() => onSelectMonth(priorOpen[0], priorOpen[1]?.id)}>
                                     افتح {formatMonthAr(priorOpen[0])} لمراجعته

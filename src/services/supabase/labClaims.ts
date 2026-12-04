@@ -144,10 +144,10 @@ export interface ClaimDecision {
 const bucket = 'lab-claim-files';
 
 export async function loadCostPreviewOrders(keys: string[]) {
-    const result = new Map<string, { id: string; case_id: string; supplier_id: string | null; lab_cost: number | null; cost: number | null; issue_state: string | null; is_deleted: boolean | null }>();
+    const result = new Map<string, { id: string; case_id: string; supplier_id: string | null; lab_cost: number | null; cost: number | null; rejected_lab_cost: number | null; issue_state: string | null; is_deleted: boolean | null }>();
     for (let i = 0; i < keys.length; i += 100) {
         const {data, error} = await supabase.from('orders')
-            .select('id,case_id,supplier_id,lab_cost,cost,issue_state,is_deleted').in('id',keys.slice(i,i+100));
+            .select('id,case_id,supplier_id,lab_cost,cost,rejected_lab_cost,issue_state,is_deleted').in('id',keys.slice(i,i+100));
         if (error) throw error;
         for (const order of data) result.set(order.id,order);
     }
