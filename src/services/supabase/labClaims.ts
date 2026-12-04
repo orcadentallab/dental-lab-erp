@@ -93,6 +93,7 @@ export interface ClaimLine {
     claimed_amount: number | null;
     suggested_order_id: string | null;
     matched_order_id: string | null;
+    reference_order_id: string | null;
     review_group_id: string | null;
     source_file_id: string | null;
     match_status: 'no_candidate' | 'review_required' | 'matched' | 'zero_charge';
@@ -100,6 +101,7 @@ export interface ClaimLine {
 export interface DecisionDetails {
     applyId?: string;
     confirmedExactMatch?: boolean;
+    noCharge?: boolean;
     importedReview?: boolean;
     legacyLineId?: string;
     linkedCaseId?: string;
@@ -290,8 +292,9 @@ export async function groupClaimLines(claimId: string, lineIds: string[]) {
 
 export interface ExactClaimMatch {
     lineId: string;
-    orderId: string;
-    caseId: string;
+    orderId: string | null;
+    caseId: string | null;
+    noCharge?: boolean;
     patient: string;
     date: string | null;
     amount: number;
@@ -337,4 +340,11 @@ export async function planClaimOrder(claimId:string,orderId:string,action:ClaimO
     });
     if(error) throw error;
     return data;
+}
+
+export async function saveClaimNoCharge(line: ClaimLine, reference: string | null, resolve: boolean) {
+    const {error} = await supabase.rpc('save_lab_claim_no_charge', {
+        p_claim: line.claim_id, p_line: line.id, p_reference: reference, p_resolve: resolve,
+    });
+    if (error) throw error;
 }

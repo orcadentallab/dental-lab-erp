@@ -18,6 +18,7 @@ import { useSearchParams } from 'react-router-dom';
 import { db, type Order, type Supplier } from '../services/db';
 import {
     confirmExactClaimMatches,
+    saveClaimNoCharge,
     previewExactClaimMatches,
     type ExactClaimMatch,
     type ClaimSuggestionLine,
@@ -124,6 +125,58 @@ const linkExceptionLabels: Record<ClaimLinkException['reason'], string> = {
 };
 
 const label = (value: string) => reasonLabels[value] ?? value;
+
+function isFreeModify(line: ClaimLine) {
+    const raw=line.raw_text;
+    return line.claimed_amount===0 && !raw.voidAtSource &&
+        /(^|[^a-z])modify([^a-z]|$)|بلا مقابل/i.test([raw.service,raw.sourceWarning,raw.sourceFlag].join(' '));
+}
+
+function FreeClaimLine({line,resolved,busy,onSave}: {
+    line: ClaimLine; resolved: boolean; busy: boolean;
+    onSave: (reference: string | null, resolve: boolean) => Promise<boolean>;
+}) {
+    const [reference,setReference]=useState<Order|null>(null);
+    const [results,setResults]=useState<Order[]>([]);
+    const [error,setError]=useState('');
+    useEffect(()=>{
+        let live=true;
+        if (line.reference_order_id) void db.getOrder(line.reference_order_id).then(order=>{
+            if (live) setReference(order ?? null);
+        }).catch(()=>{if(live)setError('تعذر تحميل الأوردر المرجعي.');});
+        return ()=>{live=false;};
+    },[line.reference_order_id]);
+    return <section className={claimsCardClass+' space-y-3'} aria-label="بند بلا مقابل">
+        <h2 className="font-bold">{line.raw_text.patientName} · بند بلا مقابل، بدون أثر مالي</h2>
+        {resolved ? <ClaimsBadge tone="emerald">المقبول ٠ ج.م · تم الحسم</ClaimsBadge> :
+            <button type="button" className={claimsButtonPrimary} disabled={busy}
+                onClick={()=>void onSave(null,true)}>اعتماد بند بلا مقابل</button>}
+        <details className="space-y-2">
+            <summary className="cursor-pointer text-sm font-bold">ربط للإشارة فقط، بدون أثر مالي</summary>
+            {line.reference_order_id&&reference&&<p>{reference.patientName} · <bdi>{reference.caseId}</bdi></p>}
+            {line.reference_order_id&&<button type="button" className={claimsButtonSecondary} disabled={busy}
+                onClick={()=>void onSave(null,false)}>إلغاء الربط المرجعي</button>}
+            <form className="flex flex-wrap gap-2" onSubmit={async event=>{
+                event.preventDefault();
+                const query=String(new FormData(event.currentTarget).get('reference')??'').trim();
+                if(query.length<2) return;
+                setError('');
+                try {setResults((await db.getOrders(1,25,{search:query,includeArchived:true})).data);}
+                catch {setError('تعذر البحث عن الأوردر.');}
+            }}>
+                <label className="text-sm">كود أو اسم الحالة الأصلية
+                    <input name="reference" className={claimsFieldClass} required minLength={2} />
+                </label>
+                <button type="submit" className={claimsButtonSecondary} disabled={busy}>بحث عن مرجع</button>
+            </form>
+            {results.map(order=><button key={order.id} type="button" className={claimsButtonSecondary} disabled={busy}
+                onClick={async ()=>{if(await onSave(order.id,false)) setResults([]);}}>
+                {order.patientName} · <bdi>{order.caseId}</bdi> · ربط للإشارة فقط
+            </button>)}
+            {error&&<ClaimsAlertBanner tone="error" message={error}/>}
+        </details>
+    </section>;
+}
 
 export default function InvoicePilotReview() {
     const [claims, setClaims] = useState<Claim[]>([]);
@@ -419,7 +472,7 @@ function ClaimReview({
         linkExceptions.set(line_id, [...(linkExceptions.get(line_id) ?? []), reason]);
     }
     const isIncluded = (line: ClaimLine) =>
-        Boolean(line.raw_text.includedTryIn && (line.claimed_amount === null || line.claimed_amount === 0) && !saved.has(line.id) && !linkExceptions.has(line.id));
+        Boolean(!isFreeModify(line) && line.raw_text.includedTryIn && (line.claimed_amount === null || line.claimed_amount === 0) && !saved.has(line.id) && !linkExceptions.has(line.id));
     const lines = data.lines.filter((line) => !isIncluded(line));
     const groups = groupCompetingInvoiceLines(
         lines.map((line) => ({
@@ -441,6 +494,7 @@ function ClaimReview({
     const equalCostLinks = new Set(data.equalCostLinks);
     const accepted = (line: ClaimLine): number | null => {
         if (line.raw_text.voidAtSource) return null;
+        if (isFreeModify(line)) return saved.get(line.id)?.details.noCharge ? 0 : null;
         const decision = saved.get(line.id);
         if (decision?.decided_amount === 0) return 0;
         if (conflicts.has(line.id)) return null;
@@ -535,7 +589,7 @@ function ClaimReview({
     const exactLineIds = new Set(lines.filter(line=>{
         const item=suggestionsByLine.get(line.id);
         const decision=saved.get(line.id);
-        return !line.raw_text.voidAtSource && (equalCostLinks.has(line.id) || item?.exact && !item.warnings.length) && !linkExceptions.has(line.id)
+        return isFreeModify(line) ? !decision?.details.noCharge : !line.raw_text.voidAtSource && (equalCostLinks.has(line.id) || item?.exact && !item.warnings.length) && !linkExceptions.has(line.id)
             && (!decision || decision.decision==='query' && !decision.details.applyId)
             && (!line.matched_order_id || equalCostLinks.has(line.id) || line.matched_order_id===item?.candidates[0]?.orderId);
     }).map(line=>line.id));
@@ -710,7 +764,7 @@ function ClaimReview({
                 <h3 className="font-bold">تأكيد الربط وقبول المبلغ · {exactPreview.matches.length} بند</h3>
                 <ul className="max-h-60 divide-y divide-primary-200 overflow-auto text-sm">
                     {exactPreview.matches.map(match=><li key={match.lineId} className="flex flex-wrap justify-between gap-2 py-2">
-                        <span>{match.patient} · <bdi>{match.caseId}</bdi>{match.date&&<> · <bdi>{match.date}</bdi></>}</span>
+                        <span>{match.patient} · <bdi>{match.noCharge ? 'بند بلا مقابل' : match.caseId}</bdi>{match.date&&<> · <bdi>{match.date}</bdi></>}</span>
                         <strong>{formatEgp(match.amount)}</strong>
                     </li>)}
                 </ul>
@@ -900,7 +954,7 @@ function ClaimReview({
                             const decision = saved.get(line.id);
                             const tone: ClaimsTone =
                                 lineAccepted === null ? (isConflict ? 'red' : line.matched_order_id ? 'blue' : exactLineIds.has(line.id) ? 'emerald' : 'amber') : isDiff ? 'amber' : 'emerald';
-                            const statusText = line.raw_text.voidAtSource ? 'مشطوب · خارج الإجمالي' :
+                            const statusText = isFreeModify(line) ? (decision?.details.noCharge ? 'بند بلا مقابل · تم الحسم' : 'مقترح: بند بلا مقابل') : line.raw_text.voidAtSource ? 'مشطوب · خارج الإجمالي' :
                                 lineAccepted === null
                                     ? line.matched_order_id
                                         ? 'تم الربط · المبلغ بانتظار القرار'
@@ -969,7 +1023,7 @@ function ClaimReview({
                                             {isConflict && line.matched_order_id && <ClaimsBadge tone="red">راجع التكرار</ClaimsBadge>}
                                             {decision && (
                                                 <span className="text-[11px] font-semibold text-surface-600">
-                                                    {decisionsAr[decision.decision]}
+                                                    {decision.details.noCharge ? 'بدون أثر مالي' : decisionsAr[decision.decision]}
                                                     {decision.details.applyId ? ' · منفّذ' : ''}
                                                 </span>
                                             )}
@@ -1000,7 +1054,14 @@ function ClaimReview({
                                 }, 'تم حفظ تصحيح القراءة')} />
                         </div>
                     )}
-                    {active && !active.raw_text.voidAtSource && (
+                    {active && isFreeModify(active) && <>
+                        <FreeClaimLine key={active.id} line={active} resolved={Boolean(saved.get(active.id)?.details.noCharge)}
+                            busy={busy||monthLocked||claim.status==='reviewed'} onSave={(reference,resolve)=>run(
+                                ()=>saveClaimNoCharge(active,reference,resolve),
+                                resolve?'تم اعتماد البند بلا مقابل':'تم حفظ الربط للإشارة فقط')} />
+                        {original&&<SourceDocument key={original.id} file={original}/>}
+                    </>}
+                    {active && !active.raw_text.voidAtSource && !isFreeModify(active) && (
                         <LineReview
                             key={active.id + ':' + active.reading_revision + ':' + (saved.get(active.id)?.id ?? '')}
                             line={active}

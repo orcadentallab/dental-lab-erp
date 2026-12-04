@@ -143,6 +143,24 @@ select is((select sum(decided_amount) from public.lab_claim_latest_decisions whe
     675::numeric,'the reviewed accepted total is the sum of exact amounts');
 select is((select lab_cost from public.orders where id=pg_temp.ref(32)),300::numeric,'claim review kept the recorded system cost');
 
+insert into public.lab_claim_lines(id,claim_id,line_no,claimed_amount,raw_text) values
+    (pg_temp.ref(45),pg_temp.ref(40),5,0,'{"patientName":"Synthetic Claim Alpha","service":"Modify"}'),
+    (pg_temp.ref(46),pg_temp.ref(40),6,0,'{"patientName":"Synthetic free work","sourceWarning":"بند بلا مقابل"}');
+select ok(not exists(select 1 from jsonb_array_elements(public.get_lab_claim_suggestions(pg_temp.ref(40))->'lines') l
+    where l->>'lineId' in (pg_temp.ref(45)::text,pg_temp.ref(46)::text)),'free lines have no suggested orders');
+select lives_ok($$select public.save_lab_claim_no_charge(pg_temp.ref(40),pg_temp.ref(45),pg_temp.ref(32),false)$$,'an optional reference can be saved');
+select is(public.confirm_lab_claim_exact_matches(pg_temp.ref(40),null,public.preview_lab_claim_exact_matches(pg_temp.ref(40),null)),
+    2,'batch resolves both free lines');
+select is((select count(*) from public.lab_claim_latest_decisions
+    where line_id in (pg_temp.ref(45),pg_temp.ref(46)) and decided_amount=0 and reason='' and details->>'noCharge'='true'),
+    2::bigint,'free decisions persist at zero without a reason');
+select ok((select matched_order_id is null and reference_order_id=pg_temp.ref(32) from public.lab_claim_lines where id=pg_temp.ref(45)),
+    'optional reference remains distinct from the financial order link');
+select ok((select matched_order_id is null and reference_order_id is null from public.lab_claim_lines where id=pg_temp.ref(46)),
+    'unlinked free line remains resolved');
+select throws_ok($$select public.preview_lab_claim_apply(pg_temp.ref(45),pg_temp.ref(32),'zero',0)$$,
+    'P0001','بند بلا مقابل، بدون أثر مالي','free line financial preview is rejected');
+
 select results_eq(
     $$select (select jsonb_agg(to_jsonb(o) order by o.id) from public.orders o where o.supplier_id=pg_temp.ref(3)),
         (select jsonb_agg(to_jsonb(f) order by f.id) from public.financial_obligations f where f.entity_id=pg_temp.ref(3)),
