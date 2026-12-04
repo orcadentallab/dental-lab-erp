@@ -116,10 +116,13 @@ BEFORE INSERT OR UPDATE ON public.payment_allocations
 FOR EACH ROW
 EXECUTE FUNCTION public.guard_payment_allocation_entity_match();
 
--- Fix 1: reallocate_voided_obligation_allocations must only transfer allocations
--- to p_new_obligation_id when the replacement obligation belongs to the SAME
--- entity_type, direction, and canonical entity_id. Otherwise 100% of the
--- reversed allocation returns to account_credits of the original payer (v_old).
+-- Fix 1: reallocate_voided_obligation_allocations must:
+--   - Take accounting-month locks and refuse reversing/reallocating from or into
+--     a closed accounting month (unless an explicit migration-only exception is active).
+--   - Only transfer allocations to p_new_obligation_id when the replacement obligation
+--     belongs to the SAME entity_type, direction, and canonical entity_id AND the
+--     source transaction itself belongs to that same canonical entity.
+--   - Derive the credit owner strictly from the SOURCE TRANSACTION (v_tx), not v_old.
 CREATE OR REPLACE FUNCTION public.reallocate_voided_obligation_allocations(
     p_voided_obligation_id UUID,
     p_new_obligation_id UUID DEFAULT NULL,
@@ -134,6 +137,7 @@ DECLARE
     v_old public.financial_obligations%ROWTYPE;
     v_new public.financial_obligations%ROWTYPE;
     v_allocation public.payment_allocations%ROWTYPE;
+    v_tx public.transactions%ROWTYPE;
     v_amount NUMERIC(12, 2);
     v_remaining NUMERIC(12, 2);
     v_to_allocate NUMERIC(12, 2);
@@ -141,6 +145,15 @@ DECLARE
     v_new_allocation_id UUID;
     v_credit_id UUID;
     v_same_entity BOOLEAN := FALSE;
+    v_credit_entity_type TEXT;
+    v_credit_direction TEXT;
+    v_credit_entity_id UUID;
+    v_tx_matches_old BOOLEAN;
+    v_tx_matches_new BOOLEAN;
+    v_old_month DATE;
+    v_new_month DATE;
+    v_recipients JSONB := '[]'::jsonb;
+    v_recip RECORD;
 BEGIN
     SELECT *
     INTO v_old
@@ -171,6 +184,42 @@ BEGIN
         );
     END IF;
 
+    LOCK TABLE public.accounting_closed_months IN SHARE MODE;
+    v_old_month := date_trunc('month', v_old.trigger_date)::date;
+    IF v_same_entity AND p_new_obligation_id IS NOT NULL THEN
+        v_new_month := date_trunc('month', v_new.trigger_date)::date;
+    END IF;
+
+    IF v_old.entity_type = 'external_lab' THEN
+        IF v_same_entity AND v_new.entity_type = 'external_lab' AND (v_new.entity_id, v_new_month) < (v_old.entity_id, v_old_month) THEN
+            PERFORM public.lock_lab_month(v_new.entity_id, v_new_month);
+            PERFORM public.lock_lab_month(v_old.entity_id, v_old_month);
+        ELSE
+            PERFORM public.lock_lab_month(v_old.entity_id, v_old_month);
+            IF v_same_entity AND v_new.entity_type = 'external_lab' AND (v_new.entity_id, v_new_month) IS DISTINCT FROM (v_old.entity_id, v_old_month) THEN
+                PERFORM public.lock_lab_month(v_new.entity_id, v_new_month);
+            END IF;
+        END IF;
+
+        IF public.lab_month_locked(v_old.entity_id, v_old_month) THEN
+            RAISE EXCEPTION 'Cannot reverse or reallocate allocations from closed lab accounting month (%) for obligation %',
+                to_char(v_old.trigger_date, 'YYYY-MM'), p_voided_obligation_id;
+        END IF;
+        IF v_same_entity AND p_new_obligation_id IS NOT NULL AND public.lab_month_locked(v_new.entity_id, v_new_month) THEN
+            RAISE EXCEPTION 'Cannot reallocate allocations into closed lab accounting month (%) for obligation %',
+                to_char(v_new.trigger_date, 'YYYY-MM'), p_new_obligation_id;
+        END IF;
+    ELSE
+        IF EXISTS (SELECT 1 FROM public.accounting_closed_months WHERE month = v_old_month) THEN
+            RAISE EXCEPTION 'Cannot reverse or reallocate allocations from closed accounting month (%) for obligation %',
+                to_char(v_old.trigger_date, 'YYYY-MM'), p_voided_obligation_id;
+        END IF;
+        IF v_same_entity AND p_new_obligation_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.accounting_closed_months WHERE month = v_new_month) THEN
+            RAISE EXCEPTION 'Cannot reallocate allocations into closed accounting month (%) for obligation %',
+                to_char(v_new.trigger_date, 'YYYY-MM'), p_new_obligation_id;
+        END IF;
+    END IF;
+
     FOR v_allocation IN
         SELECT *
         FROM public.payment_allocations
@@ -179,6 +228,40 @@ BEGIN
         ORDER BY allocated_at, id
         FOR UPDATE
     LOOP
+        SELECT *
+        INTO STRICT v_tx
+        FROM public.transactions
+        WHERE id = v_allocation.payment_transaction_id;
+
+        IF v_tx.entity_id IS NULL THEN
+            RAISE EXCEPTION 'Cannot derive credit owner from source transaction % (null entity_id)', v_tx.id;
+        END IF;
+
+        IF v_tx.type = 'income' AND COALESCE(v_tx.entity_type, 'doctor') = 'doctor' THEN
+            v_credit_entity_type := 'doctor';
+            v_credit_direction := 'receivable';
+            v_credit_entity_id := public.resolve_allocation_canonical_entity_id('doctor', v_tx.entity_id);
+        ELSIF v_tx.type = 'expense' AND COALESCE(v_tx.entity_type, 'supplier') IN ('supplier', 'external_lab') THEN
+            v_credit_entity_type := 'external_lab';
+            v_credit_direction := 'payable';
+            v_credit_entity_id := v_tx.entity_id;
+        ELSIF v_tx.type = 'expense' AND v_tx.entity_type = 'designer' THEN
+            v_credit_entity_type := 'designer';
+            v_credit_direction := 'payable';
+            v_credit_entity_id := v_tx.entity_id;
+        ELSE
+            RAISE EXCEPTION 'Cannot derive credit owner from source transaction % (type %, entity_type %)',
+                v_tx.id, v_tx.type, v_tx.entity_type;
+        END IF;
+
+        v_tx_matches_old := (
+            v_credit_entity_type = v_old.entity_type
+            AND v_credit_direction = v_old.direction
+            AND public.resolve_allocation_canonical_entity_id(v_credit_entity_type, v_credit_entity_id)
+                IS NOT DISTINCT FROM public.resolve_allocation_canonical_entity_id(v_old.entity_type, v_old.entity_id)
+        );
+        v_tx_matches_new := (p_new_obligation_id IS NOT NULL AND v_same_entity AND v_tx_matches_old);
+
         v_amount := v_allocation.allocated_amount;
         v_excess := v_amount;
 
@@ -193,7 +276,7 @@ BEGIN
         SET allocated_amount = GREATEST(0, allocated_amount - v_amount)
         WHERE id = p_voided_obligation_id;
 
-        IF p_new_obligation_id IS NOT NULL AND v_same_entity THEN
+        IF v_tx_matches_new THEN
             SELECT *
             INTO v_new
             FROM public.financial_obligations
@@ -288,8 +371,8 @@ BEGIN
                 metadata
             )
             VALUES (
-                v_old.entity_type,
-                v_old.entity_id,
+                v_credit_entity_type,
+                v_credit_entity_id,
                 v_excess,
                 v_excess,
                 'correction_excess',
@@ -302,17 +385,20 @@ BEGIN
                         FROM claim_apply_private.guard
                         WHERE xid = pg_current_xact_id_if_assigned()
                           AND order_id = v_old.order_id
-                          AND lab_id = v_old.entity_id
-                          AND v_old.entity_type = 'external_lab'
+                          AND lab_id = v_credit_entity_id
+                          AND v_credit_entity_type = 'external_lab'
                     ) THEN 'review'
                     ELSE 'active'
                 END,
                 p_changed_by,
-                jsonb_build_object(
+                jsonb_strip_nulls(jsonb_build_object(
                     'voidedObligationId', p_voided_obligation_id,
-                    'newObligationId', CASE WHEN v_same_entity THEN p_new_obligation_id ELSE NULL END,
-                    'crossEntitySkippedObligationId', CASE WHEN p_new_obligation_id IS NOT NULL AND NOT v_same_entity THEN p_new_obligation_id ELSE NULL END
-                )
+                    'voidedObligationEntityId', v_old.entity_id,
+                    'derivedPayerEntityId', v_credit_entity_id,
+                    'legacySourceMismatch', CASE WHEN NOT v_tx_matches_old THEN TRUE ELSE NULL END,
+                    'newObligationId', CASE WHEN v_tx_matches_new THEN p_new_obligation_id ELSE NULL END,
+                    'crossEntitySkippedObligationId', CASE WHEN p_new_obligation_id IS NOT NULL AND NOT v_tx_matches_new THEN p_new_obligation_id ELSE NULL END
+                ))
             )
             RETURNING id INTO v_credit_id;
 
@@ -333,10 +419,12 @@ BEGIN
                 v_credit_id,
                 v_allocation.payment_transaction_id,
                 p_voided_obligation_id,
-                v_old.entity_type,
-                v_old.entity_id,
+                v_credit_entity_type,
+                v_credit_entity_id,
                 v_excess,
                 CASE
+                    WHEN NOT v_tx_matches_old
+                        THEN 'returned to source transaction payer after legacy cross-entity mismatch'
                     WHEN p_new_obligation_id IS NOT NULL AND NOT v_same_entity
                         THEN 'returned to original entity credit after cross-entity obligation move'
                     ELSE 'excess from atomic obligation replacement'
@@ -344,7 +432,28 @@ BEGIN
                 p_changed_by,
                 jsonb_build_object('voidedAllocationId', v_allocation.id)
             );
+
+            v_recipients := v_recipients || jsonb_build_array(jsonb_build_object(
+                'entity_type', v_credit_entity_type,
+                'entity_id', v_credit_entity_id,
+                'direction', v_credit_direction
+            ));
         END IF;
+    END LOOP;
+
+    FOR v_recip IN
+        SELECT DISTINCT
+            x->>'entity_type' AS entity_type,
+            (x->>'entity_id')::uuid AS entity_id,
+            x->>'direction' AS direction
+        FROM jsonb_array_elements(v_recipients) x
+    LOOP
+        PERFORM public.apply_entity_credits_fifo(
+            v_recip.entity_type,
+            v_recip.entity_id,
+            v_recip.direction,
+            p_changed_by
+        );
     END LOOP;
 
     PERFORM public.apply_entity_credits_fifo(
@@ -383,6 +492,8 @@ DECLARE
     v_new_id UUID;
     v_due_date DATE;
     v_reallocation_target_id UUID;
+    v_old_month DATE;
+    v_new_month DATE;
 BEGIN
     IF EXISTS (
         SELECT 1
@@ -421,6 +532,62 @@ BEGIN
        AND v_existing.gross_amount = p_gross_amount
        AND v_existing.trigger_status IS NOT DISTINCT FROM p_trigger_status THEN
         RETURN;
+    END IF;
+
+    IF NOT FOUND AND (p_entity_id IS NULL OR p_gross_amount IS NULL OR p_gross_amount < 0) THEN
+        RETURN;
+    END IF;
+
+    LOCK TABLE public.accounting_closed_months IN SHARE MODE;
+    IF FOUND THEN
+        v_old_month := date_trunc('month', v_existing.trigger_date)::date;
+    END IF;
+    IF p_entity_id IS NOT NULL AND p_gross_amount IS NOT NULL AND p_gross_amount >= 0 AND p_trigger_date IS NOT NULL THEN
+        v_new_month := date_trunc('month', p_trigger_date)::date;
+    END IF;
+
+    IF FOUND AND v_existing.entity_type = 'external_lab'
+       AND p_entity_type = 'external_lab' AND p_entity_id IS NOT NULL AND v_new_month IS NOT NULL THEN
+        IF (p_entity_id, v_new_month) < (v_existing.entity_id, v_old_month) THEN
+            PERFORM public.lock_lab_month(p_entity_id, v_new_month);
+            PERFORM public.lock_lab_month(v_existing.entity_id, v_old_month);
+        ELSE
+            PERFORM public.lock_lab_month(v_existing.entity_id, v_old_month);
+            IF (p_entity_id, v_new_month) IS DISTINCT FROM (v_existing.entity_id, v_old_month) THEN
+                PERFORM public.lock_lab_month(p_entity_id, v_new_month);
+            END IF;
+        END IF;
+    ELSE
+        IF FOUND AND v_existing.entity_type = 'external_lab' THEN
+            PERFORM public.lock_lab_month(v_existing.entity_id, v_old_month);
+        END IF;
+        IF p_entity_type = 'external_lab' AND p_entity_id IS NOT NULL AND v_new_month IS NOT NULL THEN
+            PERFORM public.lock_lab_month(p_entity_id, v_new_month);
+        END IF;
+    END IF;
+
+    IF FOUND THEN
+        IF v_existing.entity_type = 'external_lab' THEN
+            IF public.lab_month_locked(v_existing.entity_id, v_old_month) THEN
+                RAISE EXCEPTION 'Lab accounting month is closed (%) for existing obligation %',
+                    to_char(v_existing.trigger_date, 'YYYY-MM'), v_existing.id;
+            END IF;
+        ELSIF EXISTS (SELECT 1 FROM public.accounting_closed_months WHERE month = v_old_month) THEN
+            RAISE EXCEPTION 'Accounting month is closed (%) for existing obligation %',
+                to_char(v_existing.trigger_date, 'YYYY-MM'), v_existing.id;
+        END IF;
+    END IF;
+
+    IF p_entity_id IS NOT NULL AND p_gross_amount IS NOT NULL AND p_gross_amount >= 0 AND p_trigger_date IS NOT NULL THEN
+        IF p_entity_type = 'external_lab' THEN
+            IF public.lab_month_locked(p_entity_id, v_new_month) THEN
+                RAISE EXCEPTION 'Lab accounting month is closed (%) for target obligation',
+                    to_char(p_trigger_date, 'YYYY-MM');
+            END IF;
+        ELSIF EXISTS (SELECT 1 FROM public.accounting_closed_months WHERE month = v_new_month) THEN
+            RAISE EXCEPTION 'Accounting month is closed (%) for target obligation',
+                to_char(p_trigger_date, 'YYYY-MM');
+        END IF;
     END IF;
 
     IF FOUND THEN
