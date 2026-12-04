@@ -23,7 +23,7 @@ export interface CaseOrder {
     remaining: number;
     payable_id: string | null;
     payable_remaining: number;
-    payment_ids: string[];
+    payment_allocations: { payment_id: string; amount: number }[];
     locked: boolean;
     flagged: boolean | null;
     note: string | null;
@@ -51,6 +51,26 @@ export interface CaseReconciliation {
 export type CaseAction = 'flag_unpaid' | 'allocate' | 'cost';
 export type CaseScope = { labId: string; month: string; history: boolean };
 export type CaseRequest = { order: string; kind: CaseAction; payment: string | null; amount: number | null };
+export type LabPaymentReconciliationItem = {
+    paymentId: string;
+    paymentDate: string;
+    obligationId: string;
+    orderId: string;
+    caseId: string;
+    amount: number;
+    creditId: string | null;
+};
+
+export async function previewLabPaymentReconciliation(labId: string): Promise<LabPaymentReconciliationItem[]> {
+    const { data, error } = await supabase.rpc('preview_lab_payment_reconciliation', { p_lab: labId });
+    if (error) throw error;
+    return data;
+}
+
+export async function applyLabPaymentReconciliation(labId: string, plan: LabPaymentReconciliationItem[]) {
+    const { error } = await supabase.rpc('apply_lab_payment_reconciliation', { p_lab: labId, p_expected: plan });
+    if (error) throw error;
+}
 export interface CaseActionPreview {
     caseId: string;
     oldLab: number | null;

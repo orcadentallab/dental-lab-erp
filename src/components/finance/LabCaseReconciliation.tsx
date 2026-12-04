@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { piasters } from '../../lib/claimImport/model';
 import {
-    applyCaseAction, loadCaseReconciliation, previewCaseAction,
+    applyCaseAction, applyLabPaymentReconciliation, loadCaseReconciliation, previewCaseAction, previewLabPaymentReconciliation,
+    type LabPaymentReconciliationItem,
     type CaseAction, type CaseActionPreview, type CaseOrder, type CaseReconciliation, type CaseRequest, type CaseScope,
 } from '../../services/supabase/labCaseReconciliation';
 import { ClaimsAlertBanner, ClaimsBadge, ClaimsLoadingState, ClaimsMetricTile } from './claimsUi';
@@ -30,6 +31,7 @@ export default function LabCaseReconciliation({ scope, lab, onChanged }: {
         request: CaseRequest; preview: CaseActionPreview; key: string; reason: string;
     }>();
     const [busy,setBusy] = useState(false);
+    const [paymentPlan,setPaymentPlan] = useState<LabPaymentReconciliationItem[]>();
 
     const {labId,month,history}=scope;
     useEffect(() => {
@@ -87,11 +89,35 @@ export default function LabCaseReconciliation({ scope, lab, onChanged }: {
         }
     }
 
+    async function reconcilePayments(plan?: LabPaymentReconciliationItem[]) {
+        if (busy) return;
+        setBusy(true);
+        setError('');
+        setFeedback('');
+        try {
+            if (plan) {
+                await applyLabPaymentReconciliation(labId, plan);
+                setPaymentPlan(undefined);
+                setFeedback('تم تخصيص الدفعات وتسجيلها في سجل المراجعة.');
+                onChanged();
+                setData(await loadCaseReconciliation(scope));
+            } else {
+                setChange(undefined);
+                setConfirmation(undefined);
+                setPaymentPlan(await previewLabPaymentReconciliation(labId));
+            }
+        } catch (error) {
+            setPaymentPlan(undefined);
+            setError(errorMessage(error));
+        } finally {
+            setBusy(false);
+        }
+    }
+
     if (!data) return error ? <ClaimsAlertBanner tone="error" message={error} /> : <ClaimsLoadingState message="جارٍ تحميل الحالات والدفعات…" />;
     if (data.useClaim) return <ClaimsAlertBanner tone="warning" message="تم رفع مطالبة لهذا الشهر. افتح المطالبة لمتابعة المراجعة." />;
     const payments = new Map(data.payments.map(payment => [payment.id,payment]));
-    const available=data.payments.filter(payment => payment.available>0);
-    const differences=(Math.round(data.orderTotal*100)-Math.round(data.paymentTotal*100))/100;
+    const available = data.payments.filter(payment => payment.available > 0);
 
     return <section className={claimsCardClass+' space-y-4'} aria-label={scope.history?'الحسابات قبل أكتوبر ٢٠٢٦':'مطابقة حالات المعمل'}>
         <div>
@@ -101,10 +127,29 @@ export default function LabCaseReconciliation({ scope, lab, onChanged }: {
         <dl className="grid grid-cols-2 gap-2 md:grid-cols-4">
             <ClaimsMetricTile label="إجمالي تكلفة الحالات" value={formatEgp(data.orderTotal)} tone="primary" />
             <ClaimsMetricTile label="الدفعات بتاريخ الفترة" value={formatEgp(data.paymentTotal)} tone="emerald" />
-            <ClaimsMetricTile label="الفرق بين التكلفة والدفعات" value={formatEgp(differences)} tone="amber" />
+            <ClaimsMetricTile label="المخصص للحالات المعروضة" value={formatEgp(data.allocatedTotal)} tone="emerald" />
             <ClaimsMetricTile label="المتبقي على الحالات" value={formatEgp(data.remainingTotal)} tone="amber" />
         </dl>
-        <p className="text-sm text-surface-700">المخصص لهذه الحالات من الدفعات {formatEgp(data.allocatedTotal)}</p>
+        <button type="button" className={claimsButtonSecondary} disabled={busy}
+            onClick={() => void reconcilePayments()}>معاينة تخصيص الدفعات المتاحة للمعمل</button>
+        {paymentPlan && <section className={claimsSubCardClass + ' space-y-2'} aria-label="معاينة تخصيص الدفعات">
+            {paymentPlan.length > 0 ? <>
+                <p className="text-sm font-semibold">
+                    {paymentPlan.length} تخصيص · {formatEgp(paymentPlan.reduce((total, item) => total + item.amount, 0))}
+                </p>
+                <ul className="max-h-60 space-y-1 overflow-y-auto text-sm">
+                    {paymentPlan.map(item => (
+                        <li key={`${item.paymentId}:${item.obligationId}:${item.creditId}`}>
+                            دفعة <bdi>{item.paymentDate}</bdi> · حالة <bdi>{item.caseId}</bdi> · {formatEgp(item.amount)}
+                        </li>
+                    ))}
+                </ul>
+                <button type="button" className={claimsButtonPrimary} disabled={busy}
+                    onClick={() => void reconcilePayments(paymentPlan)}>تأكيد التخصيص</button>
+            </> : <p className="text-sm">لا توجد دفعات متاحة للتخصيص التلقائي على مستحق مفتوح.</p>}
+            <button type="button" className={claimsButtonSecondary} disabled={busy}
+                onClick={() => setPaymentPlan(undefined)}>إغلاق المعاينة</button>
+        </section>}
         {error&&<ClaimsAlertBanner tone="error" message={error}/>}
         {feedback&&<ClaimsAlertBanner tone="success" message={feedback}/>}
         <div className="grid items-start gap-4 xl:grid-cols-[2fr_1fr]">
@@ -115,6 +160,7 @@ export default function LabCaseReconciliation({ scope, lab, onChanged }: {
                     const open=order.chargeable && order.remaining>0;
                     const active=change?.order.id===order.id;
                     function select(kind: CaseAction) {
+                        setPaymentPlan(undefined);
                         setChange({order,kind});
                         setConfirmation(undefined);
                         setError('');
@@ -134,8 +180,10 @@ export default function LabCaseReconciliation({ scope, lab, onChanged }: {
                             </div>
                         </div>
                         <p className="text-sm">التكلفة {formatEgp(order.lab_cost)} · المدفوع {formatEgp(order.paid)} · المتبقي {formatEgp(order.chargeable?order.remaining:0)}</p>
-                        {order.payment_ids.length>0&&<ul className="text-xs text-surface-600">
-                            {order.payment_ids.map(id => <li key={id}>دفعة <bdi>{payments.get(id)?.date ?? id}</bdi>{payments.has(id) && ' · '+formatEgp(payments.get(id)?.amount)}</li>)}
+                        {!!order.payment_allocations?.length&&<ul className="text-xs text-surface-600">
+                            {order.payment_allocations.map(item => <li key={item.payment_id}>
+                                مخصص من دفعة <bdi>{payments.get(item.payment_id)?.date ?? item.payment_id}</bdi> · {formatEgp(item.amount)}
+                            </li>)}
                         </ul>}
                         {order.flagged && order.note && <p className="text-sm text-surface-600">{order.note}</p>}
                         {!order.locked&&<div className="flex flex-wrap gap-2">
