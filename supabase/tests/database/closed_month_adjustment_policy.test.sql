@@ -1,6 +1,6 @@
 BEGIN;
 SET LOCAL search_path = public, extensions;
-SELECT plan(8);
+SELECT plan(10);
 
 INSERT INTO public.doctors (id, name, phone, address, doctor_code, representative_name)
 VALUES ('eac00000-0000-4000-8000-000000000001', 'Closed-month fixture', '01000000000', 'QA', 'ADJ-QA', 'QA');
@@ -72,6 +72,42 @@ SELECT throws_ok($$SELECT public.lab_month_action('eac00000-0000-4000-8000-00000
           (SELECT date_trunc('month', today)::date FROM periods), gen_random_uuid(), 'close', 'Fixture', '{}'::jsonb)$$,
           'P0001', 'Claim decisions differ from system order costs. Apply or correct them before closing.',
           'Month close rejects a reviewed claim with a cost mismatch');
+
+-- 9. Deferred lab reconciliation stays suppressed when creating supplier credit adjustment
+INSERT INTO public.transactions (id, entity_id, entity_type, type, amount, date, category, status, is_approved, description)
+SELECT 'eac00000-0000-4000-8000-000000000012', 'eac00000-0000-4000-8000-000000000002',
+       'supplier', 'expense', 120, today, 'supplier_payment', 'approved', TRUE, 'Unrelated Lab Payment' FROM periods;
+SET CONSTRAINTS ALL IMMEDIATE;
+
+SELECT set_config('orca.suppress_lab_auto_reconcile', '1', TRUE);
+INSERT INTO public.orders (id, case_id, doctor_id, supplier_id, patient_name, items, total_price, cost, lab_cost,
+                           shade, status, production_status, delivery_date, actual_delivery_date)
+SELECT 'eac00000-0000-4000-8000-000000000011', 'ADJ-QA-LAB-OPEN', 'eac00000-0000-4000-8000-000000000001',
+       'eac00000-0000-4000-8000-000000000002', 'Unrelated Lab Case', '[]', 0, 120, 120, 'A1',
+       'Delivered', 'final_delivered', today, today FROM periods;
+
+INSERT INTO public.adjustments (id, entity_id, entity_type, type, amount, date, reason)
+SELECT 'eac00000-0000-4000-8000-000000000013', 'eac00000-0000-4000-8000-000000000002',
+       'supplier', 'credit', 75, today, 'Suppressed supplier credit' FROM periods;
+SET CONSTRAINTS ALL IMMEDIATE;
+SELECT set_config('orca.suppress_lab_auto_reconcile', '0', TRUE);
+
+SELECT is(
+    (SELECT allocated_amount FROM public.financial_obligations
+     WHERE order_id = 'eac00000-0000-4000-8000-000000000011' AND entity_type = 'external_lab' AND status <> 'void'),
+    0::numeric,
+    'Suppressing lab auto-reconcile keeps unrelated open lab obligation unallocated'
+);
+
+-- 10. Held supplier payment in_review has 0 available cash
+INSERT INTO public.financial_exception_reviews (transaction_id, review_type, status, amount, entity_type, entity_id)
+VALUES ('eac00000-0000-4000-8000-000000000012', 'supplier_overpayment', 'in_review', 120, 'external_lab', 'eac00000-0000-4000-8000-000000000002');
+
+SELECT is(
+    claim_apply_private.lab_payment_available('eac00000-0000-4000-8000-000000000012', 120),
+    0::numeric,
+    'Held supplier payment in_review reports 0 available cash'
+);
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -102,7 +102,13 @@ DECLARE
     v_total NUMERIC;
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM public.adjustments)
-       AND NOT EXISTS (SELECT 1 FROM public.suppliers) THEN
+       AND NOT EXISTS (SELECT 1 FROM public.suppliers)
+       AND NOT EXISTS (SELECT 1 FROM public.doctors)
+       AND NOT EXISTS (SELECT 1 FROM public.orders)
+       AND NOT EXISTS (SELECT 1 FROM public.transactions)
+       AND NOT EXISTS (SELECT 1 FROM public.financial_obligations)
+       AND NOT EXISTS (SELECT 1 FROM public.payment_allocations)
+       AND NOT EXISTS (SELECT 1 FROM public.account_credits) THEN
         RETURN;
     END IF;
 
@@ -132,6 +138,7 @@ BEGIN
         -- Create the normal representations. Apply only the fixed credit/target pairs below.
         PERFORM set_config('orca.applying_adjustment_credits', '1', TRUE);
         PERFORM set_config('orca.doctor_fifo_reconciling', '1', TRUE);
+        PERFORM set_config('orca.suppress_lab_auto_reconcile', '1', TRUE);
         FOR v_adj IN
             SELECT a.* FROM public.adjustments a JOIN manifest_inputs m ON m.id = a.id
             WHERE a.id <> v_ab ORDER BY a.date, a.created_at, a.id
@@ -201,17 +208,11 @@ BEGIN
                     RAISE EXCEPTION 'Historical payment credit % is missing or insufficient', v_row.credit_id;
                 END IF;
             ELSE
-                IF EXISTS (SELECT 1 FROM public.lab_claim_payment_links WHERE payment_id = v_row.payment_id)
-                   OR v_row.amount > (
-                       SELECT t.amount
-                           - COALESCE((SELECT sum(p.allocated_amount) FROM public.payment_allocations p
-                                       WHERE p.payment_transaction_id = t.id AND p.status = 'active'), 0)
-                           - COALESCE((SELECT sum(CASE WHEN c.status = 'refunded' THEN c.amount ELSE c.remaining_amount END)
-                                       FROM public.account_credits c WHERE c.source_transaction_id = t.id
-                                       AND c.status IN ('active', 'review', 'refunded')), 0)
-                       FROM public.transactions t WHERE t.id = v_row.payment_id
-                   ) THEN
-                    RAISE EXCEPTION 'EZ Lab payment is linked or has insufficient available cash';
+                IF v_row.amount > (
+                    SELECT claim_apply_private.lab_payment_available(t.id, t.amount)
+                    FROM public.transactions t WHERE t.id = v_row.payment_id
+                ) THEN
+                    RAISE EXCEPTION 'EZ Lab payment is linked, held in review, or has insufficient available cash';
                 END IF;
             END IF;
 
@@ -237,6 +238,7 @@ BEGIN
     END IF;
 
     PERFORM set_config('orca.doctor_fifo_reconciling', '0', TRUE);
+    SET CONSTRAINTS ALL IMMEDIATE;
 
     -- Recheck the complete approved result, including on an immediate replay.
     IF EXISTS (
