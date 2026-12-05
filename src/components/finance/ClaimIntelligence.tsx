@@ -269,7 +269,12 @@ export default function ClaimIntelligence({
                                                         {' · '}الأسنان {candidate.teeth?.join('، ')||'—'} · {formatEgp(candidate.cost)}
                                                     </p>
                                                     <p className="text-xs">المعمل {candidate.sameLab?'مطابق':'يحتاج مراجعة'} · {candidate.status??'—'} {candidate.issue&&candidate.issue!=='none'?candidate.issue:''}</p>
-                                                    <p className="text-xs">تاريخ المطالبة <bdi>{candidate.sourceDate??'—'}</bdi> · تاريخ أوركا <bdi>{candidate.orderDate??'—'}</bdi></p>
+                                                    <p className="text-xs">
+                                                        تاريخ المطالبة <bdi>{candidate.sourceDate ?? '—'}</bdi> ·{' '}
+                                                        {candidate.delivered === false
+                                                            ? <ClaimsBadge tone="red">التسليم غير مسجل</ClaimsBadge>
+                                                            : <>تاريخ التسليم <bdi>{candidate.orderDate ?? '—'}</bdi></>}
+                                                    </p>
                                                     {(!candidate.sameLab || (candidate.sheetLabId && candidate.sheetLabId!==candidate.labId)) &&
                                                         <p className="break-all text-xs text-red-800">معمل المطالبة {candidate.claimLabId??claim.lab_id} · معمل الأوردر {candidate.labId??'غير مسجل'} · معمل مرجع الشيت {candidate.sheetLabId??'—'}</p>}
                                                     <details className="text-xs">

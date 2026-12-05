@@ -16,12 +16,13 @@ export const suggestionReasons: Record<string, string> = {
 
 export const suggestionWarnings: Record<string, string> = {
     missing_order: 'بند بدون أوردر مرشح',
+    order_not_delivered: 'تسليم الأوردر غير مسجل',
     different_lab: 'الأوردر عند معمل آخر',
     missing_lab:'المعمل غير مسجل على الأوردر',
     redo:'الأوردر إعادة شغل',
     cancelled:'الأوردر ملغى',
     written_price_difference:'المبلغ المكتوب لا يساوي العدد × سعر الوحدة',
-    source_date_needs_review: 'تاريخ البند بعيد عن تاريخ تسليم الأوردر؛ راجع التاريخ المقروء',
+    source_date_needs_review: 'تاريخ البند بعيد عن تاريخ الأوردر المستخدم في الترشيح. راجع التاريخ المقروء.',
     different_units:'عدد الوحدات مختلف',
     different_teeth:'الأسنان مختلفة',
     different_service:'الخدمة مختلفة',

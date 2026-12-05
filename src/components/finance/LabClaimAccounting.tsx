@@ -456,8 +456,10 @@ export default function LabClaimAccounting({
     const priorUnknown = olderMonths.some(([month]) => monthLocks?.get(month) === undefined);
     const sequenceMessage = priorOpen ? `إقفال ${formatMonthAr(priorOpen[0])} أولًا` : '';
     const mismatchBlock = costMismatches === undefined || costMismatches.length > 0;
+    const hasUndelivered = costMismatches?.some(item => item.reason === 'order_not_delivered');
     const closeReady = missing.length === 0 && !priorOpen && !priorUnknown && !mismatchBlock;
     const verdict = statement.locked ? 'الشهر مقفول'
+        : hasUndelivered ? 'فيه أوردرات تسليمها غير مسجل'
         : costMismatches?.length ? `قرارات مختلفة عن تكلفة السيستم (${costMismatches.length})`
         : costMismatches === undefined ? 'تعذر التحقق من مطابقة القرارات لتكلفة السيستم'
         : missing.length || sequenceMessage ? `ناقص: ${[...missing, sequenceMessage].filter(Boolean).join('، ')}`
@@ -1227,11 +1229,13 @@ export default function LabClaimAccounting({
                             <p className="text-sm text-surface-700">الإقفال يؤكد المستحق بعد مراجعة مطالبة الشهر. السداد مستقل عن الإقفال.</p>
                             {!statement.locked && costMismatches && costMismatches.length > 0 && (
                                 <div className="space-y-1 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900" role="alert">
-                                    <strong>قرارات مختلفة عن تكلفة السيستم ({costMismatches.length})</strong>
+                                    <strong>{hasUndelivered ? 'بنود تحتاج مراجعة قبل الإقفال' : 'قرارات مختلفة عن تكلفة السيستم'} ({costMismatches.length})</strong>
                                     <ul className="space-y-1 text-xs">
                                         {costMismatches.map((item) => (
                                             <li key={item.lineId}>
-                                                بند {item.lineNo}{item.lineCount && item.lineCount > 1 ? ` (${item.lineCount} بنود)` : ''} · {item.patient || '—'} · <bdi>{item.caseId || 'غير مربوط'}</bdi> · القرار {formatEgp(item.decided)} · السيستم {item.reason === 'unlinked' ? 'غير مربوط' : formatEgp(item.system)}
+                                                بند {item.lineNo}{item.lineCount && item.lineCount > 1 ? ` (${item.lineCount} بنود)` : ''} · {item.patient || '—'} · <bdi>{item.caseId || 'غير مربوط'}</bdi> ·{' '}
+                                                {item.reason === 'order_not_delivered' ? 'التسليم غير مسجل'
+                                                    : <>القرار {formatEgp(item.decided)} · السيستم {item.reason === 'unlinked' ? 'غير مربوط' : formatEgp(item.system)}</>}
                                             </li>
                                         ))}
                                     </ul>

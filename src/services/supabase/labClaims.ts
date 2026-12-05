@@ -52,13 +52,14 @@ export interface ClaimLineText {
 
 export type ClaimLinkException = {
     line_id: string;
-    reason: 'duplicate_serial' | 'identity_conflict' | 'equal_amount_without_verified_identity';
+    reason: 'duplicate_serial' | 'identity_conflict' | 'equal_amount_without_verified_identity' | 'order_not_delivered';
 };
 
 export interface ClaimSuggestionCandidate {
     orderId:string; caseId:string; score:number; sameLab:boolean; amountDifference:number|null; reasons:string[]; serviceNameDiffers?:boolean;
     patient?:string; orderDate?:string; sourceDate?:string|null; labId?:string|null; claimLabId?:string;
     sheetLabId?:string|null; status?:string; issue?:string; units?:number|null; teeth?:string[]; services?:string[]; cost?:number|null;
+    delivered?: boolean;
 }
 export interface ClaimSuggestionLine {
     lineId:string; lineNo:number; confidence:'high'|'medium'|'low'|'none';

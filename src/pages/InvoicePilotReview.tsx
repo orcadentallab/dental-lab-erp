@@ -15,7 +15,7 @@ import {
     Receipt,
     Search,
 } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { db, type Order, type Supplier } from '../services/db';
 import { getOrder, getOrders, getOrdersByIds, getRedoOrdersByOriginalIds } from '../services/supabase/orders';
 import {
@@ -134,6 +134,7 @@ const reasonLabels: Record<string, string> = {
 };
 
 const linkExceptionLabels: Record<ClaimLinkException['reason'], string> = {
+    order_not_delivered: 'تسليم الأوردر غير مسجل في السيستم. لو الحالة اتسلّمت، سجل التسليم على الأوردر. لو لسه، ارفض مبلغ البند أو سيبه للمراجعة.',
     duplicate_serial: 'رقم الشيت مكرر داخل المطالبة.',
     identity_conflict: 'بيانات الحالة لا تطابق الأوردر المسجل بهذا الرقم.',
     equal_amount_without_verified_identity: 'المبلغ مكرر وهوية الحالة تحتاج تأكيد.',
@@ -580,6 +581,7 @@ function ClaimReview({
             if (isFreeModify(line)) return saved.get(line.id)?.details.noCharge ? 0 : null;
             const decision = saved.get(line.id);
             if (decision?.decided_amount === 0) return 0;
+            if (linkExceptions.get(line.id)?.includes('order_not_delivered')) return null;
             if (equalCostLinks.has(line.id) && (!decision || decision.details.confirmedExactMatch ||
                 (decision.decision === 'query' && decision.reason === 'تم تغيير الربط؛ راجع المبلغ المقبول مرة أخرى'))) return line.claimed_amount;
             if (conflicts.has(line.id)) return null;
@@ -630,6 +632,8 @@ function ClaimReview({
                 manualReview: linkExceptions.has(line.id),
                 hasNoMatch: suggestions?.generation != null && !suggestion?.candidates.length && !line.raw_text.candidates?.length,
                 equalCost: equalCostLinks.has(line.id),
+                undelivered: linkExceptions.get(line.id)?.includes('order_not_delivered') ||
+                    (!line.matched_order_id && suggestion?.candidates[0]?.delivered === false),
             });
             statusCounts.set(status, (statusCounts.get(status) ?? 0) + 1);
             return [line.id, status] as const;
@@ -1245,7 +1249,8 @@ function ClaimReview({
                 </nav>
 
                 <div ref={lineDetailRef} tabIndex={-1} className="min-w-0 scroll-mt-16 space-y-4">
-                    {active && !equalCostLinks.has(active.id) && !saved.has(active.id) && linkExceptions.get(active.id)?.map(reason=>(
+                    {active && !equalCostLinks.has(active.id) && linkExceptions.get(active.id)?.filter(reason =>
+                        reason !== 'order_not_delivered' && !saved.has(active.id)).map(reason=>(
                         <ClaimsAlertBanner key={reason} tone="warning" message={linkExceptionLabels[reason]} />
                     ))}
                     {active?.raw_text.voidAtSource && <>
@@ -1271,6 +1276,7 @@ function ClaimReview({
                             suggestionsBusy={suggestionsBusy}
                             suggestionsError={Boolean(suggestionsError)}
                             equalCostLink={equalCostLinks.has(active.id)}
+                            linkedDeliveryBlocked={linkExceptions.get(active.id)?.includes('order_not_delivered') ?? false}
                             exact={exactLineIds.has(active.id) && !equalCostLinks.has(active.id)}
                             onExact={()=>void inspectExactMatches(active.id)}
                             latest={saved.get(active.id)}
@@ -1278,6 +1284,10 @@ function ClaimReview({
                             canAdvance={canAdvance}
                             conflict={conflicts.has(active.id) && !equalCostLinks.has(active.id)}
                             labName={labName}
+                            onDeliveryRecheck={() => void run(async () => {
+                                await queueSuggestions(() => monthLocked || claim.status === 'reviewed'
+                                    ? readClaimSuggestions(claimId) : refreshClaimMatches(claimId));
+                            }, 'تم تحديث بيانات التسليم')}
                             onFinancialChanged={async () => {
                                 setLinkedOrderCosts(new Map());
                                 retryOrderCosts();
@@ -1484,6 +1494,21 @@ function DatedClaimOrders({ lab_id, period }: Pick<Claim, 'lab_id' | 'period'>) 
     );
 }
 
+function ClaimOrderDelivery({ order }: { order: Order }) {
+    if (order.productionStatus !== 'final_delivered') {
+        return (
+            <>
+                <ClaimsBadge tone="red">التسليم غير مسجل</ClaimsBadge>
+                {order.deliveryDate && <> · الموعد المخطط <bdi>{order.deliveryDate}</bdi></>}
+            </>
+        );
+    }
+
+    if (order.actualDeliveryDate) return <>التسليم الفعلي <bdi>{order.actualDeliveryDate}</bdi></>;
+    if (order.accountingDeliveryDate) return <>تاريخ التسليم المحاسبي <bdi>{order.accountingDeliveryDate}</bdi></>;
+    return <>التسليم مسجل · التاريخ غير مسجل</>;
+}
+
 function LineReview({
     line,
     claim,
@@ -1493,6 +1518,7 @@ function LineReview({
     suggestionsError,
     exact,
     equalCostLink,
+    linkedDeliveryBlocked,
     onExact,
     file,
     latest,
@@ -1504,6 +1530,7 @@ function LineReview({
     onLink,
     linkLocked,
     onFinancialChanged,
+    onDeliveryRecheck,
 }: {
     line: ClaimLine;
     claim: Claim;
@@ -1513,6 +1540,7 @@ function LineReview({
     suggestionsError: boolean;
     exact: boolean;
     equalCostLink: boolean;
+    linkedDeliveryBlocked: boolean;
     onExact: () => void;
     file?: ClaimFile;
     latest?: ClaimDecision;
@@ -1525,6 +1553,7 @@ function LineReview({
     onLink: (orderId: string | null, confirmedLab?: {id:string|null}) => Promise<boolean>;
     linkLocked: boolean;
     onFinancialChanged: () => Promise<void>;
+    onDeliveryRecheck: () => void;
 }) {
     const legacyCandidates = line.raw_text.candidates ?? [];
     const autoCandidates = suggestion?.candidates ?? [];
@@ -1633,6 +1662,8 @@ function LineReview({
             : '';
     const isOtherLab = selected && selected.supplierId !== claim.lab_id;
     const linkedOrder=[...orders,...resultOrders].find(order=>order.id===line.matched_order_id);
+    const deliveryBlocked = linkedDeliveryBlocked || Boolean(selected && selected.productionStatus !== 'final_delivered');
+    const orderToCheck = linkedDeliveryBlocked ? line.matched_order_id : selected?.id;
     const recordedLab = (id: string | null | undefined) => id ? labName(id) : 'بدون معمل خارجي مسجّل';
     const systemCost = effectiveOrderLabCost(selected, orderAdjustment(selected));
 
@@ -1651,8 +1682,10 @@ function LineReview({
     const costDifference = claimOrderCostDifference(systemCost, line.claimed_amount);
     const comparable = costDifference !== null;
     const hasDifference = comparable && costDifference !== 0;
-    const saveDisabled = busy || Boolean(latest?.details.applyId) || (Boolean(selected) && !adjustmentsReady);
-    const defaultAcceptance=equalCostLink && type==='accept' && !action && orderId===line.matched_order_id;
+    const positiveDecision = type === 'accept' ? (line.claimed_amount ?? 0) > 0 : type === 'adjust' && Number(amount) > 0;
+    const saveDisabled = busy || Boolean(latest?.details.applyId) || (Boolean(selected) && !adjustmentsReady) ||
+        (positiveDecision && (deliveryBlocked || !selected));
+    const defaultAcceptance=equalCostLink && !deliveryBlocked && type==='accept' && !action && orderId===line.matched_order_id;
     const reviewCost=hasDifference || Boolean(problem || isOtherLab || conflict || zeroDraft || line.raw_text.writtenPriceDifference ||
         selected?.isRedo || (line.raw_text.service && /try\s*in|تراي|بروفة/i.test(line.raw_text.service)));
     const [related,setRelated]=useState<{forId:string;original?:Order;replacements:Order[]}>();
@@ -1757,7 +1790,7 @@ function LineReview({
                     </span>
                 </div>
                 <span className="mt-1.5 block text-xs text-surface-600">
-                    التسليم <bdi>{order.accountingDeliveryDate || order.actualDeliveryDate || order.deliveryDate || 'غير مسجل'}</bdi> ·{' '}
+                    <ClaimOrderDelivery order={order} /> ·{' '}
                     {order.items.map((item) => item.serviceType + ' (' + item.teethNumbers.join('، ') + ')').join(' · ') ||
                         'تفاصيل الخدمة غير متاحة'}
                 </span>
@@ -1779,22 +1812,23 @@ function LineReview({
         );
     }
 
-    const savedAmount = latest?.decided_amount ?? (defaultAcceptance ? line.claimed_amount : null);
+    const savedAmount = linkedDeliveryBlocked && (latest?.decided_amount ?? 0) > 0
+        ? null : latest?.decided_amount ?? (defaultAcceptance ? line.claimed_amount : null);
     const savedDifference = line.claimed_amount != null && savedAmount != null ? line.claimed_amount - savedAmount : null;
-    const cleanLinkedAndDecided = Boolean(linkedOrder) && !conflict && !problem && !isOtherLab &&
+    const cleanLinkedAndDecided = Boolean(linkedOrder) && !deliveryBlocked && !conflict && !problem && !isOtherLab &&
         (equalCostLink || (Boolean(latest) && latest?.decision !== 'query' && !hasDifference));
 
     const candidateBody = (
         <div className="space-y-3">
             <div className="space-y-2" aria-label="الأوردرات المرشحة">
                 <div className="flex flex-wrap items-center gap-2">
-                    <ClaimsBadge tone={exact || equalCostLink ? 'emerald' : autoCandidates.length ? 'amber' : 'slate'}>
-                        {exact || equalCostLink ? 'مطابق تماما' : autoCandidates.length || legacyCandidates.length ? 'يحتاج مراجعة'
+                    <ClaimsBadge tone={deliveryBlocked ? 'red' : exact || equalCostLink ? 'emerald' : autoCandidates.length ? 'amber' : 'slate'}>
+                        {deliveryBlocked ? 'التسليم غير مسجل' : exact || equalCostLink ? 'مطابق تماما' : autoCandidates.length || legacyCandidates.length ? 'يحتاج مراجعة'
                             : suggestionsBusy ? 'جارٍ التحقق من الترشيحات'
                             : suggestionsError ? 'تعذر تحميل الترشيحات'
                             : suggestion ? 'لا يوجد تطابق' : 'لا توجد ترشيحات محفوظة'}
                     </ClaimsBadge>
-                    {exact && (
+                    {exact && autoCandidates[0]?.delivered !== false && (
                         <button type="button" className={claimsButtonPrimary} disabled={busy || linkLocked} onClick={onExact}>
                             مطابق، اربط واقبل
                         </button>
@@ -1814,7 +1848,8 @@ function LineReview({
                     );
                     return order ? selectOrder(order, evidence) : (
                         <div key={candidate.orderId} className="rounded-xl border border-surface-200 p-3 text-sm">
-                            <bdi>{candidate.caseId}</bdi> · {candidate.patient} · <bdi>{candidate.orderDate}</bdi> · {formatEgp(candidate.cost)}
+                            <bdi>{candidate.caseId}</bdi> · {candidate.patient} · {formatEgp(candidate.cost)}
+                            {candidate.delivered === false && <div className="mt-1"><ClaimsBadge tone="red">التسليم غير مسجل</ClaimsBadge></div>}
                             {!candidate.sameLab && (
                                 <p className="text-red-800">
                                     معمل المطالبة {labName(claim.lab_id)} · معمل الأوردر {recordedLab(candidate.labId)}
@@ -1838,7 +1873,9 @@ function LineReview({
                         <Search className="h-4 w-4" /> بحث
                     </button>
                 </form>
-                {resultOrders.length > 0 && <div className="mt-2 space-y-2">{resultOrders.map(order => selectOrder(order))}</div>}
+                {resultOrders.length > 0 && <div className="mt-2 space-y-2">
+                    {resultOrders.map(order => selectOrder(orders.find(item => item.id === order.id) ?? order))}
+                </div>}
             </details>
         </div>
     );
@@ -1854,7 +1891,7 @@ function LineReview({
                                 {line.raw_text.patientName || 'اسم غير مقروء'}
                             </h2>
                             <ClaimsBadge tone="primary">بند {line.line_no}</ClaimsBadge>
-                            {comparable && !hasDifference && <ClaimsBadge tone="emerald">المبلغ مطابق</ClaimsBadge>}
+                            {comparable && !hasDifference && !deliveryBlocked && <ClaimsBadge tone="emerald">المبلغ مطابق</ClaimsBadge>}
                         </div>
                         <p className="mt-1 text-sm font-medium text-surface-700">
                             {line.raw_text.service || '—'} · {line.raw_text.units ?? '—'} وحدة
@@ -1906,6 +1943,22 @@ function LineReview({
                 {line.raw_text.sourceOrderReference&&<p className="text-xs text-surface-600">مرجع المعمل <bdi>{line.raw_text.sourceOrderReference}</bdi></p>}
                 {line.raw_text.sourceFlag && <ClaimsAlertBanner tone="warning" message={line.raw_text.sourceFlag} />}
                 {line.raw_text.sourceWarning && <ClaimsAlertBanner tone="warning" message={line.raw_text.sourceWarning} />}
+                {deliveryBlocked && (
+                    <div className="space-y-2">
+                        <ClaimsAlertBanner tone="error" message={linkExceptionLabels.order_not_delivered} />
+                        <div className="flex flex-wrap gap-2">
+                            {orderToCheck && (
+                                <Link className={claimsButtonSecondary}
+                                    to={`/orders?modal=edit&order=${orderToCheck}`}
+                                    target="_blank" rel="noopener">افتح الأوردر</Link>
+                            )}
+                            <button type="button" className={claimsButtonSecondary} disabled={busy} onClick={() => {
+                                setOrderLoadAttempt(attempt => attempt + 1);
+                                onDeliveryRecheck();
+                            }}>تحقق من التسليم</button>
+                        </div>
+                    </div>
+                )}
                 {conflict && (
                     <ClaimsAlertBanner
                         tone="warning"
@@ -1946,7 +1999,7 @@ function LineReview({
                     <span className="font-bold text-emerald-900">الأوردر المرتبط</span>
                     <p className="text-sm">
                         <bdi className="font-mono">{linkedOrder.caseId}</bdi> · {linkedOrder.patientName} ·
-                        {' '}<bdi>{linkedOrder.accountingDeliveryDate || linkedOrder.actualDeliveryDate || linkedOrder.deliveryDate || 'التاريخ غير مسجل'}</bdi> ·
+                        {' '}<ClaimOrderDelivery order={linkedOrder} /> ·
                         {' '}
                         {(() => {
                             const cost = effectiveOrderLabCost(linkedOrder, orderAdjustment(linkedOrder));
@@ -1960,7 +2013,7 @@ function LineReview({
                     {linkedOrder.supplierId !== claim.lab_id&&<p className="mt-1 text-sm font-bold text-red-800">
                         معمل المطالبة {labName(claim.lab_id)} · معمل الأوردر {recordedLab(linkedOrder.supplierId)}
                     </p>}
-                    {latest?.decided_amount == null&&!equalCostLink&&<p className="mt-1 text-sm text-surface-700">الخطوة التالية: اعتمد مبلغ البند من قرار المراجعة.</p>}
+                    {latest?.decided_amount == null && !equalCostLink && !linkedDeliveryBlocked && <p className="mt-1 text-sm text-surface-700">الخطوة التالية: اعتمد مبلغ البند من قرار المراجعة.</p>}
                 </div>}
                 {line.matched_order_id && !linkedOrder && !ordersError && (
                     <p className="text-sm">
@@ -2051,6 +2104,7 @@ function LineReview({
             {(() => {
                 const cleanMatchedNoDiff =
                     Boolean(linkedOrder) &&
+                    !deliveryBlocked &&
                     comparable &&
                     !hasDifference &&
                     !reviewCost &&
@@ -2064,7 +2118,7 @@ function LineReview({
                         <form className={claimsCardClass + ' space-y-4'} onSubmit={submit}>
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <h3 className="text-sm font-bold text-surface-900">قرار المراجعة</h3>
-                                {reviewCost&&systemCost!=null&&<button type="button" disabled={busy} className={claimsButtonSecondary}
+                                {reviewCost&&!deliveryBlocked&&systemCost!=null&&<button type="button" disabled={busy} className={claimsButtonSecondary}
                                     onClick={()=>{setType('adjust');setAction('');setAmount(String(systemCost));setReason('اعتماد تكلفة أوركا المسجلة');}}>
                                     اعتماد تكلفة أوركا للمراجعة
                                 </button>}
@@ -2170,7 +2224,7 @@ function LineReview({
                             lineId={line.id}
                             orderId={orderId}
                             reason={reason.trim() || (defaultAcceptance ? 'المبلغ مطابق لتكلفة المعمل' : '')}
-                            disabled={busy || !orderId || orderId!==line.matched_order_id || !adjustmentsReady}
+                            disabled={busy || !orderId || orderId!==line.matched_order_id || !adjustmentsReady || (positiveDecision && deliveryBlocked)}
                             conflict={conflict}
                             kind={
                                 type === 'query' || action === 'separate_work' || (!action && type !== 'reject' && !defaultAcceptance)

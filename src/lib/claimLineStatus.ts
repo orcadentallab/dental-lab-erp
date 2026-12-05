@@ -9,6 +9,7 @@ export const claimLineStatuses = {
     conflicting: { label: 'راجع التكرار', tone: 'red' },
     exact: { label: 'مطابق تمامًا · بانتظار الربط', tone: 'emerald' },
     manualReview: { label: 'مراجعة يدوية', tone: 'amber' },
+    undelivered: { label: 'التسليم غير مسجل', tone: 'red' },
     noMatch: { label: 'لا يوجد تطابق', tone: 'amber' },
     pending: { label: 'يحتاج مراجعة', tone: 'amber' },
     matched: { label: 'مطابق · المبلغ مقبول', tone: 'emerald' },
@@ -26,7 +27,7 @@ export function isClaimLineStatus(value: string): value is ClaimLineStatus {
 
 export function getClaimLineStatus({
     claimed, accepted, linked, voidAtSource, freeModification, noCharge, rejected,
-    conflict, exact, manualReview, hasNoMatch, equalCost,
+    conflict, exact, manualReview, hasNoMatch, equalCost, undelivered,
 }: {
     claimed: number | null;
     accepted: number | null;
@@ -40,10 +41,12 @@ export function getClaimLineStatus({
     manualReview: boolean;
     hasNoMatch: boolean;
     equalCost: boolean;
+    undelivered?: boolean;
 }): ClaimLineStatus {
     if (voidAtSource) return 'void';
     if (freeModification) return noCharge ? 'freeResolved' : 'freePending';
     if (rejected) return 'rejected';
+    if (undelivered) return 'undelivered';
     if (accepted !== null) {
         if (claimed !== null && accepted < claimed) return 'acceptedBelowClaim';
         if (claimed !== null && accepted > claimed) return 'acceptedAboveClaim';
