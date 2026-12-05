@@ -641,13 +641,20 @@ function ClaimReview({
         };
     }, [data, claim.lab_id, lab, suggestions]);
 
+    const advanceFrom = typeof activeId === 'object' ? activeId : null;
+    const selectedStatus = lineStatus && review?.statusCounts.get(lineStatus) ? lineStatus : '';
+    const statusFilter = advanceFrom ? lineStatus : selectedStatus;
+    useEffect(() => {
+        if (lineStatus && !selectedStatus && !advanceFrom) setLineStatus('');
+    }, [lineStatus, selectedStatus, advanceFrom]);
+
     const visible = useMemo(() => {
         if (!review) return [];
         const { lines, statusByLine, repeatedIds, accepted, differenceIds } = review;
         const query = search.trim();
         return lines.filter(line =>
             (!activeGroup.length || activeGroup.includes(line.id)) &&
-            (!lineStatus || statusByLine.get(line.id) === lineStatus) &&
+            (!statusFilter || statusByLine.get(line.id) === statusFilter) &&
             (!query ||
                 [line.raw_text.patientName, line.raw_text.externalReference, line.raw_text.service].some((value) =>
                     value?.includes(query),
@@ -658,9 +665,8 @@ function ClaimReview({
                 (filter === 'pending' && !line.raw_text.voidAtSource && accepted(line) === null) ||
                 (filter === 'differences' && differenceIds.has(line.id)) ||
                 (filter === 'reviewed' && accepted(line) !== null)));
-    }, [review, activeGroup, lineStatus, search, filter]);
+    }, [review, activeGroup, statusFilter, search, filter]);
 
-    const advanceFrom = typeof activeId === 'object' ? activeId : null;
     const active = advanceFrom
         ? visible.find(line => line.line_no > advanceFrom.line_no) ?? visible.find(line => line.id === advanceFrom.id)
         : activeId === null ? undefined : visible.find(line => line.id === activeId) ?? visible[0];
@@ -1114,7 +1120,7 @@ function ClaimReview({
                         <span className="shrink-0">موقف البند</span>
                         <select
                             className={claimsFieldClass + ' min-w-0 truncate'}
-                            value={lineStatus}
+                            value={selectedStatus}
                             onChange={event => {
                                 const value = event.target.value;
                                 setLineStatus(isClaimLineStatus(value) ? value : '');
@@ -1123,11 +1129,12 @@ function ClaimReview({
                             }}
                         >
                             <option value="">كل المواقف ({lines.length})</option>
-                            {Object.keys(claimLineStatuses).filter(isClaimLineStatus).map(status => (
-                                <option key={status} value={status}>
-                                    {claimLineStatuses[status].label} ({statusCounts.get(status) ?? 0})
-                                </option>
-                            ))}
+                            {Object.keys(claimLineStatuses).filter(isClaimLineStatus).map(status => {
+                                const count = statusCounts.get(status);
+                                return count ? (
+                                    <option key={status} value={status}>{claimLineStatuses[status].label} ({count})</option>
+                                ) : null;
+                            })}
                         </select>
                     </label>
                 </div>
