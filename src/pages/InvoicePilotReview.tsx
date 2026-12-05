@@ -1388,7 +1388,6 @@ function LineReview({
         };
     }, [allVisibleOrderIds, claim.id]);
 
-    const adjustmentsLoading = Boolean(allVisibleOrderIds) && orderAdjustmentsState?.key !== allVisibleOrderIds;
     const adjustmentsError =
         Boolean(allVisibleOrderIds) &&
         orderAdjustmentsState?.key === allVisibleOrderIds &&
