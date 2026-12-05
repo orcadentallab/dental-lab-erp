@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CalendarClock, ChevronDown } from 'lucide-react';
 import type { Order } from '../../services/db';
 import { supabase } from '../../lib/supabase';
 import { Button } from '../ui/Button';
@@ -28,6 +29,8 @@ export default function AccountingDeliveryDateEditor({
 }) {
     const recordedDate = order.actualDeliveryDate ?? '';
     const [savedDate, setSavedDate] = useState(order.accountingDeliveryDate ?? '');
+    const effectiveDate = savedDate || recordedDate;
+    const dateId = `accounting-delivery-date-${order.id}`;
     const [date, setDate] = useState(savedDate || recordedDate);
     const targetDate = date === recordedDate ? '' : date;
     const hasChange = targetDate !== savedDate;
@@ -86,47 +89,72 @@ export default function AccountingDeliveryDateEditor({
     }
 
     return (
-        <Card className="space-y-2 p-3">
-            <h3 className="text-sm font-bold">تاريخ التسليم المحاسبي</h3>
-            <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                <span>تاريخ التسليم المسجّل</span>
-                {recordedDate
-                    ? <time className="whitespace-nowrap font-semibold tabular-nums" dateTime={recordedDate} dir="ltr">{formatIsoForDisplay(recordedDate)}</time>
-                    : <span>غير مسجّل</span>}
-            </p>
-            <DateField id={`accounting-delivery-date-${order.id}`} label="التاريخ المستخدم في الفواتير والمطابقات"
-                ariaLabel="تاريخ التسليم المحاسبي" value={date} onChange={setDate} disabled={saving} clearable={false} />
-            {savedDate && targetDate && (
-                <button type="button" className="text-xs underline" disabled={saving} onClick={() => setDate(recordedDate)}>
-                    عكس التاريخ اليدوي
-                </button>
-            )}
-            {hasChange && (
-                <label className="block text-xs">
-                    سبب التغيير (مطلوب)
-                    <input className="mt-1 block w-full rounded border bg-transparent p-2"
-                        aria-required="true" value={reason} onChange={event => setReason(event.target.value)} disabled={saving} />
-                </label>
-            )}
-            <Button type="button" size="sm" disabled={saving || !hasChange || !reason.trim()} onClick={save}>
-                {saving ? 'جارٍ الحفظ' : savedDate && !targetDate ? 'تأكيد العكس' : 'حفظ التاريخ المحاسبي'}
-            </Button>
-            {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
-            {saved && !hasChange && <p role="status" className="text-xs">تم حفظ التاريخ المحاسبي</p>}
-            <details className="border-t border-surface-200 pt-2">
-                <summary className="cursor-pointer text-sm font-semibold">سجل تغييرات التاريخ المحاسبي</summary>
-                {auditStatus === 'loading' && <p role="status" className="mt-2 text-xs">جارٍ تحميل السجل</p>}
-                {auditStatus === 'error' && <p role="alert" className="mt-2 text-xs">تعذر تحميل سجل التغييرات</p>}
-                {auditStatus === 'ready' && audit.length === 0 && <p className="mt-2 text-xs">لا توجد تغييرات مسجلة</p>}
-                <ul className="divide-y divide-surface-200">
-                    {audit.map(entry => (
-                        <li key={entry.id} className="space-y-1 py-2 text-xs">
-                            <p className="font-semibold">{entry.actor_name || 'مستخدم سابق'} · <time dateTime={entry.changed_at}>{auditTime.format(new Date(entry.changed_at))}</time></p>
-                            <p>من <bdi>{entry.old_date || 'التاريخ التلقائي'}</bdi> إلى <bdi>{entry.new_date || 'التاريخ التلقائي'}</bdi></p>
-                            <p>{entry.reason}</p>
-                        </li>
-                    ))}
-                </ul>
+        <Card className="border-slate-200 p-0">
+            <details className="group/correction">
+                <summary className="flex list-none cursor-pointer items-center gap-2 rounded-2xl px-3 py-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500 [&::-webkit-details-marker]:hidden">
+                    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-cyan-50 text-cyan-700">
+                        <CalendarClock size={15} aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-bold text-surface-800">تصحيح تاريخ التسليم</span>
+                        <span className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-xs text-surface-600 group-open/correction:hidden">
+                            المحاسبي
+                            {effectiveDate
+                                ? <time className="font-semibold tabular-nums text-surface-800" dateTime={effectiveDate} dir="ltr">{formatIsoForDisplay(effectiveDate)}</time>
+                                : <span>غير مسجّل</span>}
+                        </span>
+                    </span>
+                    <ChevronDown size={16} aria-hidden="true" className="shrink-0 text-surface-500 transition-transform group-open/correction:rotate-180" />
+                </summary>
+                <div className="space-y-2 border-t border-slate-100 px-3 pb-3 pt-2">
+                    <p className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs text-surface-600">
+                        <span>التسليم المسجّل</span>
+                        {recordedDate
+                            ? <time className="whitespace-nowrap font-semibold tabular-nums" dateTime={recordedDate} dir="ltr">{formatIsoForDisplay(recordedDate)}</time>
+                            : <span>غير مسجّل</span>}
+                    </p>
+                    <div className="grid grid-cols-[minmax(0,1fr)_minmax(8rem,1.55fr)] items-center gap-2">
+                        <label htmlFor={dateId} className="text-xs font-semibold text-surface-600">التاريخ المحاسبي</label>
+                        <DateField id={dateId} size="sm" value={date} onChange={setDate} disabled={saving} clearable={false} />
+                    </div>
+                    {savedDate && targetDate && (
+                        <button type="button" className="min-h-8 text-xs font-semibold text-primary-700 hover:underline" disabled={saving} onClick={() => setDate(recordedDate)}>
+                            الرجوع لتاريخ التسليم المسجّل
+                        </button>
+                    )}
+                    {hasChange && (
+                        <>
+                            <label className="block text-xs font-semibold text-surface-700">
+                                سبب التغيير (مطلوب)
+                                <input className="mt-1 block min-h-9 w-full rounded-lg border border-surface-200 bg-surface-50 px-2 py-1.5 text-sm"
+                                    aria-required="true" value={reason} onChange={event => setReason(event.target.value)} disabled={saving} />
+                            </label>
+                            <Button type="button" size="sm" disabled={saving || !reason.trim()} onClick={save}>
+                                {saving ? 'جارٍ الحفظ' : savedDate && !targetDate ? 'تأكيد الرجوع' : 'حفظ التاريخ المحاسبي'}
+                            </Button>
+                        </>
+                    )}
+                    {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+                    {saved && !hasChange && <p role="status" className="text-xs text-emerald-700">تم حفظ التاريخ المحاسبي</p>}
+                    <details className="group/audit border-t border-surface-200 pt-1.5">
+                        <summary className="flex min-h-7 list-none cursor-pointer items-center justify-between gap-2 text-xs font-semibold text-surface-700 [&::-webkit-details-marker]:hidden">
+                            سجل التغييرات
+                            <ChevronDown size={14} aria-hidden="true" className="shrink-0 text-surface-500 transition-transform group-open/audit:rotate-180" />
+                        </summary>
+                        {auditStatus === 'loading' && <p role="status" className="mt-1 text-xs">جارٍ تحميل السجل</p>}
+                        {auditStatus === 'error' && <p role="alert" className="mt-1 text-xs">تعذر تحميل سجل التغييرات</p>}
+                        {auditStatus === 'ready' && audit.length === 0 && <p className="mt-1 text-xs">لا توجد تغييرات مسجلة</p>}
+                        <ul className="divide-y divide-surface-200">
+                            {audit.map(entry => (
+                                <li key={entry.id} className="space-y-1 py-1.5 text-xs">
+                                    <p className="font-semibold">{entry.actor_name || 'مستخدم سابق'} · <time dateTime={entry.changed_at}>{auditTime.format(new Date(entry.changed_at))}</time></p>
+                                    <p>من <bdi>{entry.old_date || 'التاريخ التلقائي'}</bdi> إلى <bdi>{entry.new_date || 'التاريخ التلقائي'}</bdi></p>
+                                    <p>{entry.reason}</p>
+                                </li>
+                            ))}
+                        </ul>
+                    </details>
+                </div>
             </details>
         </Card>
     );

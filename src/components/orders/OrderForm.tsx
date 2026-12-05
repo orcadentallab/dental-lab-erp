@@ -1,10 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/consistent-type-assertions */
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useId, useMemo, useRef } from 'react';
 import { db, type Doctor, type Order, type Service, type ServiceFamily, type OrderItem, type User, type Supplier } from '../../services/db';
 import { generateNextCaseIdForDoctor } from '../../services/caseIdService';
 import { requiresExternalSheetNumber, normalizeSheetNumber, SHEET_NUMBER_REQUIRED_MESSAGE } from '../../utils/externalSheetReference';
 import { getPostedOrderShippingFee } from '../../services/financeService';
-import { Plus, Trash2, AlertTriangle, Truck, Settings, Link as LinkIcon, Box, DollarSign, X, CheckCircle, Image, Lock, Printer } from 'lucide-react';
+import { Plus, Trash2, AlertTriangle, Truck, Settings, Link as LinkIcon, Box, DollarSign, X, CheckCircle, Image, Lock, Printer, Building2, Factory } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { Input } from '../ui/Input';
@@ -43,8 +43,9 @@ import { DoctorSelect } from './DoctorSelect';
 import ShippingAreaSelect from '../finance/ShippingAreaSelect';
 import CaseAttachments from './CaseAttachments';
 import CaseSlipPrint from './CaseSlipPrint';
+import OrderServiceSelect from './OrderServiceSelect';
 import { uploadCaseFilesBatch } from '../../lib/storage';
-import { getOrderFormDesigners, loadOrderFormList } from '../../lib/orderFormLoading';
+import { getDefaultOrderDesignerId, getOrderFormDesigners, loadOrderFormList } from '../../lib/orderFormLoading';
 
 const calculateOrderCost = (
     workflowType: 'full' | 'split',
@@ -137,6 +138,8 @@ const normalizeArabic = (text: string): string => {
 
 export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, onExternalLabConversion, onAccountingDateSaved }: OrderFormProps) {
     const { user } = useAuth();
+    const scheduleId = useId();
+    const detailsId = useId();
     const canEditShippingFee = !readOnly && (!initialData || user?.role === 'admin');
     const shippingOrderId = canEditShippingFee ? initialData?.id : undefined;
     const initialShippingQuote = initialData?.quotedShippingFee ?? null;
@@ -166,13 +169,16 @@ export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, o
         const preferred = ['Zirconia', 'Emax', 'PFM', 'Extras', 'Implant', 'Removable', 'Try-ins & Resin'];
         const order = (name: string) => preferred.includes(name) ? (preferred.indexOf(name) + 1) * 10 : 1000;
         const compareServices = (a: Service, b: Service) => (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity) || a.name.localeCompare(b.name, 'en', { numeric: true });
-        const groups = families.filter(family => family.nameEn?.trim()).map(family => ({
-            id: family.id,
-            name: family.nameEn!.trim(),
-            sortOrder: family.sortOrder || order(family.nameEn!.trim()),
-            services: services.filter(service => service.isActive !== false && service.familyId === family.id)
-                .sort(compareServices),
-        })).filter(group => group.services.length > 0);
+        const groups = families.map(family => {
+            const name = family.nameEn?.trim() || family.nameAr.trim();
+            return {
+                id: family.id,
+                name,
+                sortOrder: family.sortOrder || order(name),
+                services: services.filter(service => service.isActive !== false && service.familyId === family.id)
+                    .sort(compareServices),
+            };
+        }).filter(group => group.name && group.services.length > 0);
         groups.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'en'));
         const groupedIds = new Set(groups.map(group => group.id));
         const other = services.filter(service => service.isActive !== false && !groupedIds.has(service.familyId ?? ''))
@@ -325,9 +331,10 @@ export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, o
     const [isLoadingRouteStages, setIsLoadingRouteStages] = useState(false);
 
     const [workflowType, setWorkflowType] = useState<'full' | 'split'>(
-        initialData?.workflowType || (initialData?.supplierId || (!initialData && hideInternalLabOption) ? 'full' : 'split')
+        initialData?.workflowType || (initialData?.supplierId ? 'full' : 'split')
     );
-    const [designerId, setDesignerId] = useState(initialData?.designerId || '');
+    const [designerSelection, setDesignerId] = useState(initialData ? initialData.designerId ?? '' : undefined);
+    const designerId = designerSelection ?? getDefaultOrderDesignerId(designers);
 
     const [deliveryType, setDeliveryType] = useState<'Final' | 'TryIn'>(initialData?.deliveryType || 'Final');
     const [routeOptions, setRouteOptions] = useState<Awaited<ReturnType<typeof getRoutes>>>([]);
@@ -857,9 +864,12 @@ export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, o
     };
 
     const sidebarCardClass = "p-4 bg-white border border-slate-200 shadow-sm";
+    const scheduleFieldClass = 'grid grid-cols-[minmax(0,1fr)_minmax(8rem,1.55fr)] items-center gap-2';
     const selectClass = "h-10 w-full rounded-lg border border-surface-200 bg-white px-3 text-base text-surface-800 outline-none transition focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 sm:h-9 sm:text-sm";
     const segmentWrapClass = "grid grid-cols-2 rounded-lg border border-surface-200 bg-surface-50 p-0.5";
     const segmentButtonClass = "h-7 rounded-md text-xs font-bold transition-all";
+    const executionOptionClass = 'inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-semibold text-surface-700 transition-colors focus-visible:ring-2 focus-visible:ring-cyan-600 aria-pressed:bg-cyan-100 aria-pressed:text-cyan-950 disabled:cursor-not-allowed disabled:opacity-60';
+    const executionLabelClass = 'block text-xs font-semibold text-surface-600';
 
     return (
         <form onSubmit={handleSubmit} className="space-y-4 text-right font-sans max-w-7xl mx-auto">
@@ -1107,18 +1117,12 @@ export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, o
                                             {index + 1}
                                         </div>
                                         <div className="min-w-0 flex-1 sm:w-[30%] sm:flex-none">
-                                            <select aria-label="Select Service Type" dir="ltr" value={item.serviceType}
-                                                onChange={event => updateItem(index, 'serviceType', event.target.value)}
-                                                className="order-service-select min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 text-center text-sm font-semibold text-slate-800 focus-visible:ring-2 focus-visible:ring-cyan-600">
-                                                <option value="" disabled>اختر الخدمة</option>
-                                                {item.serviceType && !activeServices.some(service => service.name === item.serviceType) && (
-                                                    <option value={item.serviceType} disabled>{item.serviceType}{svc?.isActive === false ? ' (غير فعالة)' : ''}</option>
-                                                )}
-                                                {serviceGroups.map(group => <optgroup key={group.id} label={group.name}>
-                                                    <legend>{group.name}</legend>
-                                                    {group.services.map(service => <option key={service.id} value={service.name}>{service.name}</option>)}
-                                                </optgroup>)}
-                                            </select>
+                                            <OrderServiceSelect
+                                                groups={serviceGroups}
+                                                value={item.serviceType}
+                                                inactive={svc?.isActive === false}
+                                                onChange={name => updateItem(index, 'serviceType', name)}
+                                            />
                                         </div>
                                         <div className="order-last w-full min-w-0 sm:order-none sm:w-auto sm:flex-1 sm:has-[.tooth-chart[open]]:order-last sm:has-[.tooth-chart[open]]:basis-full">
                                             {!readOnly && index > 0 && items[index - 1].teethNumbers.length > 0 && <button type="button"
@@ -1163,29 +1167,40 @@ export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, o
                         </div>
                     </Card>
 
-                    {/* 3. Notes & STL */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                        <Card className="p-5 bg-white border border-surface-100 shadow-sm">
-                            <label className="block text-xs font-bold text-surface-500 mb-2 flex items-center gap-1"><LinkIcon size={12} /> رابط ملف STL</label>
-                            <div className="relative">
-                                <Input value={stlUrl} onChange={(e) => setStlUrl(e.target.value)} placeholder="https://..." className="text-xs py-2 font-mono text-blue-600 pl-8" disabled={isFieldDisabled('stl_url')} />
-                                <LinkIcon size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
+                    <Card role="region" aria-label="روابط الأوردر والتعليمات والصور"
+                        className="grid items-start gap-3 border border-slate-200 p-3.5 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+                        <div className="min-w-0 space-y-2">
+                            <div>
+                                <label htmlFor={`${detailsId}-stl`} className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-surface-700">
+                                    <LinkIcon size={13} aria-hidden="true" className="text-cyan-700" /> رابط ملف STL
+                                </label>
+                                <Input id={`${detailsId}-stl`} dir="ltr" inputMode="url" value={stlUrl}
+                                    onChange={event => setStlUrl(event.target.value)} placeholder="https://..."
+                                    className="h-9 rounded-lg px-2.5 py-1 text-left font-mono text-xs"
+                                    disabled={isFieldDisabled('stl_url')} />
                             </div>
-                            <label className="block text-xs font-bold text-surface-500 my-2 flex items-center gap-1"><Image size={12} /> رابط الصور</label>
-                            <div className="relative">
-                                <Input value={imagesUrl} onChange={(e) => setImagesUrl(e.target.value)} placeholder="https://..." className="text-xs py-2 font-mono text-blue-600 pl-8" disabled={isFieldDisabled('images_url')} />
-                                <LinkIcon size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
+                            <div>
+                                <label htmlFor={`${detailsId}-images`} className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-surface-700">
+                                    <Image size={13} aria-hidden="true" className="text-cyan-700" /> رابط الصور
+                                </label>
+                                <Input id={`${detailsId}-images`} dir="ltr" inputMode="url" value={imagesUrl}
+                                    onChange={event => setImagesUrl(event.target.value)} placeholder="https://..."
+                                    className="h-9 rounded-lg px-2.5 py-1 text-left font-mono text-xs"
+                                    disabled={isFieldDisabled('images_url')} />
                             </div>
-                        </Card>
-                        <Card className="p-0 overflow-hidden bg-white border border-surface-100 shadow-sm flex flex-col">
+                        </div>
+                        <div className="min-w-0 space-y-2 border-t border-slate-100 pt-2 sm:border-s sm:border-t-0 sm:ps-3 sm:pt-0">
                             {finalDoctor?.labInstructions && (
-                                <div className="p-3 bg-indigo-50/80 border-b border-indigo-100 text-xs text-indigo-900">
-                                    <span className="font-bold block mb-1">تعليمات الطبيب الدائمة للمعمل:</span>
+                                <div className="rounded-lg bg-indigo-50/80 px-2.5 py-1.5 text-xs text-indigo-900">
+                                    <span className="mb-1 block font-bold">تعليمات الطبيب الدائمة للمعمل</span>
                                     <p className="whitespace-pre-wrap">{finalDoctor.labInstructions}</p>
                                 </div>
                             )}
+                            <label htmlFor={`${detailsId}-instructions`} className="block text-xs font-semibold text-surface-700">تعليمات المعمل</label>
                             <textarea
-                                className="w-full h-full p-4 bg-white text-sm outline-none resize-none min-h-[5rem] focus:ring-2 focus:ring-primary-500/20"
+                                id={`${detailsId}-instructions`}
+                                rows={2}
+                                className="block min-h-14 w-full resize-y rounded-lg border border-surface-200 bg-surface-50 px-2.5 py-1.5 text-sm outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20"
                                 placeholder="ملاحظات فنية إضافية للحالة للمعمل..."
                                 value={instructions}
                                 onChange={(e) => {
@@ -1211,18 +1226,203 @@ export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, o
                                 For existing orders: uploads directly to orderId.
                                 For new orders: stages files locally with thumbnail preview, and uploads on submit.
                                 These are what the technician sees on the task card before starting. */}
-                            <div className="p-3 border-t border-surface-100">
-                                <CaseAttachments
-                                    orderId={initialData?.id}
-                                    kind="instruction"
-                                    canUpload={!isFieldDisabled('instructions')}
-                                    stagedFiles={stagedInstructionFiles}
-                                    onStagedFilesChange={setStagedInstructionFiles}
-                                    label="صور مع التعليمات — الفني هيشوفها قبل ما يبدأ"
-                                />
+                            <CaseAttachments
+                                orderId={initialData?.id}
+                                kind="instruction"
+                                canUpload={!isFieldDisabled('instructions')}
+                                stagedFiles={stagedInstructionFiles}
+                                onStagedFilesChange={setStagedInstructionFiles}
+                                label="صور التعليمات"
+                                compact
+                                inlineLabel
+                            />
+                        </div>
+                    </Card>
+
+                    <Card role="region" aria-labelledby={`${detailsId}-price`}
+                        className="border border-surface-800 bg-surface-900 p-3.5 text-white shadow-lg shadow-surface-900/10">
+                        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
+                            <div className="min-w-0">
+                                <h3 id={`${detailsId}-price`} className="text-sm font-bold text-slate-100">ملخص السعر</h3>
+                                <p className="mt-1 text-xs text-slate-300">قيمة الحالة بعد الخصم</p>
+                                <p className="mt-1 flex flex-wrap items-baseline gap-1.5">
+                                    <bdi className="text-2xl font-black leading-none tracking-tight tabular-nums">{total.toLocaleString()}</bdi>
+                                    <span className="text-xs text-slate-300">ج.م</span>
+                                </p>
+                                {canEditShippingFee && Number(quotedShippingFee) > 0 && (
+                                    <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-semibold">
+                                        <span>المتوقع على الطبيب</span>
+                                        <bdi>{(total + Number(quotedShippingFee)).toLocaleString()} ج.م</bdi>
+                                    </div>
+                                )}
                             </div>
-                        </Card>
-                    </div>
+                            <div className="grid content-start gap-2 border-t border-white/15 pt-2 sm:border-s sm:border-t-0 sm:ps-3 sm:pt-0">
+                                <div className="flex items-center justify-between gap-2">
+                                    <label htmlFor={`${detailsId}-discount`} className="text-xs font-semibold text-slate-100">خصم خاص</label>
+                                    <div className="flex h-9 w-24 shrink-0 items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-2 focus-within:ring-2 focus-within:ring-cyan-300">
+                                        <DollarSign size={12} aria-hidden="true" className="shrink-0 text-slate-300" />
+                                        <input
+                                            id={`${detailsId}-discount`}
+                                            type="number"
+                                            min="0"
+                                            className="w-full min-w-0 bg-transparent text-sm font-bold text-white outline-none"
+                                            value={discount}
+                                            onChange={event => setDiscount(Number(event.target.value))}
+                                            disabled={isFieldDisabled('discount')}
+                                            placeholder="0"
+                                        />
+                                    </div>
+                                </div>
+                                {canEditShippingFee && <div>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <label htmlFor="quoted-shipping-fee" className="text-xs font-semibold text-slate-100">رسوم الشحن <span className="font-normal text-slate-300">اختياري</span></label>
+                                        <input id="quoted-shipping-fee" type="number" min="0" max="9999999999.99" step="0.01" value={quotedShippingFee} disabled={!shippingFeeReady}
+                                            onChange={event => setQuotedShippingFee(event.target.value)} aria-describedby="shipping-fee-note"
+                                            className="h-9 w-24 shrink-0 rounded-lg border border-white/20 bg-white/10 px-2 text-sm text-white placeholder:text-slate-300 focus-visible:ring-2 focus-visible:ring-cyan-300" placeholder="0.00" />
+                                    </div>
+                                    <p id="shipping-fee-note" className="mt-1 text-xs text-slate-300">
+                                        {shippingFeeLoadFailed ? 'تعذّر تحميل الرسوم. أعد فتح الأوردر للمحاولة.'
+                                            : !shippingFeeReady ? 'جاري تحميل رسوم الشحن…'
+                                                : initialData?.firstDeliveredAt || initialData?.productionStatus === 'final_delivered'
+                                                    ? 'الحفظ يحدّث حساب الطبيب. امسح المبلغ لإلغاء الرسوم.'
+                                                    : 'تُسجّل في حساب الطبيب عند التسليم النهائي.'}
+                                    </p>
+                                </div>}
+                            </div>
+                        </div>
+
+                        {isAdmin && (hasManufacturingQuote ? (
+                            <dl className="mt-2.5 grid gap-2 border-t border-white/15 pt-2.5 text-sm sm:grid-cols-3" aria-label="مختصر تكلفة الحالة">
+                                <div className="min-w-0 rounded-lg bg-white/5 px-2.5 py-1.5">
+                                    <dt className="text-xs text-slate-300">تكلفة المصمم</dt><dd className="mt-0.5 font-semibold tabular-nums">{formatCost(designCost)}</dd>
+                                </div>
+                                <div className="min-w-0 rounded-lg bg-white/5 px-2.5 py-1.5">
+                                    <dt className="text-xs text-slate-300">{agreedManufacturingCost === null ? 'التصنيع المتوقع' : 'التصنيع المتفق عليه'}</dt>
+                                    <dd className="mt-0.5 font-semibold tabular-nums">{manufacturingCost !== null ? formatCost(manufacturingCost)
+                                        : quoteOrderId && !orderQuote ? 'جاري التحميل…'
+                                        : orderQuote?.failed ? 'تعذر تحميل السعر'
+                                        : 'سعر الخراطة غير محدد'}</dd>
+                                </div>
+                                <div className="min-w-0 rounded-lg bg-white/10 px-2.5 py-1.5">
+                                    <dt className="text-xs text-slate-300">{agreedManufacturingCost === null ? 'الإجمالي التقديري' : 'إجمالي التكلفة المتفق عليها'}</dt>
+                                    <dd className="mt-0.5 font-bold tabular-nums">{manufacturingCost === null ? '—' : formatCost(designCost + manufacturingCost)}</dd>
+                                </div>
+                            </dl>
+                        ) : (
+                            <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-white/15 pt-2 text-sm font-bold" aria-label="إجمالي التكلفة للحالة">
+                                <span>إجمالي التكلفة للحالة</span><span className="tabular-nums">{formatCost(finalCost)}</span>
+                            </div>
+                        ))}
+                        {isAdmin && (
+                            <details className="mt-1">
+                                <summary className="cursor-pointer rounded-md py-2 text-sm font-semibold text-slate-100 focus-visible:ring-2 focus-visible:ring-cyan-300">تفاصيل التكلفة وتعديلها</summary>
+                                {/* Admin-only: Lab and Designer Cost Split */}
+                                {effectiveWorkflowType === 'split' && (
+                                    <div className={clsx("mt-2 grid gap-2 border-t border-white/10 pt-2", !hasCatalogRoute && "sm:grid-cols-2")}>
+                                        {!hasCatalogRoute && <div className="rounded-xl bg-surface-800/50 p-3 border border-surface-700/50">
+                                            <div className="flex items-center gap-1.5 mb-3 border-b border-surface-700/50 pb-2">
+                                                <Lock size={12} className="text-amber-400" />
+                                                <span className="text-xs font-bold text-amber-400">تكلفة المعمل (التصنيع)</span>
+                                            </div>
+                                            <div className="mb-3 flex items-center justify-between gap-3 text-xs">
+                                                <span className="font-bold text-surface-300">الرقم الافتراضي</span>
+                                                <span className="font-mono font-bold text-surface-100">
+                                                    {calculateAutomaticMillingPrice(items, services, suppliers, selectedSupplier).toLocaleString()}
+                                                </span>
+                                            </div>
+                                            <div className="flex justify-between items-center gap-3">
+                                                <span className="text-xs font-bold text-surface-300">خانة اليدوي</span>
+                                                <div className="flex h-9 w-32 items-center gap-1 rounded-lg border border-amber-500/30 bg-black/20 px-2 focus-within:border-amber-500/60 transition-colors">
+                                                    <DollarSign size={12} className="text-amber-400" />
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        className="w-full bg-transparent text-right text-sm font-bold outline-none text-amber-300 placeholder-surface-600"
+                                                        value={manualCost ?? ''}
+                                                        onChange={(e) => setManualCost(e.target.value === '' ? null : Number(e.target.value))}
+                                                        placeholder="تلقائي"
+                                                    />
+                                                </div>
+                                            </div>
+                                        </div>}
+
+                                        {/* Designer Cost Section */}
+                                        <div className="rounded-xl bg-surface-800/50 p-3 border border-surface-700/50">
+                                            <div className="flex items-center gap-1.5 mb-3 border-b border-surface-700/50 pb-2">
+                                                <Lock size={12} className="text-indigo-400" />
+                                                <span className="text-xs font-bold text-indigo-400">تكلفة المصمم</span>
+                                                {isSalaried && (
+                                                    <span className="ml-auto text-[10px] bg-indigo-500/20 text-indigo-300 px-1.5 py-0.5 rounded">
+                                                        مرتب ثابت (وهمي للمراجعة)
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div className="mb-3 flex items-center justify-between gap-3 text-xs">
+                                                <span className="font-bold text-surface-300">
+                                                    {isSalaried ? 'الرقم الافتراضي (للمراجعة)' : 'الرقم الافتراضي'}
+                                                </span>
+                                                <div className="flex gap-2 items-center">
+                                                    {isSalaried && (
+                                                        <span className="font-mono font-bold text-surface-400 line-through">0</span>
+                                                    )}
+                                                    <span className={clsx("font-mono font-bold", isSalaried ? "text-indigo-300" : "text-surface-100")}>
+                                                        {calculateAutomaticDesignPrice(items, services, designers, designerId).toLocaleString()}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                            <div className="flex justify-between items-center gap-3">
+                                                <span className="text-xs font-bold text-surface-300">خانة اليدوي</span>
+                                                <div className="flex h-9 w-32 items-center gap-1 rounded-lg border border-indigo-500/30 bg-black/20 px-2 focus-within:border-indigo-500/60 transition-colors">
+                                                    <DollarSign size={12} className="text-indigo-400" />
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        className="w-full bg-transparent text-right text-sm font-bold outline-none text-indigo-300 placeholder-surface-600"
+                                                        value={manualDesignPrice ?? ''}
+                                                        onChange={(e) => setManualDesignPrice(e.target.value === '' ? null : Number(e.target.value))}
+                                                        placeholder="تلقائي"
+                                                    />
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Admin-only: Manual Cost Override (Full Workflow) */}
+                                {effectiveWorkflowType === 'full' && (
+                                    <div className="mt-2 border-t border-white/10 pt-2">
+                                        {/* Lab Cost Section */}
+                                        <div className="rounded-xl bg-surface-800/50 p-3 border border-surface-700/50">
+                                            <div className="flex items-center gap-1.5 mb-3 border-b border-surface-700/50 pb-2">
+                                                <Lock size={12} className="text-amber-400" />
+                                                <span className="text-xs font-bold text-amber-400">تكلفة المعمل (شاملة)</span>
+                                            </div>
+                                            <div className="mb-3 flex items-center justify-between gap-3 text-xs">
+                                                <span className="font-bold text-surface-300">الرقم الافتراضي</span>
+                                                <span className="font-mono font-bold text-surface-100">
+                                                    {calculateAutomaticCost().toLocaleString()}
+                                                </span>
+                                            </div>
+                                            <div className="flex justify-between items-center gap-3">
+                                                <span className="text-xs font-bold text-surface-300">خانة اليدوي</span>
+                                                <div className="flex h-9 w-32 items-center gap-1 rounded-lg border border-amber-500/30 bg-black/20 px-2 focus-within:border-amber-500/60 transition-colors">
+                                                    <DollarSign size={12} className="text-amber-400" />
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        className="w-full bg-transparent text-right text-sm font-bold outline-none text-amber-300 placeholder-surface-600"
+                                                        value={manualCost ?? ''}
+                                                        onChange={(e) => setManualCost(e.target.value === '' ? null : Number(e.target.value))}
+                                                        placeholder="تلقائي"
+                                                    />
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+                            </details>
+                        )}
+                    </Card>
                 </div>
 
                 {/* RIGHT COLUMN: Sidebar (4) */}
@@ -1230,7 +1430,7 @@ export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, o
 
                     {/* Dates & Delivery */}
                     <Card className={clsx(sidebarCardClass, "transition-colors", isUrgent && "border-red-200 bg-red-50/40")}>
-                        <div className="mb-3 flex items-center justify-between gap-3">
+                        <div className="mb-2.5 flex items-center justify-between gap-3">
                             <h3 className="font-bold text-surface-700 text-sm flex items-center gap-2">
                                 <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
                                     <Truck size={15} />
@@ -1246,28 +1446,30 @@ export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, o
                             </label>
                         </div>
 
-                        <div className="grid grid-cols-2 items-start gap-x-3 gap-y-2">
-                            <div>
-                                <label className="text-[10px] font-bold text-surface-500 block mb-1">تاريخ الاستلام</label>
+                        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-x-3 gap-y-1.5">
+                            <div className={scheduleFieldClass}>
+                                <label htmlFor={`${scheduleId}-received`} className="text-xs font-semibold text-surface-600">تاريخ الاستلام</label>
                                 <DateField
-                                    ariaLabel="تاريخ الاستلام"
+                                    id={`${scheduleId}-received`}
                                     size="sm"
+                                    inlineClear={false}
                                     value={receivedDate}
                                     onChange={setReceivedDate}
                                 />
                             </div>
-                            <div>
-                                <label className="mb-1 block text-[10px] font-bold text-surface-500">موعد التسليم</label>
+                            <div className={scheduleFieldClass}>
+                                <label htmlFor={`${scheduleId}-delivery`} className="text-xs font-semibold text-surface-600">موعد التسليم</label>
                                 <DateField
-                                    ariaLabel="موعد التسليم"
+                                    id={`${scheduleId}-delivery`}
                                     size="sm"
+                                    inlineClear={false}
                                     value={deliveryDate}
                                     onChange={setDeliveryDate}
                                     disabled={isFieldDisabled('delivery_date')}
                                 />
                             </div>
                         </div>
-                        <div className={clsx(segmentWrapClass, "mt-3")}>
+                        <div className={clsx(segmentWrapClass, "mt-2.5")}>
                             <button type="button" onClick={() => setDeliveryType('Final')} disabled={isFieldDisabled('delivery_type')} className={clsx(segmentButtonClass, deliveryType === 'Final' ? 'bg-emerald-100 text-emerald-700 shadow-sm' : 'text-surface-500 hover:text-surface-700')}>Final</button>
                             <button type="button" onClick={() => setDeliveryType('TryIn')} disabled={isFieldDisabled('delivery_type')} className={clsx(segmentButtonClass, deliveryType === 'TryIn' ? 'bg-amber-100 text-amber-700 shadow-sm' : 'text-surface-500 hover:text-surface-700')}>Try-In</button>
                         </div>
@@ -1278,63 +1480,55 @@ export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, o
                     )}
 
                     {/* Workflow & Execution */}
-                    <Card className={sidebarCardClass}>
-                        <h3 className="font-bold text-surface-700 text-sm mb-2.5 flex items-center gap-2">
-                            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary-50 text-primary-600">
-                                <Settings size={15} />
+                    <Card role="region" aria-labelledby={`${detailsId}-execution`} className={clsx(sidebarCardClass, "space-y-2.5 p-3.5")}>
+                        <h3 id={`${detailsId}-execution`} className="flex items-center gap-2 text-sm font-bold text-surface-800">
+                            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-cyan-50 text-cyan-700">
+                                <Settings size={15} aria-hidden="true" />
                             </span>
                             تنفيذ العمل
                         </h3>
 
                         {onExternalLabConversion && (
-                            <Button type="button" variant="secondary" size="sm" className="mb-3 w-full"
+                            <Button type="button" variant="secondary" size="sm" className="w-full"
                                 disabled={isSubmitting} onClick={onExternalLabConversion}>
                                 تحويل إلى معمل خارجي وإخراج من الإنتاج
                             </Button>
                         )}
                         {/* Execution Mode: Internal Lab vs External Lab */}
-                        <div className="mb-3">
-                            <label className="text-[10px] font-bold text-surface-500 block mb-1">جهة التنفيذ</label>
-                            <div className={segmentWrapClass}>
-                                {!hideInternalLabOption && <button
-                                    type="button"
-                                    onClick={() => {
-                                        setExecutionMode('internal');
-                                        setSelectedSupplier('');
-                                    }}
-                                    disabled={isFieldDisabled('supplier_id')}
-                                    className={clsx(
-                                        segmentButtonClass,
-                                        executionMode === 'internal'
-                                            ? 'bg-primary-600 text-white shadow-sm'
-                                            : 'text-surface-600 hover:text-surface-900'
-                                    )}
-                                >
-                                    معمل داخلي
-                                </button>}
-                                <button
-                                    type="button"
-                                    onClick={() => setExecutionMode('external')}
-                                    disabled={isFieldDisabled('supplier_id') || !!onExternalLabConversion}
-                                    className={clsx(
-                                        segmentButtonClass,
-                                        executionMode === 'external'
-                                            ? 'bg-primary-600 text-white shadow-sm'
-                                            : 'text-surface-600 hover:text-surface-900'
-                                    )}
-                                >
-                                    معمل خارجي
-                                </button>
-                            </div>
+                        <div role="group" aria-label="جهة التنفيذ" className={clsx(segmentWrapClass, "gap-0.5")}>
+                            {!hideInternalLabOption && <button
+                                type="button"
+                                aria-pressed={executionMode === 'internal'}
+                                onClick={() => {
+                                    setExecutionMode('internal');
+                                    setSelectedSupplier('');
+                                }}
+                                disabled={isFieldDisabled('supplier_id')}
+                                className={executionOptionClass}
+                            >
+                                <Factory size={14} aria-hidden="true" />
+                                معمل داخلي
+                            </button>}
+                            <button
+                                type="button"
+                                aria-pressed={executionMode === 'external'}
+                                onClick={() => setExecutionMode('external')}
+                                disabled={isFieldDisabled('supplier_id') || !!onExternalLabConversion}
+                                className={clsx(executionOptionClass, hideInternalLabOption && "col-span-2")}
+                            >
+                                <Building2 size={14} aria-hidden="true" />
+                                معمل خارجي
+                            </button>
                         </div>
 
                         {/* Execution Mode Specific Controls */}
                         {executionMode === 'internal' ? (
                             <>
                                 {/* Internal Lab: Design is always assigned internally */}
-                                <div className="mb-3 space-y-1">
-                                    <label className="text-[10px] font-bold text-surface-500 block">المصمم المخصص للحالة</label>
+                                <div className="space-y-1">
+                                    <label htmlFor={`${detailsId}-designer`} className={executionLabelClass}>المصمم المسؤول</label>
                                     <select
+                                        id={`${detailsId}-designer`}
                                         title="Designer"
                                         aria-label="Select Designer"
                                         className={selectClass}
@@ -1348,18 +1542,20 @@ export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, o
                                 </div>
 
                                 {!initialData && deliveryType === 'TryIn' && canChooseMixedRoute && !hasReviewedItems && (
-                                    <label className="mb-3 flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-cyan-200 bg-cyan-50 p-3 text-sm text-cyan-950">
+                                    <label className="flex min-h-10 cursor-pointer items-start gap-2 rounded-lg border border-cyan-200 bg-cyan-50 p-2 text-xs text-cyan-950">
                                         <input type="checkbox" checked={mixedTryInSelected} onChange={event => setMixedTryInChoice(event.target.checked)} className="h-4 w-4 accent-cyan-700" />
                                         <span><strong className="block">بروفة داخلية ثم خراطة وفينش خارجي</strong><span className="text-xs">اختيار المعمل الخارجي عند إرسال النهائي. السعر من قائمة الخدمات.</span></span>
                                     </label>
                                 )}
-                                <p className="rounded-lg bg-surface-50 p-2 text-xs text-surface-700">
-                                    {useMixedTryIn ? 'البروفة تُطبع داخليًا. الخراطة والفينش يبدأان عند المعمل الخارجي بعد موافقة الطبيب.' : 'خطوات التنفيذ تتبع خريطة الخدمة.'}
-                                </p>
-                                {trialUnavailable && <p className="mt-2 text-xs font-semibold text-amber-800">
+                                {(useMixedTryIn || (!isLoadingRouteStages && !routeStagesPreview.length)) && (
+                                    <p className="rounded-lg bg-surface-50 px-2.5 py-1.5 text-xs leading-relaxed text-surface-700">
+                                        {useMixedTryIn ? 'البروفة تُطبع داخليًا. الخراطة والفينش يبدأان عند المعمل الخارجي بعد موافقة الطبيب.' : 'خطوات التنفيذ تتبع خريطة الخدمة.'}
+                                    </p>
+                                )}
+                                {trialUnavailable && <p className="text-xs font-semibold text-amber-800">
                                     البروفة غير متاحة لكل الأصناف المختارة.
                                 </p>}
-                                {routeConflict && <div className="mt-2 space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+                                {routeConflict && <div className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-950">
                                     <p>الخدمات المختارة لها خرائط إنتاج مختلفة.</p>
                                     {isAdmin ? <label className="block">خريطة هذا الأوردر
                                         <select value={conflictRouteId ?? ''} onChange={event => setChosenServiceRoute(event.target.value)} className={selectClass}>
@@ -1368,20 +1564,20 @@ export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, o
                                         </select>
                                     </label> : <p>الأدمن يحدد الخريطة قبل الحفظ.</p>}
                                 </div>}
-                                {useMixedTryIn && <p className="mt-2 text-sm font-semibold text-cyan-900">
+                                {useMixedTryIn && <p className="text-xs font-semibold text-cyan-900">
                                     {millingQuote === null ? 'يحتاج المسار سعر خراطة لكل خدمة مختارة.' : isAdmin ? `الخراطة والفينش · ${millingQuote.toLocaleString('ar-EG')} ج.م من سعر الخراطة في الخدمات` : 'سعر الخراطة والفينش محدد من الخدمات.'}
                                 </p>}
 
                                 {/* Route Steps Preview (Phase B2) */}
                                 {isLoadingRouteStages && (
-                                    <div className="mt-2 text-center text-[11px] text-surface-400">
+                                    <div className="text-xs text-surface-500">
                                         جاري تحميل خطوات المسار…
                                     </div>
                                 )}
                                 {!isLoadingRouteStages && routeStagesPreview.length > 0 && (
-                                    <div className="mt-2.5 p-2 rounded-lg bg-surface-50 dark:bg-surface-800/50 border border-surface-200 dark:border-surface-700">
-                                        <span className="text-[10px] font-bold text-surface-500 block mb-1.5">
-                                            خطوات مسار الإنتاج:
+                                    <div className="space-y-1.5 rounded-lg border border-slate-200 bg-surface-50 p-2">
+                                        <span className={executionLabelClass}>
+                                            مسار الإنتاج
                                         </span>
                                         <div className="flex flex-wrap items-center gap-1 text-xs" dir="rtl">
                                             {routeStagesPreview.map((stg, idx) => (
@@ -1409,63 +1605,13 @@ export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, o
                             </>
                         ) : (
                             <>
-                                {/* External Lab: Workflow Type (Full Lab vs Split) */}
-                                <div className="mb-3">
-                                    <label className="text-[10px] font-bold text-surface-500 block mb-1">نوع سير العمل الخارجي</label>
-                                    <div className={segmentWrapClass}>
-                                        <button
-                                            type="button"
-                                            onClick={() => setWorkflowType('full')}
-                                            disabled={isFieldDisabled('workflow_type')}
-                                            className={clsx(
-                                                segmentButtonClass,
-                                                workflowType === 'full'
-                                                    ? 'bg-primary-100 text-primary-700 shadow-sm'
-                                                    : 'text-surface-500 hover:text-surface-700'
-                                            )}
-                                        >
-                                            حالة كاملة (Full Lab)
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setWorkflowType('split')}
-                                            disabled={isFieldDisabled('workflow_type')}
-                                            className={clsx(
-                                                segmentButtonClass,
-                                                workflowType === 'split'
-                                                    ? 'bg-primary-100 text-primary-700 shadow-sm'
-                                                    : 'text-surface-500 hover:text-surface-700'
-                                            )}
-                                        >
-                                            تصميم عندنا (Split)
-                                        </button>
-                                    </div>
-                                </div>
-
-                                {/* Designer select when external split workflow */}
-                                {workflowType === 'split' && (
-                                    <div className="mb-3 space-y-1">
-                                        <label className="text-[10px] font-bold text-surface-500 block">المصمم (المسؤول عن التصميم)</label>
-                                        <select
-                                            title="Designer"
-                                            aria-label="Select Designer"
-                                            className={selectClass}
-                                            value={designerId}
-                                            onChange={e => setDesignerId(e.target.value)}
-                                            disabled={isFieldDisabled('designer_id')}
-                                        >
-                                            <option value="">اختر المصمم...</option>
-                                            {designers.map(d => <option key={d.id} value={d.id} disabled={!isDesignerUser(d)}>{d.name}</option>)}
-                                        </select>
-                                    </div>
-                                )}
-
                                 {/* Supplier select for External execution mode */}
-                                <div className="space-y-1 animate-in fade-in">
-                                    <label className="text-[10px] font-bold text-surface-500 block">
-                                        المعمل الخارجي المنفذ <span className="text-red-500">*</span>
+                                <div className="space-y-1">
+                                    <label htmlFor={`${detailsId}-external-lab`} className={executionLabelClass}>
+                                        المعمل الخارجي <span className="text-red-500">*</span>
                                     </label>
                                     <select
+                                        id={`${detailsId}-external-lab`}
                                         title="المعمل الخارجي"
                                         aria-label="Select External Lab"
                                         className={clsx(
@@ -1480,8 +1626,8 @@ export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, o
                                         {visibleSuppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                                     </select>
                                     {needsSheetNumber && (
-                                        <div className="mt-4 rounded-xl border border-teal-300 bg-teal-50 p-4">
-                                            <label htmlFor="external-sheet-number" className="font-bold text-teal-950">
+                                        <div className="mt-2 rounded-lg border border-teal-200 bg-teal-50 p-2">
+                                            <label htmlFor="external-sheet-number" className="text-xs font-semibold text-teal-950">
                                                 رقم الحالة في شيت المعمل الخارجي <span className="text-red-700">*</span>
                                             </label>
                                             <input
@@ -1493,20 +1639,64 @@ export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, o
                                                 onChange={event=>setSheetNumbers(previous=>({...previous,[selectedSupplier]:event.target.value}))}
                                                 onInvalid={event=>event.currentTarget.setCustomValidity(SHEET_NUMBER_REQUIRED_MESSAGE)}
                                                 onInput={event=>event.currentTarget.setCustomValidity('')}
-                                                className="mt-2 block w-full rounded-lg border bg-white p-3"
+                                                className={clsx(selectClass, "mt-1")}
                                             />
                                         </div>
                                     )}
                                     {!selectedSupplier && hasTriedSubmit && (
-                                        <p className="text-[10px] text-red-600 font-bold">يرجى اختيار المعمل الخارجي</p>
+                                        <p className="text-xs font-semibold text-red-600">يرجى اختيار المعمل الخارجي</p>
                                     )}
                                 </div>
+
+                                {/* External Lab: Workflow Type (Full Lab vs Split) */}
+                                <div className="space-y-1">
+                                    <span id={`${detailsId}-workflow`} className={executionLabelClass}>سير العمل</span>
+                                    <div role="group" aria-labelledby={`${detailsId}-workflow`} className={clsx(segmentWrapClass, "gap-0.5")}>
+                                        <button
+                                            type="button"
+                                            aria-pressed={workflowType === 'full'}
+                                            onClick={() => setWorkflowType('full')}
+                                            disabled={isFieldDisabled('workflow_type')}
+                                            className={executionOptionClass}
+                                        >
+                                            حالة كاملة
+                                        </button>
+                                        <button
+                                            type="button"
+                                            aria-pressed={workflowType === 'split'}
+                                            onClick={() => setWorkflowType('split')}
+                                            disabled={isFieldDisabled('workflow_type')}
+                                            className={executionOptionClass}
+                                        >
+                                            تصميم عندنا
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* Designer select when external split workflow */}
+                                {workflowType === 'split' && (
+                                    <div className="space-y-1">
+                                        <label htmlFor={`${detailsId}-designer`} className={executionLabelClass}>المصمم المسؤول</label>
+                                        <select
+                                            id={`${detailsId}-designer`}
+                                            title="Designer"
+                                            aria-label="Select Designer"
+                                            className={selectClass}
+                                            value={designerId}
+                                            onChange={e => setDesignerId(e.target.value)}
+                                            disabled={isFieldDisabled('designer_id')}
+                                        >
+                                            <option value="">اختر المصمم...</option>
+                                            {designers.map(d => <option key={d.id} value={d.id} disabled={!isDesignerUser(d)}>{d.name}</option>)}
+                                        </select>
+                                    </div>
+                                )}
                             </>
                         )}
 
                         {/* Unrouted items alert for Internal mode */}
                         {unavailableItems.length > 0 && !useMixedTryIn && (
-                            <div className="mt-2.5 rounded-lg border border-amber-200 bg-amber-50/80 p-2.5 text-xs text-amber-800">
+                            <div className="rounded-lg border border-amber-200 bg-amber-50/80 p-2.5 text-xs text-amber-800">
                                 <div className="flex items-center gap-1.5 font-bold mb-1 text-amber-900">
                                     <AlertTriangle size={14} className="text-amber-600 shrink-0" />
                                     <span>التنفيذ الداخلي مش متاح للأصناف دي</span>
@@ -1522,181 +1712,6 @@ export default function OrderForm({ onCancel, onSubmit, initialData, readOnly, o
                                 </button>}
                             </div>
                         )}
-                    </Card>
-
-                    {/* Summary */}
-                    <Card className="p-3.5 bg-surface-900 text-white border border-surface-800 shadow-xl shadow-surface-900/10">
-                        <div className="mb-3 border-b border-white/10 pb-3">
-                            <span className="text-xs font-bold text-slate-300">ملخص السعر · قيمة الحالة بعد الخصم</span>
-                            <div className="mt-1 flex items-end justify-between gap-3">
-                                <span className="text-2xl font-black leading-none tracking-tight">{total.toLocaleString()}</span>
-                                <span className="text-xs font-bold text-surface-500">جنيه</span>
-                            </div>
-                        </div>
-                        <div className="flex justify-between items-center gap-3">
-                            <span className="text-xs font-bold text-surface-300">خصم خاص</span>
-                            <div className="flex h-9 w-28 items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2">
-                                <DollarSign size={12} className="text-surface-500" />
-                                <input
-                                    type="number"
-                                    min="0"
-                                    className="w-full bg-transparent text-right text-sm font-bold outline-none text-white placeholder-surface-600"
-                                    value={discount}
-                                    onChange={(e) => setDiscount(Number(e.target.value))}
-                                    disabled={isFieldDisabled('discount')}
-                                    placeholder="0"
-                                />
-                            </div>
-                        </div>
-
-                        {canEditShippingFee && <div className="mt-3 border-t border-white/15 pt-3">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <label htmlFor="quoted-shipping-fee" className="text-sm font-semibold text-slate-100">رسوم الشحن <span className="text-xs font-normal text-slate-300">اختياري</span></label>
-                                <input id="quoted-shipping-fee" type="number" min="0" max="9999999999.99" step="0.01" value={quotedShippingFee} disabled={!shippingFeeReady}
-                                    onChange={event => setQuotedShippingFee(event.target.value)} aria-describedby="shipping-fee-note"
-                                    className="min-h-11 w-28 rounded-lg border border-white/20 bg-white/10 px-2 text-right text-base text-white placeholder:text-slate-300 focus-visible:ring-2 focus-visible:ring-cyan-300" placeholder="0.00" />
-                            </div>
-                            <p id="shipping-fee-note" className="mt-1 text-xs text-slate-300">
-                                {shippingFeeLoadFailed ? 'تعذّر تحميل الرسوم. أعد فتح الأوردر للمحاولة.'
-                                    : !shippingFeeReady ? 'جاري تحميل رسوم الشحن…'
-                                        : initialData?.firstDeliveredAt || initialData?.productionStatus === 'final_delivered'
-                                            ? 'الحفظ يحدّث حساب الطبيب. امسح المبلغ لإلغاء الرسوم.'
-                                            : 'تُسجّل في حساب الطبيب عند التسليم النهائي.'}
-                            </p>
-                            {Number(quotedShippingFee) > 0 && <div className="mt-3 flex justify-between gap-2 border-t border-white/15 pt-2 text-sm font-bold">
-                                <span>المتوقع على الطبيب</span><span>{(total + Number(quotedShippingFee)).toLocaleString()} ج.م</span>
-                            </div>}
-                        </div>}
-
-                        {isAdmin && (hasManufacturingQuote ? (
-                            <dl className="mt-3 space-y-2 border-t border-white/15 pt-3 text-sm" aria-label="مختصر تكلفة الحالة">
-                                <div className="flex justify-between gap-2">
-                                    <dt>تكلفة المصمم</dt><dd className="tabular-nums">{formatCost(designCost)}</dd>
-                                </div>
-                                <div className="flex justify-between gap-2">
-                                    <dt>{agreedManufacturingCost === null ? 'التصنيع المتوقع' : 'التصنيع المتفق عليه'}</dt>
-                                    <dd className="tabular-nums">{manufacturingCost !== null ? formatCost(manufacturingCost)
-                                        : quoteOrderId && !orderQuote ? 'جاري التحميل…'
-                                        : orderQuote?.failed ? 'تعذر تحميل السعر'
-                                        : 'سعر الخراطة غير محدد'}</dd>
-                                </div>
-                                <div className="flex justify-between gap-2 border-t border-white/15 pt-2 font-bold">
-                                    <dt>{agreedManufacturingCost === null ? 'الإجمالي التقديري' : 'إجمالي التكلفة المتفق عليها'}</dt>
-                                    <dd className="tabular-nums">{manufacturingCost === null ? '—' : formatCost(designCost + manufacturingCost)}</dd>
-                                </div>
-                            </dl>
-                        ) : (
-                            <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/15 pt-3 text-sm font-bold" aria-label="إجمالي التكلفة للحالة">
-                                <span>إجمالي التكلفة للحالة</span><span className="tabular-nums">{formatCost(finalCost)}</span>
-                            </div>
-                        ))}
-                        {isAdmin && <details className="mt-1">
-                            <summary className="cursor-pointer rounded-md py-2 text-sm font-semibold text-slate-100 focus-visible:ring-2 focus-visible:ring-cyan-300">تفاصيل التكلفة وتعديلها</summary>
-                        {/* Admin-only: Lab and Designer Cost Split */}
-                        {isAdmin && effectiveWorkflowType === 'split' && (
-                            <div className="mt-4 border-t border-white/10 pt-4">
-                                {!hasCatalogRoute && <div className="mb-4 rounded-xl bg-surface-800/50 p-3 border border-surface-700/50">
-                                    <div className="flex items-center gap-1.5 mb-3 border-b border-surface-700/50 pb-2">
-                                        <Lock size={12} className="text-amber-400" />
-                                        <span className="text-xs font-bold text-amber-400">تكلفة المعمل (التصنيع)</span>
-                                    </div>
-                                    <div className="mb-3 flex items-center justify-between gap-3 text-xs">
-                                        <span className="font-bold text-surface-300">الرقم الافتراضي</span>
-                                        <span className="font-mono font-bold text-surface-100">
-                                            {calculateAutomaticMillingPrice(items, services, suppliers, selectedSupplier).toLocaleString()}
-                                        </span>
-                                    </div>
-                                    <div className="flex justify-between items-center gap-3">
-                                        <span className="text-xs font-bold text-surface-300">خانة اليدوي</span>
-                                        <div className="flex h-9 w-32 items-center gap-1 rounded-lg border border-amber-500/30 bg-black/20 px-2 focus-within:border-amber-500/60 transition-colors">
-                                            <DollarSign size={12} className="text-amber-400" />
-                                            <input
-                                                type="number"
-                                                min="0"
-                                                className="w-full bg-transparent text-right text-sm font-bold outline-none text-amber-300 placeholder-surface-600"
-                                                value={manualCost ?? ''}
-                                                onChange={(e) => setManualCost(e.target.value === '' ? null : Number(e.target.value))}
-                                                placeholder="تلقائي"
-                                            />
-                                        </div>
-                                    </div>
-                                </div>}
-
-                                {/* Designer Cost Section */}
-                                <div className="rounded-xl bg-surface-800/50 p-3 border border-surface-700/50">
-                                    <div className="flex items-center gap-1.5 mb-3 border-b border-surface-700/50 pb-2">
-                                        <Lock size={12} className="text-indigo-400" />
-                                        <span className="text-xs font-bold text-indigo-400">تكلفة المصمم</span>
-                                        {isSalaried && (
-                                            <span className="ml-auto text-[10px] bg-indigo-500/20 text-indigo-300 px-1.5 py-0.5 rounded">
-                                                مرتب ثابت (وهمي للمراجعة)
-                                            </span>
-                                        )}
-                                    </div>
-                                    <div className="mb-3 flex items-center justify-between gap-3 text-xs">
-                                        <span className="font-bold text-surface-300">
-                                            {isSalaried ? 'الرقم الافتراضي (للمراجعة)' : 'الرقم الافتراضي'}
-                                        </span>
-                                        <div className="flex gap-2 items-center">
-                                            {isSalaried && (
-                                                <span className="font-mono font-bold text-surface-400 line-through">0</span>
-                                            )}
-                                            <span className={clsx("font-mono font-bold", isSalaried ? "text-indigo-300" : "text-surface-100")}>
-                                                {calculateAutomaticDesignPrice(items, services, designers, designerId).toLocaleString()}
-                                            </span>
-                                        </div>
-                                    </div>
-                                    <div className="flex justify-between items-center gap-3">
-                                        <span className="text-xs font-bold text-surface-300">خانة اليدوي</span>
-                                        <div className="flex h-9 w-32 items-center gap-1 rounded-lg border border-indigo-500/30 bg-black/20 px-2 focus-within:border-indigo-500/60 transition-colors">
-                                            <DollarSign size={12} className="text-indigo-400" />
-                                            <input
-                                                type="number"
-                                                min="0"
-                                                className="w-full bg-transparent text-right text-sm font-bold outline-none text-indigo-300 placeholder-surface-600"
-                                                value={manualDesignPrice ?? ''}
-                                                onChange={(e) => setManualDesignPrice(e.target.value === '' ? null : Number(e.target.value))}
-                                                placeholder="تلقائي"
-                                            />
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Admin-only: Manual Cost Override (Full Workflow) */}
-                        {isAdmin && effectiveWorkflowType === 'full' && (
-                            <div className="mt-4 border-t border-white/10 pt-4">
-                                {/* Lab Cost Section */}
-                                <div className="rounded-xl bg-surface-800/50 p-3 border border-surface-700/50">
-                                    <div className="flex items-center gap-1.5 mb-3 border-b border-surface-700/50 pb-2">
-                                        <Lock size={12} className="text-amber-400" />
-                                        <span className="text-xs font-bold text-amber-400">تكلفة المعمل (شاملة)</span>
-                                    </div>
-                                    <div className="mb-3 flex items-center justify-between gap-3 text-xs">
-                                        <span className="font-bold text-surface-300">الرقم الافتراضي</span>
-                                        <span className="font-mono font-bold text-surface-100">
-                                            {calculateAutomaticCost().toLocaleString()}
-                                        </span>
-                                    </div>
-                                    <div className="flex justify-between items-center gap-3">
-                                        <span className="text-xs font-bold text-surface-300">خانة اليدوي</span>
-                                        <div className="flex h-9 w-32 items-center gap-1 rounded-lg border border-amber-500/30 bg-black/20 px-2 focus-within:border-amber-500/60 transition-colors">
-                                            <DollarSign size={12} className="text-amber-400" />
-                                            <input
-                                                type="number"
-                                                min="0"
-                                                className="w-full bg-transparent text-right text-sm font-bold outline-none text-amber-300 placeholder-surface-600"
-                                                value={manualCost ?? ''}
-                                                onChange={(e) => setManualCost(e.target.value === '' ? null : Number(e.target.value))}
-                                                placeholder="تلقائي"
-                                            />
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        )}
-                        </details>}
                     </Card>
 
                 </div>

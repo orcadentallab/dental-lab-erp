@@ -194,6 +194,7 @@ export interface DateFieldProps {
     disabled?: boolean;
     required?: boolean;
     clearable?: boolean;
+    inlineClear?: boolean;
     size?: 'sm' | 'md';
     tone?: DateFieldTone;
     className?: string;
@@ -213,6 +214,7 @@ export default function DateField({
     disabled,
     required,
     clearable = true,
+    inlineClear = true,
     size = 'md',
     tone = 'light',
     className,
@@ -286,7 +288,7 @@ export default function DateField({
                     today={today}
                 />
 
-                {clearable && value && !disabled && (
+                {clearable && inlineClear && value && !disabled && (
                     <button
                         type="button"
                         onClick={() => { onChange(''); setHint(null); }}

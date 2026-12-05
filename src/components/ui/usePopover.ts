@@ -13,7 +13,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
  * is not enough room below. Fixed positioning (with a portal) is what keeps the
  * calendar from being clipped by the filter bars it opens inside.
  */
-export function useAnchoredPopover(open: boolean, anchorRef: React.RefObject<HTMLElement | null>) {
+export function useAnchoredPopover(
+    open: boolean,
+    anchorRef: React.RefObject<HTMLElement | null>,
+    { minWidth, maxHeight }: { minWidth?: number; maxHeight?: number } = {},
+) {
     const [style, setStyle] = useState<React.CSSProperties>({ visibility: 'hidden' });
 
     useLayoutEffect(() => {
@@ -23,13 +27,19 @@ export function useAnchoredPopover(open: boolean, anchorRef: React.RefObject<HTM
             if (!el) return;
             const rect = el.getBoundingClientRect();
             const spaceBelow = window.innerHeight - rect.bottom;
-            const flipUp = spaceBelow < 380 && rect.top > spaceBelow;
+            const flipUp = spaceBelow < (maxHeight ?? 380) && rect.top > spaceBelow;
+            const width = minWidth === undefined
+                ? undefined
+                : Math.min(Math.max(rect.width, minWidth), window.innerWidth - 16);
+            const right = window.innerWidth - rect.right;
             setStyle({
                 position: 'fixed',
                 top: flipUp ? undefined : rect.bottom + 8,
                 bottom: flipUp ? window.innerHeight - rect.top + 8 : undefined,
                 // RTL: align the popover's right edge with the field's right edge.
-                right: Math.max(8, window.innerWidth - rect.right),
+                right: Math.max(8, width === undefined ? right : Math.min(right, window.innerWidth - width - 8)),
+                width,
+                maxHeight: maxHeight === undefined ? undefined : Math.max(0, Math.min(maxHeight, (flipUp ? rect.top : spaceBelow) - 16)),
                 zIndex: 60,
             });
         };
@@ -41,7 +51,7 @@ export function useAnchoredPopover(open: boolean, anchorRef: React.RefObject<HTM
             window.removeEventListener('scroll', update, true);
             window.removeEventListener('resize', update);
         };
-    }, [open, anchorRef]);
+    }, [open, anchorRef, minWidth, maxHeight]);
 
     return style;
 }

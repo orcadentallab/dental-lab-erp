@@ -6,6 +6,14 @@ export function getOrderFormDesigners(users: User[], assignedDesignerId?: string
     return users.filter(user => isDesignerUser(user) || user.id === assignedDesignerId);
 }
 
+export function getDefaultOrderDesignerId(designers: User[]): string {
+    return designers.find(designer =>
+        designer.username.trim().toLowerCase() === 'sherif'
+        && designer.isActive !== false
+        && isDesignerUser(designer)
+    )?.id ?? '';
+}
+
 export async function loadOrderFormList<T>(load: () => Promise<T[]>): Promise<{ data: T[]; failed: boolean }> {
     try {
         return { data: await load(), failed: false };

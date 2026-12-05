@@ -36,6 +36,7 @@ interface Props {
     /** Read-only on the technician's card; the rep and QC can add. */
     canUpload?: boolean;
     label?: string;
+    inlineLabel?: boolean;
     /** Opens the camera straight away on a phone or tablet. */
     useCamera?: boolean;
     compact?: boolean;
@@ -45,7 +46,7 @@ interface Props {
 }
 
 export default function CaseAttachments({
-    orderId, portalText, kind, stageRunId, canUpload = false, label, useCamera = false, compact = false,
+    orderId, portalText, kind, stageRunId, canUpload = false, label, inlineLabel = false, useCamera = false, compact = false,
     stagedFiles = [], onStagedFilesChange, accept = ACCEPTED_TYPES,
 }: Props) {
     const [items, setItems] = useState<CaseAttachment[]>([]);
@@ -141,7 +142,7 @@ export default function CaseAttachments({
     const size = compact ? 'w-14 h-14' : 'w-20 h-20';
 
     return (
-        <div className="space-y-2" dir={portalText ? undefined : 'rtl'}>
+        <div className={inlineLabel ? 'flex flex-wrap items-center gap-x-3 gap-y-2' : 'space-y-2'} dir={portalText ? undefined : 'rtl'}>
             {portalText && orderId && items.length === 0 && <p className="portal-muted">{portalText.emptyCaseFiles}</p>}
             {label && <div className="text-xs text-slate-600 dark:text-slate-300">{label}</div>}
 
@@ -240,7 +241,7 @@ export default function CaseAttachments({
                 )}
             </div>
 
-            {error && <p role="alert" className="text-xs text-rose-700 dark:text-rose-300">{portalText ? doctorMessage(portalText, error, error) : error}</p>}
+            {error && <p role="alert" className="w-full text-xs text-rose-700 dark:text-rose-300">{portalText ? doctorMessage(portalText, error, error) : error}</p>}
         </div>
     );
 }
