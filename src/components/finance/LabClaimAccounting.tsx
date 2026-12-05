@@ -272,32 +272,51 @@ export default function LabClaimAccounting({
 
     useEffect(() => {
         let active = true;
-        void Promise.all([
-            supabase.rpc('lab_month_statement', { p_lab: lab_id, p_period: period }),
-            supabase.rpc('lab_claim_money_view', { p_claim: id }),
-            supabase.rpc('get_lab_claim_payment_conflicts',{p_claim:id}),
-            supabase.rpc('lab_claim_cost_mismatches', { p_lab: lab_id, p_period: period }),
-            supabase.from('lab_month_events').select('id,kind,reason,occurred_at').eq('lab_id',lab_id)
-                .eq('period',period).order('occurred_at',{ascending:false}).order('id',{ascending:false}),
-        ]).then(([month, finance, conflicts, mismatches, history]) => {
+        void supabase.rpc('lab_month_statement', { p_lab: lab_id, p_period: period }).then(month => {
             if (!active) return;
-            if (month.error || finance.error) {
+            if (month.error) {
                 setError('تعذر تحميل الحسابات الشهرية.');
                 return;
             }
             setStatement(month.data);
             setSelectedSettlements([]);
-            setMonthHistory(history.error ? undefined : history.data);
-            setMoneyView(finance.data);
-            setPaymentConflicts(conflicts.error?undefined:conflicts.data);
-            setCostMismatches(mismatches.error ? undefined : mismatches.data);
             onLock(Boolean(month.data.locked));
             onBalance({ paid: month.data.paid, remainder: month.data.remainder, allocated:month.data.allocated });
         });
         return () => {
             active = false;
         };
-    }, [id, lab_id, period, onLock, onBalance, refresh, revision]);
+    }, [lab_id, period, onLock, onBalance, refresh, revision]);
+
+    useEffect(() => {
+        if (view !== 'accounts') return;
+        let active = true;
+        void Promise.all([
+            supabase.rpc('lab_claim_money_view', { p_claim: id }),
+            supabase.rpc('get_lab_claim_payment_conflicts', { p_claim: id }),
+        ]).then(([finance, conflicts]) => {
+            if (!active) return;
+            if (finance.error) setError('تعذر تحميل الحسابات الشهرية.');
+            else setMoneyView(finance.data);
+            setPaymentConflicts(conflicts.error ? undefined : conflicts.data);
+        });
+        return () => { active = false; };
+    }, [id, refresh, revision, view]);
+
+    useEffect(() => {
+        if (view !== 'month') return;
+        let active = true;
+        void Promise.all([
+            supabase.rpc('lab_claim_cost_mismatches', { p_lab: lab_id, p_period: period }),
+            supabase.from('lab_month_events').select('id,kind,reason,occurred_at').eq('lab_id', lab_id)
+                .eq('period', period).order('occurred_at', { ascending: false }).order('id', { ascending: false }),
+        ]).then(([mismatches, history]) => {
+            if (!active) return;
+            setCostMismatches(mismatches.error ? undefined : mismatches.data);
+            setMonthHistory(history.error ? undefined : history.data);
+        });
+        return () => { active = false; };
+    }, [lab_id, period, refresh, revision, view]);
 
     async function confirm(actionType: 'money' | 'month') {
         setBusy(true);
@@ -414,12 +433,13 @@ export default function LabClaimAccounting({
         setTimeout(() => URL.revokeObjectURL(href), 1000);
     }
 
-    if (!statement || !moneyView) {
+    if (view === 'lines') return null;
+    if (!statement || (view === 'accounts' && !moneyView)) {
         if (error) return <ClaimsAlertBanner tone="error" message={error} />;
         return <ClaimsLoadingState message="جارٍ تحميل حساب المعمل…" />;
     }
 
-    const sourceChoices = moneyView.allocations.filter((item) => item.payment_id === payment);
+    const sourceChoices = moneyView?.allocations.filter((item) => item.payment_id === payment) ?? [];
     const reconciliation = statement.reconciliation;
     const ourBalance = reconciliation ? Number(reconciliation.ourBalance ?? 0) : undefined;
     const openingDate = statement.openingDate ?? '2026-10-31';
@@ -447,7 +467,7 @@ export default function LabClaimAccounting({
 
     return (
         <section className={claimsCardClass + ' space-y-5'} aria-label="حساب المعمل الشهري">
-            <div hidden={view !== 'accounts'} className="space-y-4">
+            {view === 'accounts' && moneyView && <div className="space-y-4">
             <header className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-100 pb-4">
                 <div className="flex items-center gap-3">
                     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary-50 text-primary-600">
@@ -792,7 +812,7 @@ export default function LabClaimAccounting({
                     </details>
                 )}
             </section>
-            </div>
+            </div>}
 
             {view === 'month' && (
                 <div dir="rtl" lang="ar" className="space-y-4">

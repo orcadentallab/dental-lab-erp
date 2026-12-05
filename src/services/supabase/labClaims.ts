@@ -1,5 +1,6 @@
 import { supabase } from '../../lib/supabase';
 import type { MonthLabSummary } from '../../lib/claimMonthOverview';
+import { effectiveOrderLabCost } from '../../lib/claimCostMatching';
 import { isClaimCsv } from '../../lib/claimImport/harmonyCsv';
 import { hasWrittenPriceDifference, claimWorkDate, type StatementDraft } from '../../lib/claimImport/model';
 
@@ -176,40 +177,80 @@ export async function loadOrderPayableAdjustments(keys: string[]): Promise<Map<s
     }
     return map;
 }
+
+export async function loadClaimOrderCosts(orderIds: string[]): Promise<Map<string, number | null>> {
+    const [orders, adjustments] = await Promise.all([
+        loadCostPreviewOrders(orderIds),
+        loadOrderPayableAdjustments(orderIds),
+    ]);
+    return new Map(orderIds.map(id => {
+        const order = orders.get(id);
+        const adjustment = order?.supplier_id ? adjustments.get(`${id}:${order.supplier_id}`) ?? 0 : 0;
+        return [id, effectiveOrderLabCost(order, adjustment) ?? null];
+    }));
+}
+
 export async function listClaims(): Promise<Claim[]> {
     const { data, error } = await supabase.from('lab_claims').select('*').order('period', {ascending:false}).order('created_at', {ascending:false});
     if (error) throw error;
     return data;
 }
 
-export async function loadClaim({ id, lab_id, period }: Pick<Claim, 'id' | 'lab_id' | 'period'>) {
+export async function loadDatedClaimOrders({ lab_id, period }: Pick<Claim, 'lab_id' | 'period'>) {
     const nextMonth = new Date(period + 'T00:00:00Z');
     nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
-    const [lines, files, datedOrders, exceptions, equalLinks] = await Promise.all([
-        supabase.from('lab_claim_lines').select('*').eq('claim_id', id).order('line_no'),
-        supabase.from('lab_claim_files').select('id,storage_path,original_name,mime,sha256,draft_import_warning,draft_imported_at').eq('claim_id', id).order('uploaded_at'),
-        supabase.from('orders').select('id,case_id,patient_name,accounting_delivery_date,lab_cost')
-            .eq('supplier_id', lab_id).eq('is_deleted', false)
-            .gte('accounting_delivery_date', period).lt('accounting_delivery_date', nextMonth.toISOString().slice(0, 10))
-            .order('accounting_delivery_date').order('case_id'),
+    const { data, error } = await supabase.from('orders').select('id,case_id,patient_name,accounting_delivery_date,lab_cost')
+        .eq('supplier_id', lab_id).eq('is_deleted', false)
+        .gte('accounting_delivery_date', period).lt('accounting_delivery_date', nextMonth.toISOString().slice(0, 10))
+        .order('accounting_delivery_date').order('case_id');
+    if (error) throw error;
+    return data;
+}
+
+async function loadClaimLinesAndDecisions(id: string) {
+    const lines: ClaimLine[] = [];
+    const pageSize = 500;
+    for (let offset = 0; ; offset += pageSize) {
+        const { data, error } = await supabase.from('lab_claim_lines').select('*').eq('claim_id', id)
+            .order('line_no').order('id').range(offset, offset + pageSize - 1);
+        if (error) throw error;
+        lines.push(...data);
+        if (data.length < pageSize) break;
+    }
+    const decisions: ClaimDecision[] = [];
+    for (let offset = 0; offset < lines.length; offset += 400) {
+        const batches = lines.slice(offset, offset + 400);
+        const results = await Promise.all([0, 100, 200, 300].filter(start => start < batches.length)
+            .map(start => supabase.from('lab_claim_latest_decisions').select('*')
+                .in('line_id', batches.slice(start, start + 100).map(line => line.id))));
+        for (const result of results) {
+            if (result.error) throw result.error;
+            decisions.push(...result.data);
+        }
+    }
+    return { lines, decisions };
+}
+
+export async function loadClaimReview(id: string) {
+    const [review, exceptions, equalLinks] = await Promise.all([
+        loadClaimLinesAndDecisions(id),
         supabase.rpc('lab_claim_link_exceptions', {p_claim:id}),
         supabase.rpc('lab_claim_equal_cost_links', {p_claim:id}),
     ]);
-    if (lines.error) throw lines.error;
-    if (files.error) throw files.error;
-    if (datedOrders.error) throw datedOrders.error;
     if (exceptions.error) throw exceptions.error;
     if (equalLinks.error) throw equalLinks.error;
-    const claimLines: ClaimLine[] = lines.data;
-    const decisions: ClaimDecision[] = [];
-    for (let i = 0; i < claimLines.length; i += 100) {
-        const result = await supabase.from('lab_claim_latest_decisions').select('*').in('line_id', claimLines.slice(i, i + 100).map(line => line.id));
-        if (result.error) throw result.error;
-        decisions.push(...result.data);
-    }
-    const claimFiles: ClaimFile[] = files.data;
     const linkExceptions: ClaimLinkException[] = exceptions.data;
-    return { lines: claimLines, files: claimFiles, decisions, datedOrders: datedOrders.data, equalCostLinks: equalLinks.data as string[], linkExceptions };
+    return { ...review, equalCostLinks: equalLinks.data as string[], linkExceptions };
+}
+
+export async function loadClaim(id: string) {
+    const [review, files] = await Promise.all([
+        loadClaimReview(id),
+        supabase.from('lab_claim_files').select('id,storage_path,original_name,mime,sha256,draft_import_warning,draft_imported_at')
+            .eq('claim_id', id).order('uploaded_at'),
+    ]);
+    if (files.error) throw files.error;
+    return { ...review, files: files.data as ClaimFile[] };
 }
 
 export async function createClaim(labId: string, month: string, total: number | null): Promise<Claim> {
@@ -427,7 +468,7 @@ export interface OrderClaimLink {
     decision: DecisionType | null;
 }
 
-export async function loadOrderClaimLinks(orderIds: string[]): Promise<Map<string, OrderClaimLink[]>> {
+export async function loadOrderClaimLinks(orderIds: string[], excludeClaimId?: string): Promise<Map<string, OrderClaimLink[]>> {
     const uniqueIds = Array.from(new Set(orderIds.filter(Boolean)));
     const result = new Map<string, OrderClaimLink[]>();
     if (!uniqueIds.length) return result;
@@ -442,10 +483,12 @@ export async function loadOrderClaimLinks(orderIds: string[]): Promise<Map<strin
     }> = [];
 
     for (let i = 0; i < uniqueIds.length; i += 100) {
-        const { data, error } = await supabase
+        const query = supabase
             .from('lab_claim_lines')
             .select('id,claim_id,line_no,claimed_amount,matched_order_id,raw_text')
             .in('matched_order_id', uniqueIds.slice(i, i + 100));
+        if (excludeClaimId) query.neq('claim_id', excludeClaimId);
+        const { data, error } = await query;
         if (error) throw error;
         for (const row of data ?? []) {
             if (!row.matched_order_id) continue;

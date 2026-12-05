@@ -52,6 +52,15 @@ export function effectiveOrderLabCost(
     return Math.max(0, Math.round((base + adjustmentTotal) * 100) / 100);
 }
 
+export function claimOrderCostDifference(
+    orderCost: number | null | undefined,
+    claimedAmount: number | null,
+): number | null {
+    if (orderCost == null || claimedAmount == null) return null;
+    if (!Number.isFinite(orderCost) || !Number.isFinite(claimedAmount)) return null;
+    return (Math.round(orderCost * 100) - Math.round(claimedAmount * 100)) / 100;
+}
+
 export type MultiLineOrderDecisionInput = {
     lineId: string;
     lineNo: number;

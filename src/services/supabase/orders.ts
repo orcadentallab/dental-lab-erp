@@ -2079,7 +2079,7 @@ export async function getOrder(id: string): Promise<Order | null> {
     return data ? dbToOrder(data as unknown as DbOrderWithRelations) : null;
 }
 
-export async function getOrdersByIds(ids: string[]): Promise<Order[]> {
+export async function getOrdersByIds(ids: string[], { includeComments = true } = {}): Promise<Order[]> {
     if (!ids || ids.length === 0) return [];
 
     const uniqueIds = Array.from(new Set(ids));
@@ -2091,7 +2091,7 @@ export async function getOrdersByIds(ids: string[]): Promise<Order[]> {
 
     const { data, error } = await supabase
         .from('orders')
-        .select('*, order_items(*), order_comments(*)')
+        .select(includeComments ? '*, order_items(*), order_comments(*)' : '*, order_items(*)')
         .in('id', validIds);
 
     if (error) {

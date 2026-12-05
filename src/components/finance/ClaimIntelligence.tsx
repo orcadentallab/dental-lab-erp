@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { suggestionReasons, suggestionWarnings } from '../../lib/claimMatchLabels';
 import {
     AlertCircle,
@@ -12,7 +12,6 @@ import {
     Sparkles,
 } from 'lucide-react';
 import {
-    readClaimSuggestions,
     writeClaimSuggestion,
     type Claim,
     type ClaimSuggestionSnapshot,
@@ -61,7 +60,10 @@ export default function ClaimIntelligence({
     locked,
     onUse,
     onShow,
-    onSnapshot,
+    snapshot,
+    loading,
+    snapshotError,
+    onRequest,
     onDraft,
 }: {
     claim: Claim;
@@ -69,31 +71,17 @@ export default function ClaimIntelligence({
     locked: boolean;
     onUse: (lineId: string, orderId: string) => void;
     onShow: (lineId: string) => void;
-    onSnapshot: (snapshot:ClaimSuggestionSnapshot|null)=>void;
+    snapshot: ClaimSuggestionSnapshot | null;
+    loading: boolean;
+    snapshotError: string;
+    onRequest: (request: () => Promise<ClaimSuggestionSnapshot | null>) => Promise<ClaimSuggestionSnapshot | null>;
     onDraft: (lineId:string|null)=>Promise<void>;
 }) {
-    const [snapshot, setSnapshot] = useState<ClaimSuggestionSnapshot | null>(null);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
     const [request, setRequest] = useState<Request>();
     const [reason, setReason] = useState('');
     const { id } = claim;
-
-    useEffect(() => {
-        let active = true;
-        void readClaimSuggestions(id)
-            .then((result) => {
-                if (active) setSnapshot(result);
-            })
-            .catch(() => {
-                if (active) setError('تعذر تحميل اقتراحات المطابقة.');
-            });
-        return () => {
-            active = false;
-        };
-    }, [id]);
-
-    useEffect(()=>onSnapshot(snapshot),[snapshot,onSnapshot]);
 
     const active = snapshot?.lines.find((line) => line.lineId === activeId);
     const dismissal = active && snapshot?.dismissed[active.lineId];
@@ -103,8 +91,8 @@ export default function ClaimIntelligence({
         setError('');
         setRequest(next);
         try {
-            setSnapshot(
-                await writeClaimSuggestion(
+            await onRequest(
+                () => writeClaimSuggestion(
                     id,
                     next.key,
                     next.action,
@@ -179,11 +167,12 @@ export default function ClaimIntelligence({
                         )}
                     </div>
                 </div>
-                <button type="button" className={claimsButtonSecondary} disabled={busy} onClick={refresh}>
-                    <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />
+                <button type="button" className={claimsButtonSecondary} disabled={busy || loading} onClick={refresh}>
+                    <RefreshCw className={`h-4 w-4 ${busy || loading ? 'animate-spin' : ''}`} />
                     <span>تحديث الترشيحات</span>
                 </button>
             </header>
+            {snapshotError && !error && <ClaimsAlertBanner tone="warning" message={snapshotError} />}
 
             {snapshot && (
                 <div className="grid gap-3 md:grid-cols-2">
@@ -344,7 +333,7 @@ export default function ClaimIntelligence({
                                     className={claimsFieldClass + ' mt-1'}
                                 />
                             </label>
-                            <button type="submit" className={claimsButtonSecondary + ' w-full sm:w-auto'} disabled={busy}>
+                            <button type="submit" className={claimsButtonSecondary + ' w-full sm:w-auto'} disabled={busy || loading}>
                                 {dismissal ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
                                 <span>{dismissal ? 'استعادة الاقتراح' : 'إخفاء الاقتراح'}</span>
                             </button>

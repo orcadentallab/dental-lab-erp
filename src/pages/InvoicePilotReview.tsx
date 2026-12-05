@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
     AlertTriangle,
     ArrowRight,
     CheckCircle2,
+    ChevronLeft,
     Clock,
     Download,
     Eye,
@@ -16,7 +17,7 @@ import {
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { db, type Order, type Supplier } from '../services/db';
-import { getOrder, getOrders, getRedoOrdersByOriginalIds } from '../services/supabase/orders';
+import { getOrder, getOrders, getOrdersByIds, getRedoOrdersByOriginalIds } from '../services/supabase/orders';
 import {
     confirmExactClaimMatches,
     saveClaimNoCharge,
@@ -31,8 +32,12 @@ import {
     listClaims,
     linkClaimOrder,
     loadClaim,
+    loadClaimOrderCosts,
+    loadClaimReview,
+    loadDatedClaimOrders,
     loadOrderClaimLinks,
     loadOrderPayableAdjustments,
+    readClaimSuggestions,
     refreshClaimMatches,
     saveClaimDecision,
     updateClaimStatus,
@@ -49,7 +54,8 @@ import {
 } from '../services/supabase/labClaims';
 import { canAutoExtractClaimFile, extractClaimStatement } from '../lib/claimImport/extract';
 import { claimLabPolicy, piasters, type StatementDraft } from '../lib/claimImport/model';
-import { effectiveOrderLabCost } from '../lib/claimCostMatching';
+import { claimOrderCostDifference, effectiveOrderLabCost } from '../lib/claimCostMatching';
+import { claimLineStatuses, getClaimLineStatus, isClaimLineStatus, type ClaimLineStatus } from '../lib/claimLineStatus';
 import { renderInvoiceCloseoutReport } from '../lib/invoiceCloseoutReport';
 import { groupCompetingInvoiceLines } from '../lib/invoiceRepeatReview';
 import { createTryInDraft } from '../lib/invoiceTryInDraft';
@@ -141,9 +147,16 @@ function isFreeModify(line: ClaimLine) {
         /(^|[^a-z])modify([^a-z]|$)|بلا مقابل/i.test([raw.service,raw.sourceWarning,raw.sourceFlag].join(' '));
 }
 
-function FreeClaimLine({line,resolved,busy,onSave}: {
+function costOrderId(line: ClaimLine) {
+    return line.claimed_amount !== null && !line.raw_text.voidAtSource && !isFreeModify(line)
+        ? line.matched_order_id
+        : null;
+}
+
+function FreeClaimLine({line,resolved,busy,canAdvance,onSave}: {
     line: ClaimLine; resolved: boolean; busy: boolean;
-    onSave: (reference: string | null, resolve: boolean) => Promise<boolean>;
+    canAdvance: boolean;
+    onSave: (reference: string | null, resolve: boolean, advance?: boolean) => Promise<boolean>;
 }) {
     const [reference,setReference]=useState<Order|null>(null);
     const [results,setResults]=useState<Order[]>([]);
@@ -158,8 +171,12 @@ function FreeClaimLine({line,resolved,busy,onSave}: {
     return <section className={claimsCardClass+' space-y-3'} aria-label="بند بلا مقابل">
         <h2 className="font-bold">{line.raw_text.patientName} · بند بلا مقابل، بدون أثر مالي</h2>
         {resolved ? <ClaimsBadge tone="emerald">المقبول 0 ج.م · تم الحسم</ClaimsBadge> :
-            <button type="button" className={claimsButtonPrimary} disabled={busy}
-                onClick={()=>void onSave(null,true)}>اعتماد بند بلا مقابل</button>}
+            <div className="flex flex-wrap gap-2">
+                <button type="button" className={claimsButtonSecondary} disabled={busy}
+                    onClick={() => void onSave(null, true)}>اعتماد بند بلا مقابل</button>
+                <button type="button" className={claimsButtonPrimary} disabled={busy || !canAdvance}
+                    onClick={() => void onSave(null, true, true)}>احفظ وانتقل للتالي <ChevronLeft className="h-4 w-4" /></button>
+            </div>}
         <details className="space-y-2">
             <summary className="cursor-pointer text-sm font-bold">ربط للإشارة فقط، بدون أثر مالي</summary>
             {line.reference_order_id&&reference&&<p>{reference.patientName} · <bdi>{reference.caseId}</bdi></p>}
@@ -375,11 +392,18 @@ function ClaimReview({
     onStatus: (status: Claim['status']) => void;
 }) {
     const [data, setData] = useState<Awaited<ReturnType<typeof loadClaim>>>();
-    const [activeId, setActiveId] = useState('');
+    const [activeId, setActiveId] = useState<string | Pick<ClaimLine, 'id' | 'line_no'> | null>('');
     const [search, setSearch] = useState('');
     const [filter, setFilter] = useState('all');
+    const [lineStatus, setLineStatus] = useState<ClaimLineStatus | ''>('');
+    const [linkedOrderCosts, setLinkedOrderCosts] = useState(() => new Map<string, number | null>());
+    const [orderCostError, setOrderCostError] = useState('');
+    const [orderCostAttempt, setOrderCostAttempt] = useState(0);
     const [suggestions,setSuggestions]=useState<ClaimSuggestionSnapshot|null>(null);
-    const [suggestionVersion, setSuggestionVersion] = useState(0);
+    const [suggestionsBusy, setSuggestionsBusy] = useState(true);
+    const [suggestionsError, setSuggestionsError] = useState('');
+    const suggestionQueue = useRef(Promise.resolve());
+    const suggestionRequest = useRef(0);
     const [exactPreview,setExactPreview] = useState<{lineId:string|null;matches:ExactClaimMatch[]}>();
     const [error, setError] = useState('');
     const [feedback, setFeedback] = useState('');
@@ -401,10 +425,31 @@ function ClaimReview({
     const [checked, setChecked] = useState<string[]>([]);
     const [activeGroup, setActiveGroup] = useState<string[]>([]);
     const [extractingFileId, setExtractingFileId] = useState('');
+    const claimLoaded = Boolean(data);
+
+    const claimId = claim.id;
+    const queueSuggestions = useCallback((read: () => Promise<ClaimSuggestionSnapshot | null>) => {
+        const request = ++suggestionRequest.current;
+        setSuggestionsBusy(true);
+        setSuggestionsError('');
+        const result = suggestionQueue.current.then(read);
+        suggestionQueue.current = result.then(snapshot => {
+            if (request === suggestionRequest.current) {
+                setSuggestions(snapshot);
+                setSuggestionsBusy(false);
+            }
+        }, () => {
+            if (request === suggestionRequest.current) {
+                setSuggestionsError('تعذر تحديث الترشيحات. استخدم زر تحديث الترشيحات للمحاولة مرة أخرى.');
+                setSuggestionsBusy(false);
+            }
+        });
+        return result;
+    }, []);
 
     useEffect(() => {
         let live = true;
-        void loadClaim(claim)
+        void loadClaim(claimId)
             .then((value) => {
                 if (live) setData(value);
             })
@@ -414,7 +459,12 @@ function ClaimReview({
         return () => {
             live = false;
         };
-    }, [claim]);
+    }, [claimId]);
+
+    useEffect(() => {
+        void queueSuggestions(() => readClaimSuggestions(claimId)).catch(() => {});
+        return () => { suggestionRequest.current += 1; };
+    }, [claimId, queueSuggestions]);
 
     useEffect(() => {
         const target = summaryCardRef.current;
@@ -428,16 +478,27 @@ function ClaimReview({
         );
         observer.observe(target);
         return () => observer.disconnect();
-    }, [data]);
+    }, [claimLoaded]);
 
-    async function run(action: () => Promise<void | string>, success: string) {
+    async function reloadClaimReview() {
+        const review = await loadClaimReview(claimId);
+        setData(current => current && { ...current, ...review });
+    }
+
+    async function run(
+        action: () => Promise<void | string>,
+        success: string,
+        options?: { files?: boolean; suggestions?: 'read' | 'generate' },
+    ) {
         setBusy(true);
         setError('');
         setFeedback('');
         try {
             const message=await action();
-            setData(await loadClaim(claim));
+            if (options?.files) setData(await loadClaim(claimId));
+            else await reloadClaimReview();
             setFeedback(message ?? success);
+            if (options?.suggestions) updateSuggestions(options.suggestions);
             return true;
         } catch (cause) {
             const message = cause && typeof cause === 'object' && 'message' in cause ? String(cause.message) : '';
@@ -471,101 +532,189 @@ function ClaimReview({
         await run(async ()=>{
             const count=await confirmExactClaimMatches(claim.id,exactPreview.lineId,exactPreview.matches);
             setExactPreview(undefined);
-            setSuggestionVersion(value=>value+1);
             return `تم ربط وقبول ${count} بند في المراجعة.`;
-        },'');
+        }, '', { suggestions: 'read' });
     }
 
-    async function updateSuggestions() {
-        try {
-            await refreshClaimMatches(claim.id);
-        } catch {
-            setError('تم حفظ التغيير. أعد تحديث اقتراحات المطابقة من صفحة المطالبة.');
+    function updateSuggestions(mode: 'read' | 'generate') {
+        void queueSuggestions(() => mode === 'generate' ? refreshClaimMatches(claimId) : readClaimSuggestions(claimId))
+            .catch(() => {});
+    }
+
+    const review = useMemo(() => {
+        if (!data) return;
+        const saved = new Map(data.decisions.map((row) => [row.line_id, row]));
+        const linkExceptions = new Map<string, ClaimLinkException['reason'][]>();
+        for (const {line_id,reason} of data.linkExceptions) {
+            linkExceptions.set(line_id, [...(linkExceptions.get(line_id) ?? []), reason]);
         }
-        setSuggestionVersion(value => value + 1);
-    }
+        const isIncluded = (line: ClaimLine) =>
+            Boolean(!isFreeModify(line) && line.raw_text.includedTryIn && (line.claimed_amount === null || line.claimed_amount === 0) && !saved.has(line.id) && !linkExceptions.has(line.id));
+        const harmony = ['harmony', 'harmonylab'].includes(lab.toLowerCase().replace(/[^a-z]/g, ''));
+        const includedHarmonyTryIn = (line: ClaimLine) => harmony && line.claimed_amount === 0 &&
+            !line.raw_text.voidAtSource && !line.raw_text.writtenPriceDifference &&
+            !(Number(saved.get(line.id)?.decided_amount) > 0) &&
+            /^(pmma|try[\s-]*in|ترا[ىي] *[إأا]ن|بروف[هة])$/i.test(line.raw_text.service?.trim() ?? '');
+        const hiddenHarmonyTryIns = data.lines.filter(includedHarmonyTryIn).length;
+        const lines = data.lines.filter(line => !includedHarmonyTryIn(line) && !isIncluded(line));
+        const groups = groupCompetingInvoiceLines(
+            lines.map((line) => ({
+                id: line.id,
+                supplierId: claim.lab_id,
+                orderId: line.matched_order_id ?? line.suggested_order_id ?? saved.get(line.id)?.details.legacyOrderId,
+                amount: line.claimed_amount,
+                acceptedAmount: saved.get(line.id)?.decided_amount ?? undefined,
+                separateWork: Boolean(saved.get(line.id)?.details.separateWork || saved.get(line.id)?.details.tryInAmount),
+            })),
+        );
+        const conflicts = new Set(groups.flatMap((group) => group.map((row) => row.id)));
+        const manualGroups = new Map<string, string[]>();
+        for (const line of lines) {
+            const id = line.review_group_id ?? saved.get(line.id)?.details.reviewGroupId;
+            if (id) manualGroups.set(id, [...(manualGroups.get(id) ?? []), line.id]);
+        }
 
-    if (!data) {
-        if (error) return <ClaimsAlertBanner tone="error" message={error} />;
-        return <ClaimsLoadingState message="جارٍ تحميل بنود المطالبة…" />;
-    }
+        const equalCostLinks = new Set(data.equalCostLinks);
+        const accepted = (line: ClaimLine): number | null => {
+            if (line.raw_text.voidAtSource) return null;
+            if (isFreeModify(line)) return saved.get(line.id)?.details.noCharge ? 0 : null;
+            const decision = saved.get(line.id);
+            if (decision?.decided_amount === 0) return 0;
+            if (equalCostLinks.has(line.id) && (!decision || decision.details.confirmedExactMatch ||
+                (decision.decision === 'query' && decision.reason === 'تم تغيير الربط؛ راجع المبلغ المقبول مرة أخرى'))) return line.claimed_amount;
+            if (conflicts.has(line.id)) return null;
+            if (decision) return decision.decided_amount;
+            if (linkExceptions.has(line.id)) return null;
+            if (equalCostLinks.has(line.id)) return line.claimed_amount;
+            if (line.match_status === 'zero_charge') return 0;
+            if (line.match_status === 'matched' && line.suggested_order_id) return line.claimed_amount;
+            return null;
+        };
 
-    const saved = new Map(data.decisions.map((row) => [row.line_id, row]));
-    const linkExceptions = new Map<string, ClaimLinkException['reason'][]>();
-    for (const {line_id,reason} of data.linkExceptions) {
-        linkExceptions.set(line_id, [...(linkExceptions.get(line_id) ?? []), reason]);
-    }
-    const isIncluded = (line: ClaimLine) =>
-        Boolean(!isFreeModify(line) && line.raw_text.includedTryIn && (line.claimed_amount === null || line.claimed_amount === 0) && !saved.has(line.id) && !linkExceptions.has(line.id));
-    const harmony = ['harmony', 'harmonylab'].includes(lab.toLowerCase().replace(/[^a-z]/g, ''));
-    const includedHarmonyTryIn = (line: ClaimLine) => harmony && line.claimed_amount === 0 &&
-        !line.raw_text.voidAtSource && !line.raw_text.writtenPriceDifference &&
-        !(Number(saved.get(line.id)?.decided_amount) > 0) &&
-        /^(pmma|try[\s-]*in|ترا[ىي] *[إأا]ن|بروف[هة])$/i.test(line.raw_text.service?.trim() ?? '');
-    const hiddenHarmonyTryIns = data.lines.filter(includedHarmonyTryIn).length;
-    const lines = data.lines.filter(line => !includedHarmonyTryIn(line) && !isIncluded(line));
-    const groups = groupCompetingInvoiceLines(
-        lines.map((line) => ({
-            id: line.id,
-            supplierId: claim.lab_id,
-            orderId: line.matched_order_id ?? line.suggested_order_id ?? saved.get(line.id)?.details.legacyOrderId,
-            amount: line.claimed_amount,
-            acceptedAmount: saved.get(line.id)?.decided_amount ?? undefined,
-            separateWork: Boolean(saved.get(line.id)?.details.separateWork || saved.get(line.id)?.details.tryInAmount),
-        })),
-    );
-    const conflicts = new Set(groups.flatMap((group) => group.map((row) => row.id)));
-    const manualGroups = new Map<string, string[]>();
-    for (const line of lines) {
-        const id = line.review_group_id ?? saved.get(line.id)?.details.reviewGroupId;
-        if (id) manualGroups.set(id, [...(manualGroups.get(id) ?? []), line.id]);
-    }
+        const differences = lines.filter(
+            (line) => accepted(line) !== null && line.claimed_amount !== null && line.claimed_amount !== accepted(line),
+        );
+        const pending = lines.filter((line) => !line.raw_text.voidAtSource && accepted(line) === null);
+        const extractedTotal = lines.reduce((total,line)=>total+Math.round((line.claimed_amount??0)*100),0)/100;
+        const acceptedTotal = lines.reduce((total,line)=>total+Math.round((accepted(line)??0)*100),0)/100;
+        const netDifference = differences.reduce((total,line)=>total+Math.round((line.claimed_amount??0)*100)-Math.round((accepted(line)??0)*100),0)/100;
+        const repeatGroups = groupClaimReviewRepeats(lines, suggestions);
+        const repeatedIds = new Set([
+            ...repeatGroups.flatMap(group => group.map(line => line.id)),
+            ...[...manualGroups.values()].filter(group => group.length > 1).flat(),
+            ...conflicts,
+        ]);
+        const suggestionsByLine = new Map(suggestions?.lines.map(item=>[item.lineId,item]));
+        const exactLineIds = new Set(lines.filter(line=>{
+            const item=suggestionsByLine.get(line.id);
+            const decision=saved.get(line.id);
+            return isFreeModify(line) ? !decision?.details.noCharge : !line.raw_text.voidAtSource && (equalCostLinks.has(line.id) || item?.exact && !item.warnings.length) && !linkExceptions.has(line.id)
+                && (!decision || decision.decision==='query' && !decision.details.applyId)
+                && (!line.matched_order_id || equalCostLinks.has(line.id) || line.matched_order_id===item?.candidates[0]?.orderId);
+        }).map(line=>line.id));
+        const differenceIds = new Set(differences.map(line => line.id));
+        const statusCounts = new Map<ClaimLineStatus, number>();
+        const statusByLine = new Map(lines.map(line => {
+            const decision = saved.get(line.id);
+            const suggestion = suggestionsByLine.get(line.id);
+            const status = getClaimLineStatus({
+                claimed: line.claimed_amount,
+                accepted: accepted(line),
+                linked: Boolean(line.matched_order_id),
+                voidAtSource: line.raw_text.voidAtSource,
+                freeModification: isFreeModify(line),
+                noCharge: decision?.details.noCharge,
+                rejected: decision?.decision === 'reject',
+                conflict: conflicts.has(line.id),
+                exact: exactLineIds.has(line.id),
+                manualReview: linkExceptions.has(line.id),
+                hasNoMatch: suggestions?.generation != null && !suggestion?.candidates.length && !line.raw_text.candidates?.length,
+                equalCost: equalCostLinks.has(line.id),
+            });
+            statusCounts.set(status, (statusCounts.get(status) ?? 0) + 1);
+            return [line.id, status] as const;
+        }));
+        return {
+            saved, linkExceptions, hiddenHarmonyTryIns, lines, groups, conflicts, manualGroups, equalCostLinks, accepted,
+            differences, differenceIds, pending, extractedTotal, acceptedTotal, netDifference, repeatGroups, repeatedIds,
+            suggestionsByLine, exactLineIds, statusByLine, statusCounts,
+        };
+    }, [data, claim.lab_id, lab, suggestions]);
 
-    const equalCostLinks = new Set(data.equalCostLinks);
-    const accepted = (line: ClaimLine): number | null => {
-        if (line.raw_text.voidAtSource) return null;
-        if (isFreeModify(line)) return saved.get(line.id)?.details.noCharge ? 0 : null;
-        const decision = saved.get(line.id);
-        if (decision?.decided_amount === 0) return 0;
-        if (equalCostLinks.has(line.id) && (!decision || decision.details.confirmedExactMatch ||
-            (decision.decision === 'query' && decision.reason === 'تم تغيير الربط؛ راجع المبلغ المقبول مرة أخرى'))) return line.claimed_amount;
-        if (conflicts.has(line.id)) return null;
-        if (decision) return decision.decided_amount;
-        if (linkExceptions.has(line.id)) return null;
-        if (equalCostLinks.has(line.id)) return line.claimed_amount;
-        if (line.match_status === 'zero_charge') return 0;
-        if (line.match_status === 'matched' && line.suggested_order_id) return line.claimed_amount;
-        return null;
-    };
-
-    const differences = lines.filter(
-        (line) => accepted(line) !== null && line.claimed_amount !== null && line.claimed_amount !== accepted(line),
-    );
-    const pending = lines.filter((line) => !line.raw_text.voidAtSource && accepted(line) === null);
-    const extractedTotal = lines.reduce((total,line)=>total+Math.round((line.claimed_amount??0)*100),0)/100;
-    const acceptedTotal = lines.reduce((total,line)=>total+Math.round((accepted(line)??0)*100),0)/100;
-    const netDifference = differences.reduce((total,line)=>total+Math.round((line.claimed_amount??0)*100)-Math.round((accepted(line)??0)*100),0)/100;
-    const repeatGroups = groupClaimReviewRepeats(lines, suggestions);
-    const repeatedIds = new Set([
-        ...repeatGroups.flatMap(group => group.map(line => line.id)),
-        ...[...manualGroups.values()].filter(group => group.length > 1).flat(),
-        ...conflicts,
-    ]);
-    const visible = lines.filter(
-        (line) =>
+    const visible = useMemo(() => {
+        if (!review) return [];
+        const { lines, statusByLine, repeatedIds, accepted, differenceIds } = review;
+        const query = search.trim();
+        return lines.filter(line =>
             (!activeGroup.length || activeGroup.includes(line.id)) &&
-            (!search ||
+            (!lineStatus || statusByLine.get(line.id) === lineStatus) &&
+            (!query ||
                 [line.raw_text.patientName, line.raw_text.externalReference, line.raw_text.service].some((value) =>
-                    value?.includes(search.trim()),
+                    value?.includes(query),
                 )) &&
             (filter === 'all' ||
                 (filter === 'nonrepeated' && !repeatedIds.has(line.id)) ||
                 (filter === 'repeated' && repeatedIds.has(line.id)) ||
                 (filter === 'pending' && !line.raw_text.voidAtSource && accepted(line) === null) ||
-                (filter === 'differences' && differences.includes(line)) ||
-                (filter === 'reviewed' && accepted(line) !== null)),
-    );
-    const active = visible.find((line) => line.id === activeId) ?? visible[0];
+                (filter === 'differences' && differenceIds.has(line.id)) ||
+                (filter === 'reviewed' && accepted(line) !== null)));
+    }, [review, activeGroup, lineStatus, search, filter]);
+
+    const advanceFrom = typeof activeId === 'object' ? activeId : null;
+    const active = advanceFrom
+        ? visible.find(line => line.line_no > advanceFrom.line_no) ?? visible.find(line => line.id === advanceFrom.id)
+        : activeId === null ? undefined : visible.find(line => line.id === activeId) ?? visible[0];
+    const canAdvance = Boolean(active && visible.at(-1)?.id !== active.id);
+    useEffect(() => {
+        if (!advanceFrom) return;
+        setActiveId(active?.id ?? null);
+        if (active && active.id !== advanceFrom.id) {
+            lineDetailRef.current?.focus({ preventScroll: true });
+            lineDetailRef.current?.scrollIntoView({ block: 'start' });
+        } else {
+            setFeedback('تم حفظ قرار البند. مفيش بنود تالية في العرض الحالي.');
+        }
+    }, [advanceFrom, active]);
+
+    const missingCostIds = useMemo(() => {
+        const ids = new Set(review?.lines.map(costOrderId));
+        return [...ids].filter(id => id && !linkedOrderCosts.has(id)).sort().join(',');
+    }, [review, linkedOrderCosts]);
+
+    useEffect(() => {
+        if (tab !== 'lines' || !missingCostIds) return;
+        let live = true;
+        void loadClaimOrderCosts(missingCostIds.split(',')).then(costs => {
+            if (!live) return;
+            setLinkedOrderCosts(current => new Map([...current, ...costs]));
+            setOrderCostError('');
+        }).catch(() => { if (live) setOrderCostError(missingCostIds); });
+        return () => { live = false; };
+    }, [missingCostIds, orderCostAttempt, tab]);
+
+    function retryOrderCosts() {
+        setOrderCostError('');
+        setOrderCostAttempt(attempt => attempt + 1);
+    }
+
+    async function finishLineSave(line: ClaimLine, advance: boolean, saving: Promise<boolean>) {
+        const saved = await saving;
+        if (saved && advance) {
+            setActiveId(selection => selection === activeId ? { id: line.id, line_no: line.line_no } : selection);
+        }
+        return saved;
+    }
+
+    if (!data || !review) {
+        if (error) return <ClaimsAlertBanner tone="error" message={error} />;
+        return <ClaimsLoadingState message="جارٍ تحميل بنود المطالبة…" />;
+    }
+    const {
+        saved, linkExceptions, hiddenHarmonyTryIns, lines, groups, conflicts, manualGroups, equalCostLinks, accepted,
+        differences, pending, extractedTotal, acceptedTotal, netDifference, repeatGroups, repeatedIds,
+        suggestionsByLine, exactLineIds, statusByLine, statusCounts,
+    } = review;
+    const orderCostsFailed = Boolean(missingCostIds && orderCostError === missingCostIds);
     const original = active ? data.files.find((file) => file.id === active.source_file_id) : undefined;
     const draftAction = (decision?: ClaimDecision) =>
         decision?.details.tryInAmount
@@ -622,17 +771,10 @@ function ClaimReview({
         setActiveGroup(ids);
         setSearch('');
         setFilter('all');
+        setLineStatus('');
         setActiveId(ids[0] ?? '');
     }
 
-    const suggestionsByLine = new Map(suggestions?.lines.map(item=>[item.lineId,item]));
-    const exactLineIds = new Set(lines.filter(line=>{
-        const item=suggestionsByLine.get(line.id);
-        const decision=saved.get(line.id);
-        return isFreeModify(line) ? !decision?.details.noCharge : !line.raw_text.voidAtSource && (equalCostLinks.has(line.id) || item?.exact && !item.warnings.length) && !linkExceptions.has(line.id)
-            && (!decision || decision.decision==='query' && !decision.details.applyId)
-            && (!line.matched_order_id || equalCostLinks.has(line.id) || line.matched_order_id===item?.candidates[0]?.orderId);
-    }).map(line=>line.id));
     const claimStatus = statusMeta[claim.status];
     const statedPiasters = claim.claimed_total === null ? null : Math.round(claim.claimed_total * 100);
     const extractedPiasters = data.lines.reduce((sum, line) => sum + Math.round((line.claimed_amount ?? 0) * 100), 0);
@@ -655,12 +797,10 @@ function ClaimReview({
                     throw new Error('لم تُقرأ بنود تلقائيًا من هذا المستند. افتح المستند وأضف البنود يدويًا.');
                 }
                 const savedCount = await recordClaimDraftLines(claim, file.id, draft, policy.serial, null);
-                await refreshClaimMatches(claim.id).catch(() => {});
-                setSuggestionVersion(value => value + 1);
                 return savedCount > 0
-                    ? `تم استخراج ${savedCount} بند وتحديث اقتراحات المطابقة.`
+                    ? `تم استخراج ${savedCount} بند.`
                     : 'بنود هذا المستند محفوظة بالفعل.';
-            }, '');
+            }, '', { files: true, suggestions: 'generate' });
         } finally {
             setExtractingFileId('');
         }
@@ -885,6 +1025,9 @@ function ClaimReview({
 
             {feedback && <ClaimsAlertBanner tone="success" message={feedback} />}
             {error && <ClaimsAlertBanner tone="error" message={error} />}
+            {orderCostsFailed && (
+                <ClaimsAlertBanner tone="warning" message="تعذر تحميل فرق تكلفة بعض الأوردرات." onRetry={retryOrderCosts} />
+            )}
 
             {/* Main Lines Review Workspace: Instant Filters + Master-Detail */}
             <div className={claimsCardClass + ' space-y-3 p-3 sm:p-4'}>
@@ -896,13 +1039,13 @@ function ClaimReview({
                             { id: 'repeated', label: 'مكررة', count: repeatedIds.size },
                             { id: 'pending', label: 'تحتاج مراجعة', count: pending.length },
                             { id: 'differences', label: 'فروق', count: differences.length },
-                            { id: 'reviewed', label: 'تم حسمها', count: lines.length - pending.length },
+                            { id: 'reviewed', label: 'تم حسمها', count: lines.filter(line => accepted(line) !== null).length },
                         ].map((item) => (
                             <button
                                 key={item.id}
                                 type="button"
                                 aria-pressed={filter === item.id}
-                                onClick={() => { setActiveGroup([]); setFilter(item.id); }}
+                                onClick={() => { setActiveGroup([]); setFilter(item.id); setLineStatus(''); }}
                                 className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${
                                     filter === item.id
                                         ? 'border-primary-600 bg-primary-600 text-white shadow-sm'
@@ -956,15 +1099,37 @@ function ClaimReview({
                         )}
                     </div>
                 </div>
-                <div className="relative">
-                    <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-surface-400" />
-                    <input
-                        className={claimsFieldClass + ' pr-9'}
-                        value={search}
-                        onChange={(event) => setSearch(event.target.value)}
-                        placeholder="بحث باسم المريض أو الخدمة أو مرجع الشيت..."
-                        aria-label="بحث البنود"
-                    />
+                <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(14rem,auto)]">
+                    <div className="relative">
+                        <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-surface-400" />
+                        <input
+                            className={claimsFieldClass + ' pr-9'}
+                            value={search}
+                            onChange={(event) => setSearch(event.target.value)}
+                            placeholder="بحث باسم المريض أو الخدمة أو مرجع الشيت..."
+                            aria-label="بحث البنود"
+                        />
+                    </div>
+                    <label className="flex items-center gap-2 text-xs font-bold text-surface-700">
+                        <span className="shrink-0">موقف البند</span>
+                        <select
+                            className={claimsFieldClass + ' min-w-0 truncate'}
+                            value={lineStatus}
+                            onChange={event => {
+                                const value = event.target.value;
+                                setLineStatus(isClaimLineStatus(value) ? value : '');
+                                setFilter('all');
+                                setActiveGroup([]);
+                            }}
+                        >
+                            <option value="">كل المواقف ({lines.length})</option>
+                            {Object.keys(claimLineStatuses).filter(isClaimLineStatus).map(status => (
+                                <option key={status} value={status}>
+                                    {claimLineStatuses[status].label} ({statusCounts.get(status) ?? 0})
+                                </option>
+                            ))}
+                        </select>
+                    </label>
                 </div>
             </div>
 
@@ -978,25 +1143,13 @@ function ClaimReview({
                         <ClaimsEmptyState title="لا توجد بنود في هذا العرض" description="جرّب تغيير البحث أو التصفية." />
                     ) : (
                         visible.map((line) => {
-                            const lineAccepted = accepted(line);
                             const isSelected = line.id === active?.id;
                             const isConflict = conflicts.has(line.id);
-                            const isDiff = differences.includes(line);
                             const decision = saved.get(line.id);
-                            const tone: ClaimsTone =
-                                lineAccepted === null ? (isConflict ? 'red' : line.matched_order_id ? 'blue' : exactLineIds.has(line.id) ? 'emerald' : 'amber') : isDiff ? 'amber' : 'emerald';
-                            const statusText = isFreeModify(line) ? (decision?.details.noCharge ? 'بند بلا مقابل · تم الحسم' : 'مقترح: بند بلا مقابل') : line.raw_text.voidAtSource ? 'مشطوب · خارج الإجمالي' :
-                                lineAccepted === null
-                                    ? line.matched_order_id
-                                        ? 'تم الربط · المبلغ بانتظار القرار'
-                                        : isConflict ? 'راجع التكرار'
-                                        : exactLineIds.has(line.id) ? 'مطابق تماما'
-                                        : linkExceptions.has(line.id) ? 'مراجعة يدوية'
-                                        : suggestions && !suggestionsByLine.get(line.id)?.candidates.length ? 'لا يوجد تطابق'
-                                        : 'يحتاج مراجعة'
-                                    : isDiff
-                                      ? 'فرق مسجل'
-                                      : equalCostLinks.has(line.id) ? 'مطابق · المبلغ مقبول' : 'تمت المراجعة';
+                            const status = claimLineStatuses[statusByLine.get(line.id) ?? 'pending'];
+                            const linkedId = costOrderId(line);
+                            const orderCost = linkedId ? linkedOrderCosts.get(linkedId) : undefined;
+                            const costDifference = claimOrderCostDifference(orderCost, line.claimed_amount);
 
                             return (
                                 <div
@@ -1052,8 +1205,23 @@ function ClaimReview({
                                         <p className="mt-1 text-xs text-surface-500">
                                             {line.raw_text.service || '—'}{line.raw_text.date ? ` · ${line.raw_text.date}` : ''}
                                         </p>
+                                        {linkedId && (
+                                            <p className={`mt-1 text-xs font-semibold ${costDifference === 0
+                                                ? 'text-emerald-700' : costDifference === null ? 'text-surface-500' : 'text-amber-800'}`}>
+                                                {costDifference === null
+                                                    ? orderCost === null || orderCostsFailed
+                                                        ? 'فرق تكلفة الأوردر غير متاح'
+                                                        : 'جارٍ تحميل فرق تكلفة الأوردر…'
+                                                    : costDifference === 0
+                                                        ? 'تكلفة الأوردر مطابقة للمطالبة'
+                                                        : <>
+                                                            تكلفة الأوردر {costDifference > 0 ? 'أعلى' : 'أقل'} من المطالبة بـ{' '}
+                                                            <bdi>{formatEgp(Math.abs(costDifference))}</bdi>
+                                                        </>}
+                                            </p>
+                                        )}
                                         <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
-                                            <ClaimsBadge tone={tone}>{statusText}</ClaimsBadge>
+                                            <ClaimsBadge tone={status.tone}>{status.label}</ClaimsBadge>
                                             {isConflict && line.matched_order_id && <ClaimsBadge tone="red">راجع التكرار</ClaimsBadge>}
                                             {decision && (
                                                 <span className="text-[11px] font-semibold text-surface-600">
@@ -1069,7 +1237,7 @@ function ClaimReview({
                     )}
                 </nav>
 
-                <div ref={lineDetailRef} className="min-w-0 scroll-mt-16 space-y-4">
+                <div ref={lineDetailRef} tabIndex={-1} className="min-w-0 scroll-mt-16 space-y-4">
                     {active && !equalCostLinks.has(active.id) && !saved.has(active.id) && linkExceptions.get(active.id)?.map(reason=>(
                         <ClaimsAlertBanner key={reason} tone="warning" message={linkExceptionLabels[reason]} />
                     ))}
@@ -1079,9 +1247,10 @@ function ClaimReview({
                     </>}
                     {active && isFreeModify(active) && <>
                         <FreeClaimLine key={active.id} line={active} resolved={Boolean(saved.get(active.id)?.details.noCharge)}
-                            busy={busy||monthLocked||claim.status==='reviewed'} onSave={(reference,resolve)=>run(
+                            canAdvance={canAdvance}
+                            busy={busy||monthLocked||claim.status==='reviewed'} onSave={(reference,resolve,advance=false)=>finishLineSave(active, advance, run(
                                 ()=>saveClaimNoCharge(active,reference,resolve),
-                                resolve?'تم اعتماد البند بلا مقابل':'تم حفظ الربط للإشارة فقط')} />
+                                resolve?'تم اعتماد البند بلا مقابل':'تم حفظ الربط للإشارة فقط'))} />
                         {original&&<SourceDocument key={original.id} file={original}/>}
                     </>}
                     {active && !active.raw_text.voidAtSource && !isFreeModify(active) && (
@@ -1092,25 +1261,33 @@ function ClaimReview({
                             preferredOrder={suggestedChoice?.lineId === active.id ? suggestedChoice.orderId : undefined}
                             file={original}
                             suggestion={suggestionsByLine.get(active.id)}
+                            suggestionsBusy={suggestionsBusy}
+                            suggestionsError={Boolean(suggestionsError)}
                             equalCostLink={equalCostLinks.has(active.id)}
                             exact={exactLineIds.has(active.id) && !equalCostLinks.has(active.id)}
                             onExact={()=>void inspectExactMatches(active.id)}
                             latest={saved.get(active.id)}
                             busy={busy || monthLocked}
+                            canAdvance={canAdvance}
                             conflict={conflicts.has(active.id) && !equalCostLinks.has(active.id)}
                             labName={labName}
                             onFinancialChanged={async () => {
-                                setData(await loadClaim(claim));
-                                await updateSuggestions();
+                                setLinkedOrderCosts(new Map());
+                                retryOrderCosts();
+                                await reloadClaimReview();
+                                updateSuggestions('generate');
                             }}
                             linkLocked={claim.status === 'reviewed'}
                             onLink={(id, confirmedLab) => run(async () => {
                                 await linkClaimOrder(active, id, confirmedLab);
-                                await updateSuggestions();
                                 setSuggestedChoice(undefined);
-                            }, id ? 'تم حفظ ربط الحالة' : 'تم إلغاء ربط الحالة')}
-                            onSave={(id, type, amount, reason, details) =>
-                                run(
+                            }, id ? 'تم حفظ ربط الحالة' : 'تم إلغاء ربط الحالة', {
+                                suggestions: id && suggestionsByLine.get(active.id)?.candidates.some(candidate => candidate.orderId === id)
+                                    ? 'read'
+                                    : 'generate',
+                            })}
+                            onSave={(id, type, amount, reason, details, advance) =>
+                                finishLineSave(active, advance, run(
                                     async () => {
                                         await saveClaimDecision(
                                             active,
@@ -1121,10 +1298,10 @@ function ClaimReview({
                                             details,
                                             saved.get(active.id)?.id ?? null,
                                         );
-                                        await updateSuggestions();
                                     },
                                     'تم حفظ قرار البند',
-                                )
+                                    { suggestions: 'read' },
+                                ))
                             }
                         />
                     )}
@@ -1134,8 +1311,7 @@ function ClaimReview({
                             onSave={(reading, amount) => run(async () => {
                                 await saveClaimReading(claim.id, active, reading, amount, null);
                                 setSuggestedChoice(undefined);
-                                await updateSuggestions();
-                            }, 'تم حفظ تصحيح القراءة')} />
+                            }, 'تم حفظ تصحيح القراءة', { suggestions: 'generate' })} />
                     )}
                 </div>
             </div>
@@ -1143,11 +1319,13 @@ function ClaimReview({
             {/* Secondary Tools Section (below the main workspace) */}
             <div className="space-y-3 border-t border-surface-200/80 pt-4">
                 <ClaimIntelligence
-                    key={data.lines.length + ':' + suggestionVersion}
-                    onSnapshot={setSuggestions}
+                    snapshot={suggestions}
+                    loading={suggestionsBusy}
+                    snapshotError={suggestionsError}
+                    onRequest={queueSuggestions}
                     onDraft={async lineId=>{
-                        setData(await loadClaim(claim));
-                        setSuggestionVersion(value=>value+1);
+                        await reloadClaimReview();
+                        updateSuggestions('read');
                         if (lineId) openGroup([lineId]);
                     }}
                     claim={claim}
@@ -1168,16 +1346,15 @@ function ClaimReview({
                                 const lineId = await saveClaimReading(claim.id, undefined, reading, amount, fileId);
                                 openGroup([]);
                                 setActiveId(lineId);
-                                await updateSuggestions();
-                            }, 'تم حفظ البند اليدوي')} />
+                            }, 'تم حفظ البند اليدوي', { suggestions: 'generate' })} />
                         <details className={claimsCardClass}>
                             <summary className="cursor-pointer text-sm font-bold text-surface-900">رفع مستند إضافي</summary>
                             <ClaimStatementImport lab={lab} busy={busy} typedTotal={statedPiasters} existingTotal={extractedPiasters} savedHashes={savedHashes} additional
                                 onSave={async (file, draft, serial, warning) => {
                                     await recordClaimDraftDocument(claim, file, draft, serial, warning);
-                                    await updateSuggestions();
-                                    setData(await loadClaim(claim));
+                                    setData(await loadClaim(claimId));
                                     setFeedback('تم حفظ المستند وبنوده.');
+                                    updateSuggestions('generate');
                                 }} />
                         </details>
                     </div>
@@ -1191,28 +1368,7 @@ function ClaimReview({
                     onExtract={(file) => void extractStoredFile(file)}
                 />
 
-                {data.datedOrders.length > 0 && (
-                    <details className={claimsCardClass}>
-                        <summary className="flex cursor-pointer items-center justify-between text-sm font-bold text-surface-900">
-                            <span>حالات بتاريخ محاسبي يدوي</span>
-                            <ClaimsBadge tone="blue">{data.datedOrders.length}</ClaimsBadge>
-                        </summary>
-                        <ul className="mt-3 divide-y divide-surface-100">
-                            {data.datedOrders.map((order) => (
-                                <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
-                                    <div>
-                                        <span className="font-semibold text-surface-900">{order.patient_name}</span>
-                                        <bdi className="mr-2 font-mono text-xs text-surface-500">{order.case_id}</bdi>
-                                    </div>
-                                    <div className="flex items-center gap-3 text-xs tabular-nums">
-                                        <bdi className="text-surface-500">{order.accounting_delivery_date}</bdi>
-                                        <strong className="text-sm font-bold text-surface-900">{formatEgp(order.lab_cost)}</strong>
-                                    </div>
-                                </li>
-                            ))}
-                        </ul>
-                    </details>
-                )}
+                <DatedClaimOrders lab_id={claim.lab_id} period={claim.period} />
 
                 {(groups.length > 0 || manualGroups.size > 0) && (
                     <details className={claimsCardClass}>
@@ -1255,14 +1411,15 @@ function ClaimReview({
                 unmatchedLines={pending.length}
                 unclaimedOrders={suggestions?.unclaimed}
                 onUnclaimedChanged={async () => {
-                    setData(await loadClaim(claim));
-                    await updateSuggestions();
+                    await reloadClaimReview();
+                    updateSuggestions('generate');
                 }}
                 onSelectMonth={onSelectMonth}
                 onReviewClaim={() => {
                     setSearch('');
                     setActiveGroup([]);
                     setFilter(pending.length ? 'pending' : 'all');
+                    setLineStatus('');
                     setTab('lines');
                     document.getElementById('claim-tab-lines')?.focus();
                 }}
@@ -1278,17 +1435,62 @@ function ClaimReview({
 }
 
 
+function DatedClaimOrders({ lab_id, period }: Pick<Claim, 'lab_id' | 'period'>) {
+    const [orders, setOrders] = useState<Awaited<ReturnType<typeof loadDatedClaimOrders>>>();
+    const [error, setError] = useState(false);
+
+    async function load() {
+        setError(false);
+        try {
+            setOrders(await loadDatedClaimOrders({ lab_id, period }));
+        } catch {
+            setError(true);
+        }
+    }
+
+    return (
+        <details className={claimsCardClass} onToggle={event => { if (event.currentTarget.open) void load(); }}>
+            <summary className="flex cursor-pointer items-center justify-between text-sm font-bold text-surface-900">
+                <span>حالات بتاريخ محاسبي يدوي</span>
+                {orders && <ClaimsBadge tone="blue">{orders.length}</ClaimsBadge>}
+            </summary>
+            {error ? <p className="mt-2 text-sm text-red-700">تعذر تحميل الحالات. افتح القسم مرة أخرى للمحاولة.</p>
+                : !orders ? <p className="mt-2 text-sm text-surface-600">جارٍ تحميل الحالات…</p>
+                : orders.length === 0 ? <p className="mt-2 text-sm text-surface-600">لا توجد حالات بتاريخ محاسبي يدوي.</p>
+                : (
+                    <ul className="mt-3 divide-y divide-surface-100">
+                        {orders.map(order => (
+                            <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+                                <div>
+                                    <span className="font-semibold text-surface-900">{order.patient_name}</span>
+                                    <bdi className="mr-2 font-mono text-xs text-surface-500">{order.case_id}</bdi>
+                                </div>
+                                <div className="flex items-center gap-3 text-xs tabular-nums">
+                                    <bdi className="text-surface-500">{order.accounting_delivery_date}</bdi>
+                                    <strong className="text-sm font-bold text-surface-900">{formatEgp(order.lab_cost)}</strong>
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+        </details>
+    );
+}
+
 function LineReview({
     line,
     claim,
     preferredOrder,
     suggestion,
+    suggestionsBusy,
+    suggestionsError,
     exact,
     equalCostLink,
     onExact,
     file,
     latest,
     busy,
+    canAdvance,
     conflict,
     labName,
     onSave,
@@ -1300,15 +1502,19 @@ function LineReview({
     claim: Claim;
     preferredOrder?: string;
     suggestion?: ClaimSuggestionLine;
+    suggestionsBusy: boolean;
+    suggestionsError: boolean;
     exact: boolean;
     equalCostLink: boolean;
     onExact: () => void;
     file?: ClaimFile;
     latest?: ClaimDecision;
     busy: boolean;
+    canAdvance: boolean;
     conflict: boolean;
     labName: (id: string) => string;
-    onSave: (id: string | null, type: DecisionType, amount: number | null, reason: string, details: DecisionDetails) => Promise<boolean>;
+    onSave: (id: string | null, type: DecisionType, amount: number | null, reason: string,
+        details: DecisionDetails, advance: boolean) => Promise<boolean>;
     onLink: (orderId: string | null, confirmedLab?: {id:string|null}) => Promise<boolean>;
     linkLocked: boolean;
     onFinancialChanged: () => Promise<void>;
@@ -1328,7 +1534,8 @@ function LineReview({
     const [message, setMessage] = useState('');
     const [otherLabConfirmation,setOtherLabConfirmation] = useState<string>();
     const [alreadyClaimedConfirmation, setAlreadyClaimedConfirmation] = useState<string>();
-    const [orderClaimLinks, setOrderClaimLinks] = useState<Map<string, OrderClaimLink[]>>(() => new Map());
+    const [orderLinksState, setOrderLinksState] = useState<{ key: string; map?: Map<string, OrderClaimLink[]> }>();
+    const [orderLoadAttempt, setOrderLoadAttempt] = useState(0);
     const [orderAdjustmentsState, setOrderAdjustmentsState] = useState<{
         key: string;
         status: 'loaded' | 'error';
@@ -1350,43 +1557,47 @@ function LineReview({
     );
     const [description, setDescription] = useState(latest?.details.separateWork?.description ?? '');
     const [orders, setOrders] = useState<Order[]>([]);
+    const [ordersError, setOrdersError] = useState(false);
+    const [loadedOrderKeys, setLoadedOrderKeys] = useState('');
     const candidateKeys = [
-        ...new Set([preferredOrder, line.matched_order_id, line.suggested_order_id, ...autoCandidates.map(item=>item.orderId), ...legacyCandidates.map(item=>item.orderId)].filter(Boolean)),
-    ].join(',');
+        ...new Set([orderId, preferredOrder, line.matched_order_id, line.suggested_order_id, ...autoCandidates.map(item=>item.orderId),
+            ...legacyCandidates.map(item=>item.orderId)].filter(Boolean)),
+    ].sort().join(',');
 
     useEffect(() => {
         if (!candidateKeys) return;
         let live = true;
-        void Promise.all(candidateKeys.split(',').map((id) => getOrder(id).catch(() => null))).then((rows) => {
-            if (live) setOrders(rows.filter((order) => order !== null));
-        });
+        void getOrdersByIds(candidateKeys.split(','), { includeComments: false }).then(rows => {
+            if (live) {
+                setOrders(rows);
+                setLoadedOrderKeys(candidateKeys);
+                setOrdersError(false);
+            }
+        }).catch(() => { if (live) setOrdersError(true); });
         return () => {
             live = false;
         };
-    }, [candidateKeys]);
+    }, [candidateKeys, orderLoadAttempt]);
 
-    const allVisibleOrderIds = Array.from(new Set([...orders, ...resultOrders].map((o) => o.id))).sort().join(',');
+    const allVisibleOrderIds = [...new Set([
+        ...candidateKeys.split(',').filter(Boolean), ...resultOrders.map(order => order.id),
+    ])].sort().join(',');
     useEffect(() => {
         if (!allVisibleOrderIds) return;
         let live = true;
         const ids = allVisibleOrderIds.split(',');
-        void Promise.all([loadOrderClaimLinks(ids), loadOrderPayableAdjustments(ids)])
-            .then(([links, adjustments]) => {
-                if (live) {
-                    setOrderClaimLinks(links);
-                    setOrderAdjustmentsState({ key: allVisibleOrderIds, status: 'loaded', map: adjustments });
-                }
-            })
-            .catch(() => {
-                if (live) {
-                    setOrderClaimLinks(new Map());
-                    setOrderAdjustmentsState({ key: allVisibleOrderIds, status: 'error', map: new Map() });
-                }
-            });
+        void loadOrderClaimLinks(ids, claim.id).then(map => {
+            if (live) setOrderLinksState({ key: allVisibleOrderIds, map });
+        }).catch(() => { if (live) setOrderLinksState({ key: allVisibleOrderIds }); });
+        void loadOrderPayableAdjustments(ids).then(map => {
+            if (live) setOrderAdjustmentsState({ key: allVisibleOrderIds, status: 'loaded', map });
+        }).catch(() => {
+            if (live) setOrderAdjustmentsState({ key: allVisibleOrderIds, status: 'error', map: new Map() });
+        });
         return () => {
             live = false;
         };
-    }, [allVisibleOrderIds, claim.id]);
+    }, [allVisibleOrderIds, claim.id, orderLoadAttempt]);
 
     const adjustmentsError =
         Boolean(allVisibleOrderIds) &&
@@ -1403,8 +1614,9 @@ function LineReview({
         return orderAdjustmentsState?.map.get(`${order.id}:${order.supplierId}`) ?? 0;
     };
 
-    const otherClaimLinks = (id: string) =>
-        (orderClaimLinks.get(id) ?? []).filter((link) => link.claimId !== claim.id);
+    const orderClaimLinks = orderLinksState?.key === allVisibleOrderIds ? orderLinksState.map : undefined;
+    const orderLinksError = orderLinksState?.key === allVisibleOrderIds && !orderClaimLinks;
+    const otherClaimLinks = (id: string) => orderClaimLinks?.get(id) ?? [];
 
     const selected = [...orders, ...resultOrders].find((item) => item.id === orderId);
     const selectedOtherClaims = selected ? otherClaimLinks(selected.id) : [];
@@ -1418,6 +1630,7 @@ function LineReview({
     const systemCost = effectiveOrderLabCost(selected, orderAdjustment(selected));
 
     async function confirmLink(order: Order) {
+        if (!orderClaimLinks) return;
         if (otherClaimLinks(order.id).length > 0) {
             setAlreadyClaimedConfirmation(order.id);
             return;
@@ -1428,8 +1641,10 @@ function LineReview({
         }
         setOtherLabConfirmation(order.id);
     }
-    const comparable=systemCost!=null && line.claimed_amount!=null;
-    const hasDifference=comparable && Math.round(((systemCost??0)-(line.claimed_amount??0))*100)!==0;
+    const costDifference = claimOrderCostDifference(systemCost, line.claimed_amount);
+    const comparable = costDifference !== null;
+    const hasDifference = comparable && costDifference !== 0;
+    const saveDisabled = busy || Boolean(latest?.details.applyId) || (Boolean(selected) && !adjustmentsReady);
     const defaultAcceptance=equalCostLink && type==='accept' && !action && orderId===line.matched_order_id;
     const reviewCost=hasDifference || Boolean(problem || isOtherLab || conflict || zeroDraft || line.raw_text.writtenPriceDifference ||
         selected?.isRedo || (line.raw_text.service && /try\s*in|تراي|بروفة/i.test(line.raw_text.service)));
@@ -1460,6 +1675,8 @@ function LineReview({
 
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
+        const advance = event.nativeEvent instanceof SubmitEvent && event.nativeEvent.submitter?.getAttribute('value') === 'next';
+        if (saveDisabled || (advance && !canAdvance)) return;
         setMessage('');
         const value =
             type === 'query' ? null : type === 'reject' ? 0 : type === 'accept' ? line.claimed_amount : Number(amount);
@@ -1497,7 +1714,7 @@ function LineReview({
             costDecision: action || undefined,
             tryInAmount,
             separateWork: action === 'separate_work' ? { description: description.trim() } : undefined,
-        });
+        }, advance);
     }
 
     function selectOrder(order: Order, more?: ReactNode) {
@@ -1565,7 +1782,10 @@ function LineReview({
             <div className="space-y-2" aria-label="الأوردرات المرشحة">
                 <div className="flex flex-wrap items-center gap-2">
                     <ClaimsBadge tone={exact || equalCostLink ? 'emerald' : autoCandidates.length ? 'amber' : 'slate'}>
-                        {exact || equalCostLink ? 'مطابق تماما' : autoCandidates.length ? 'يحتاج مراجعة' : suggestion ? 'لا يوجد تطابق' : 'جارٍ التحقق من الترشيحات'}
+                        {exact || equalCostLink ? 'مطابق تماما' : autoCandidates.length || legacyCandidates.length ? 'يحتاج مراجعة'
+                            : suggestionsBusy ? 'جارٍ التحقق من الترشيحات'
+                            : suggestionsError ? 'تعذر تحميل الترشيحات'
+                            : suggestion ? 'لا يوجد تطابق' : 'لا توجد ترشيحات محفوظة'}
                     </ClaimsBadge>
                     {exact && (
                         <button type="button" className={claimsButtonPrimary} disabled={busy || linkLocked} onClick={onExact}>
@@ -1735,7 +1955,13 @@ function LineReview({
                     </p>}
                     {latest?.decided_amount == null&&!equalCostLink&&<p className="mt-1 text-sm text-surface-700">الخطوة التالية: اعتمد مبلغ البند من قرار المراجعة.</p>}
                 </div>}
-                {line.matched_order_id&&!linkedOrder&&<p className="text-sm">تم حفظ الربط. جارٍ تحميل بيانات الأوردر المرتبط.</p>}
+                {line.matched_order_id && !linkedOrder && !ordersError && (
+                    <p className="text-sm">
+                        {loadedOrderKeys === candidateKeys
+                            ? 'تم حفظ الربط. بيانات الأوردر المرتبط غير متاحة.'
+                            : 'تم حفظ الربط. جارٍ تحميل بيانات الأوردر المرتبط.'}
+                    </p>
+                )}
                 {latest?.details.linkedCaseId && !line.matched_order_id && !orderId && (
                     <p className="rounded-xl bg-surface-50 px-3 py-2 text-xs text-surface-700">
                         مرجع الربط المستورد <bdi className="font-mono font-semibold">{latest.details.linkedCaseId}</bdi>
@@ -1749,9 +1975,18 @@ function LineReview({
                         <div className="mt-3">{candidateBody}</div>
                     </details>
                 ) : candidateBody}
+                {(ordersError || orderLinksError || adjustmentsError) && (
+                    <ClaimsAlertBanner tone="warning" message="تعذر تحميل بعض بيانات الأوردرات."
+                        onRetry={() => {
+                            setOrdersError(false);
+                            setOrderLinksState(undefined);
+                            setOrderAdjustmentsState(undefined);
+                            setOrderLoadAttempt(attempt => attempt + 1);
+                        }} />
+                )}
                 {selected && orderId!==line.matched_order_id && <button type="button" className={claimsButtonSecondary}
-                    disabled={busy || linkLocked || Boolean(latest?.details.applyId)} onClick={()=>void confirmLink(selected)}>
-                    تأكيد ربط الحالة للمراجعة
+                    disabled={busy || linkLocked || Boolean(latest?.details.applyId) || !orderClaimLinks} onClick={()=>void confirmLink(selected)}>
+                    {!orderClaimLinks && !orderLinksError ? 'جارٍ التحقق من المطالبات المرتبطة…' : 'تأكيد ربط الحالة للمراجعة'}
                 </button>}
                 {selected && selected.id === alreadyClaimedConfirmation && selected.id !== line.matched_order_id && (
                     <section className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3" aria-label="تأكيد وجود الأوردر في مطالبة أخرى">
@@ -1910,14 +2145,16 @@ function LineReview({
                                 />
                             </label>
                             {message && <ClaimsAlertBanner tone="error" message={message} />}
-                            <button
-                                type="submit"
-                                className={claimsButtonSecondary + ' w-full sm:w-auto'}
-                                disabled={busy || Boolean(latest?.details.applyId) || (Boolean(selected) && !adjustmentsReady)}
-                            >
-                                <CheckCircle2 className="h-4 w-4" />
-                                <span>حفظ للمراجعة</span>
-                            </button>
+                            <div className="flex flex-wrap gap-2">
+                                <button type="submit" className={claimsButtonSecondary + ' w-full sm:w-auto'} disabled={saveDisabled}>
+                                    <CheckCircle2 className="h-4 w-4" />
+                                    حفظ للمراجعة
+                                </button>
+                                <button type="submit" value="next" className={claimsButtonPrimary + ' w-full sm:w-auto'}
+                                    disabled={saveDisabled || !canAdvance}>
+                                    احفظ وانتقل للتالي <ChevronLeft className="h-4 w-4" />
+                                </button>
+                            </div>
                         </form>
 
                         {/* Financial Apply / Preview / Confirmation / Result / Reverse */}

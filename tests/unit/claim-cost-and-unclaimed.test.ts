@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+    claimOrderCostDifference,
     effectiveOrderLabCost,
     evaluateOrderCostMismatches,
     filterActiveUnclaimedOrders,
@@ -64,6 +65,21 @@ describe('unified effective lab cost', () => {
                 },
             ]),
         ).toEqual([]);
+    });
+});
+
+describe('claim line order cost difference', () => {
+    it.each([
+        [550, 500, 50],
+        [450, 500, -50],
+        [0, 500, -500],
+        [500, 500, 0],
+        [501.11, 500.89, 0.22],
+        [null, 500, null],
+        [undefined, 500, null],
+        [500, null, null],
+    ])('compares %s to the claimed amount %s', (orderCost, claimedAmount, difference) => {
+        expect(claimOrderCostDifference(orderCost, claimedAmount)).toBe(difference);
     });
 });
 
