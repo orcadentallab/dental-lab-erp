@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isEmployeeExpenseClaim, isLedgerTransaction } from '../../src/utils/transactions';
+import { isEmployeeExpenseClaim, isLedgerTransaction, isOpenEmployeeExpenseClaim } from '../../src/utils/transactions';
+import type { Transaction } from '../../src/services/db';
 import {
     ALL_EXPENSE_CATEGORIES,
     EMPLOYEE_EXPENSE_CATEGORIES,
@@ -8,6 +9,22 @@ import {
 } from '../../src/constants/expenseCategories';
 
 describe('employee expense ledger boundary', () => {
+    it('lists open staff claims regardless of role and recognizes legacy claims for known employees', () => {
+        const employeeIds = new Set(['employee-1']);
+        const claim: Transaction = {
+            id: 'claim-1', type: 'expense', amount: 100, date: '2026-12-05', description: 'Delivery',
+            category: EXPENSE_CATEGORY.shipping, entityId: 'employee-1', entityType: 'representative', status: 'pending',
+        };
+
+        expect(isOpenEmployeeExpenseClaim(claim, new Set())).toBe(true);
+        expect(isOpenEmployeeExpenseClaim({ ...claim, entityType: 'general', status: 'approved' }, employeeIds)).toBe(true);
+        expect(isOpenEmployeeExpenseClaim({ ...claim, entityType: 'general', entityId: 'other' }, employeeIds)).toBe(false);
+        expect(isOpenEmployeeExpenseClaim({ ...claim, entityType: 'supplier' }, employeeIds)).toBe(false);
+        expect(isOpenEmployeeExpenseClaim({ ...claim, status: 'settled' }, employeeIds)).toBe(false);
+        expect(isOpenEmployeeExpenseClaim({ ...claim, status: 'rejected' }, employeeIds)).toBe(false);
+        expect(isOpenEmployeeExpenseClaim({ ...claim, isRegistered: true }, employeeIds)).toBe(false);
+    });
+
     it('keeps pending, approved, and settled employee claims out of the ledger', () => {
         for (const status of ['pending', 'approved', 'settled'] as const) {
             const claim = {

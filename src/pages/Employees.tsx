@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db, type User, type EmployeeAdvance, type EmployeeCustody, type EmployeeCommission, type Transaction } from '../services/db';
 import { financeService, type Cashbox } from '../services/financeService';
 import { getEmployeeFinanceStats, type EmployeeFinanceStats } from '../utils/employeeFinance';
+import { isOpenEmployeeExpenseClaim } from '../utils/transactions';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import {
@@ -273,21 +274,9 @@ export default function Employees() {
         });
     }, [users, selectedMonth, advances, custodies, commissions, transactions]);
 
-    // Pending Representative Expenses
     const pendingExpenses = useMemo(() => {
-        const reps = users.filter(u =>
-            u.username !== 'admin' &&
-            (u.role === 'representative' || u.employeeType === 'sales_rep' || u.role === 'admin')
-        );
-
-        return transactions.filter(t =>
-            t.type === 'expense' &&
-            !t.isRegistered &&
-            t.status !== 'settled' &&
-            t.status !== 'rejected' &&
-            !['bonus', 'deduction', 'مرتبات وأجور'].includes(t.category) &&
-            reps.some(r => r.id === t.entityId)
-        );
+        const employeeIds = new Set(users.filter(user => user.role !== 'doctor').map(user => user.id));
+        return transactions.filter(transaction => isOpenEmployeeExpenseClaim(transaction, employeeIds));
     }, [users, transactions]);
 
     // Expense Handlers

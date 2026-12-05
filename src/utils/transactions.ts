@@ -16,3 +16,12 @@ export function isEmployeeExpenseClaim(transaction: Partial<Transaction>): boole
 export function isLedgerTransaction(transaction: Partial<Transaction>): boolean {
     return !isEmployeeExpenseClaim(transaction);
 }
+
+export function isOpenEmployeeExpenseClaim(transaction: Transaction, employeeIds: ReadonlySet<string>): boolean {
+    return isEmployeeExpenseClaim(transaction)
+        && (transaction.entityType === 'representative' || employeeIds.has(transaction.entityId ?? ''))
+        && !transaction.isRegistered
+        && transaction.status !== 'settled'
+        && transaction.status !== 'rejected'
+        && !['bonus', 'deduction', 'commission'].includes(transaction.category);
+}
