@@ -375,7 +375,7 @@ BEGIN
 END;
 $$;
 
--- Update reallocate_voided_obligation_allocations (preserving closed-month locks & source-tx credit owner from 20261204190000)
+-- Update reallocate_voided_obligation_allocations (preserving closed-month locks & source-tx credit owner from 20261205010000)
 CREATE OR REPLACE FUNCTION public.reallocate_voided_obligation_allocations(
     p_voided_obligation_id UUID,
     p_new_obligation_id UUID DEFAULT NULL,
@@ -1255,6 +1255,9 @@ BEGIN
         END IF;
         IF EXISTS (SELECT 1 FROM public.lab_claims WHERE lab_id = p_lab AND period < p_period AND NOT public.lab_month_locked(p_lab, period)) THEN
             RAISE EXCEPTION 'Close the prior claim month first';
+        END IF;
+        IF jsonb_array_length(public.lab_claim_cost_mismatches(p_lab, p_period)) > 0 THEN
+            RAISE EXCEPTION 'Claim decisions differ from system order costs. Apply or correct them before closing.';
         END IF;
         snap := public.lab_month_statement(p_lab, p_period);
     WHEN 'cutoff' THEN
