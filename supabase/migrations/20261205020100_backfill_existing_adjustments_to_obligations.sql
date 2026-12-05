@@ -101,6 +101,11 @@ DECLARE
     v_count INTEGER;
     v_total NUMERIC;
 BEGIN
+    IF NOT EXISTS (SELECT 1 FROM public.adjustments)
+       AND NOT EXISTS (SELECT 1 FROM public.suppliers) THEN
+        RETURN;
+    END IF;
+
     IF EXISTS (
         SELECT 1 FROM manifest_inputs m
         LEFT JOIN public.adjustments a ON a.id = m.id
