@@ -11,23 +11,52 @@ describe('unified effective lab cost', () => {
             issue_state: 'doctor_rejected',
             lab_cost: 500,
             rejected_lab_cost: 0,
-            adjustment_amount: 0,
         };
         const zeroCost = {
             issue_state: 'none',
             lab_cost: 0,
             rejected_lab_cost: null,
-            adjustment_amount: 0,
         };
-        expect(effectiveOrderLabCost(doctorRejected)).toBe(0);
-        expect(effectiveOrderLabCost(zeroCost)).toBe(0);
+        expect(effectiveOrderLabCost(doctorRejected, 0)).toBe(0);
+        expect(effectiveOrderLabCost(zeroCost, 0)).toBe(0);
     });
 
-    it('applies obligation adjustments and returns 0 for cancelled/lab_rejected orders, null for deleted', () => {
-        expect(effectiveOrderLabCost({ is_deleted: true, lab_cost: 700 })).toBeNull();
-        expect(effectiveOrderLabCost({ issue_state: 'cancelled', lab_cost: 700 })).toBe(0);
-        expect(effectiveOrderLabCost({ issue_state: 'lab_rejected', lab_cost: 700 })).toBe(0);
-        expect(effectiveOrderLabCost({ issue_state: 'none', lab_cost: 1000, adjustment_amount: -150 })).toBe(850);
+    it('applies obligation adjustments (1000 - 150 = 850) and returns 0 for cancelled/lab_rejected, null for deleted', () => {
+        expect(effectiveOrderLabCost({ is_deleted: true, lab_cost: 700 }, 0)).toBeNull();
+        expect(effectiveOrderLabCost({ issue_state: 'cancelled', lab_cost: 700 }, 0)).toBe(0);
+        expect(effectiveOrderLabCost({ issue_state: 'lab_rejected', lab_cost: 700 }, 0)).toBe(0);
+        const adjusted = effectiveOrderLabCost({ issue_state: 'none', lab_cost: 1000 }, -150);
+        expect(adjusted).toBe(850);
+        expect(
+            evaluateOrderCostMismatches([
+                {
+                    lineId: 'l-adj-1',
+                    lineNo: 1,
+                    orderId: 'ord-1000',
+                    caseId: 'CASE-1000',
+                    patient: 'Patient',
+                    decision: 'accept',
+                    claimedAmount: 1000,
+                    decidedAmount: 1000,
+                    effectiveOrderCost: adjusted,
+                },
+            ]),
+        ).toHaveLength(1);
+        expect(
+            evaluateOrderCostMismatches([
+                {
+                    lineId: 'l-adj-2',
+                    lineNo: 1,
+                    orderId: 'ord-1000',
+                    caseId: 'CASE-1000',
+                    patient: 'Patient',
+                    decision: 'adjust',
+                    claimedAmount: 1000,
+                    decidedAmount: 850,
+                    effectiveOrderCost: adjusted,
+                },
+            ]),
+        ).toEqual([]);
     });
 });
 

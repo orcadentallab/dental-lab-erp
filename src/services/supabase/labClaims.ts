@@ -165,6 +165,17 @@ export async function loadCostPreviewPayables(keys: string[]) {
     }
     return result;
 }
+
+export async function loadOrderPayableAdjustments(keys: string[]): Promise<Map<string, number>> {
+    const map = new Map<string, number>();
+    if (!keys.length) return map;
+    const payables = await loadCostPreviewPayables(keys);
+    for (const row of payables) {
+        const key = `${row.order_id}:${row.entity_id}`;
+        map.set(key, (map.get(key) ?? 0) + (row.adjustment_amount ?? 0));
+    }
+    return map;
+}
 export async function listClaims(): Promise<Claim[]> {
     const { data, error } = await supabase.from('lab_claims').select('*').order('period', {ascending:false}).order('created_at', {ascending:false});
     if (error) throw error;

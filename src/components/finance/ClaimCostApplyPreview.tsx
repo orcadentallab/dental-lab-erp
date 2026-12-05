@@ -112,7 +112,7 @@ function LiveCostPreview({
             const orderAdjustment = payables
                 .filter((item) => item.entity_id === order?.supplier_id)
                 .reduce((sum, item) => sum + (item.adjustment_amount ?? 0), 0);
-            const effectiveLab = effectiveOrderLabCost(order ? { ...order, adjustment_amount: orderAdjustment } : undefined);
+            const effectiveLab = effectiveOrderLabCost(order, orderAdjustment);
             const groupSum = orderId ? orderDecidedSum.get(orderId) : undefined;
             const matched =
                 effectiveLab != null &&

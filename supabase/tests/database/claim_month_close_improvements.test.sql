@@ -1,4 +1,21 @@
 begin;
+-- Mirror production ownership (postgres owns these functions in prod; local Supabase CLI replay creates them as supabase_admin).
+do $$
+begin
+    if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'resolve_allocation_canonical_entity_id' and pg_get_userbyid(p.proowner) <> 'postgres') then
+        alter function public.resolve_allocation_canonical_entity_id(text, uuid) owner to postgres;
+        grant execute on function public.resolve_allocation_canonical_entity_id(text, uuid) to postgres, service_role;
+    end if;
+    if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'reverse_adjustment_applications_for_obligation' and pg_get_userbyid(p.proowner) <> 'postgres') then
+        alter function public.reverse_adjustment_applications_for_obligation(uuid, text, uuid) owner to postgres;
+        grant execute on function public.reverse_adjustment_applications_for_obligation(uuid, text, uuid) to postgres, service_role;
+    end if;
+    if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'apply_adjustment_credits_to_open_obligations' and pg_get_userbyid(p.proowner) <> 'postgres') then
+        alter function public.apply_adjustment_credits_to_open_obligations(text, uuid, text, uuid) owner to postgres;
+        grant execute on function public.apply_adjustment_credits_to_open_obligations(text, uuid, text, uuid) to postgres, service_role;
+    end if;
+exception when insufficient_privilege then null;
+end $$;
 select plan(11);
 
 do $$
@@ -53,19 +70,19 @@ begin
     insert into public.transactions (entity_type, entity_id, type, category, amount, date, status, is_approved, description)
     values ('supplier', v_lab_pay_only, 'expense', 'supplier_payment', 500, date '2026-10-15', 'approved', true, 'Pay only');
 
-    -- Orders for Lab A in Oct 2026
-    insert into public.orders (case_id, patient_name, doctor_id, supplier_id, shade, status, production_status, issue_state, total_price, lab_cost, rejected_lab_cost, cost, delivery_date, actual_delivery_date)
+    -- Orders for Lab A in Oct 2026 (BHV-REJ-01 starts as final_ready/none, then delivers and transitions via RPCs)
+    insert into public.orders (case_id, patient_name, doctor_id, supplier_id, shade, status, production_status, issue_state, total_price, lab_cost, rejected_lab_cost, cost, delivery_date, actual_delivery_date, created_at)
     values
-        ('BHV-REJ-01', 'مريض مرفوض', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'doctor_rejected', 1000, 500, 0, 500, date '2026-10-05', date '2026-10-05'),
-        ('BHV-ZERO-01', 'مريض صفري', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 0, 0, null, 0, date '2026-10-06', date '2026-10-06'),
-        ('BHV-ADJ-01', 'مريض معدل', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 2000, 1000, null, 1000, date '2026-10-07', date '2026-10-07'),
-        ('BHV-VOID-01', 'مريض ملغي سطر', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 800, 400, null, 400, date '2026-10-08', date '2026-10-08'),
-        ('BHV-D1-01', 'مريض قرار 1', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-09', date '2026-10-09'),
-        ('BHV-D2-01', 'مريض قرار 2', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-10', date '2026-10-10'),
-        ('BHV-D3-01', 'مريض قرار 3', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-11', date '2026-10-11'),
-        ('BHV-NOV-01', 'مريض نوفمبر', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 600, 300, null, 300, date '2026-11-05', date '2026-11-05'),
-        ('BHV-LABB-01', 'مريض معمل آخر', v_doc_id, v_lab_b, 'A1', 'Delivered', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-12', date '2026-10-12'),
-        ('BHV-MULTI-01', 'مريض متعدد', v_doc_id, v_lab_b, 'A1', 'Delivered', 'final_delivered', 'none', 20000, 13920, null, 13920, date '2026-10-15', date '2026-10-15');
+        ('BHV-REJ-01', 'مريض مرفوض', v_doc_id, v_lab_a, 'A1', 'Ready', 'final_ready', 'none', 1000, 500, null, 500, date '2026-10-05', null, timestamptz '2026-10-05 09:00:00+00'),
+        ('BHV-ZERO-01', 'مريض صفري', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 0, 0, null, 0, date '2026-10-06', date '2026-10-06', now()),
+        ('BHV-ADJ-01', 'مريض معدل', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 2000, 1000, null, 1000, date '2026-10-07', date '2026-10-07', now()),
+        ('BHV-VOID-01', 'مريض ملغي سطر', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 800, 400, null, 400, date '2026-10-08', date '2026-10-08', now()),
+        ('BHV-D1-01', 'مريض قرار 1', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-09', date '2026-10-09', now()),
+        ('BHV-D2-01', 'مريض قرار 2', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-10', date '2026-10-10', now()),
+        ('BHV-D3-01', 'مريض قرار 3', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-11', date '2026-10-11', now()),
+        ('BHV-NOV-01', 'مريض نوفمبر', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 600, 300, null, 300, date '2026-11-05', date '2026-11-05', now()),
+        ('BHV-LABB-01', 'مريض معمل آخر', v_doc_id, v_lab_b, 'A1', 'Delivered', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-12', date '2026-10-12', now()),
+        ('BHV-MULTI-01', 'مريض متعدد', v_doc_id, v_lab_b, 'A1', 'Delivered', 'final_delivered', 'none', 20000, 13920, null, 13920, date '2026-10-15', date '2026-10-15', now());
 
     select id into v_ord_rej from public.orders where case_id = 'BHV-REJ-01';
     select id into v_ord_zero from public.orders where case_id = 'BHV-ZERO-01';
@@ -83,14 +100,9 @@ begin
     set adjustment_amount = -200, net_amount = net_amount - 200
     where order_id = v_ord_adj and entity_id = v_lab_a and entity_type = 'external_lab';
 
-    -- Orderless adjustment payable for Lab A (old balance <= 2026-10-31)
-    insert into public.financial_obligations (
-        order_id, entity_type, entity_id, direction, trigger_type, trigger_date, due_date,
-        gross_amount, adjustment_amount, net_amount, source, notes
-    ) values (
-        null, 'external_lab', v_lab_a, 'payable', 'manual_adjustment', date '2026-10-02', date '2026-10-15',
-        250, 0, 250, 'adjustment', 'Orderless old balance'
-    );
+    -- Orderless adjustment payable for Lab A (old balance <= 2026-10-31) created via adjustments
+    insert into public.adjustments (entity_type, entity_id, amount, type, date, reason)
+    values ('supplier', v_lab_a, 250.00, 'credit', date '2026-10-02', 'Orderless old balance');
 
     -- Test 1: Non-admin rejected by lab_order_effective_cost
     perform set_config('request.jwt.claims', json_build_object('sub', v_non_admin_auth::text, 'role', 'authenticated')::text, true);
@@ -101,8 +113,17 @@ begin
         perform set_config('test.non_admin_blocked', 'true', true);
     end;
 
-    -- Switch to admin
+    -- Switch to admin, deliver BHV-REJ-01, and transition through allowed doctor_reject_order transition
+    perform set_config('request.jwt.claim.sub', v_admin_auth::text, true);
     perform set_config('request.jwt.claims', json_build_object('sub', v_admin_auth::text, 'role', 'authenticated')::text, true);
+    perform public.record_order_final_delivery_v2(v_ord_rej, timestamptz '2026-10-05 10:00:00+00', gen_random_uuid());
+    perform public.apply_order_issue_transition_v2(
+        v_ord_rej, 'doctor_reject_order', 'Test rejection', gen_random_uuid(),
+        'zero', 0, 'Claims Behav Admin', 'fit', 'external_lab'
+    );
+    update public.orders
+    set rejected_lab_cost = 0, rejected_lab_cost_status = 'resolved'
+    where id = v_ord_rej;
 
     -- Test 2 & 3: effective cost values
     perform set_config('test.eff_rej', public.lab_order_effective_cost(v_ord_rej)::text, true);
@@ -191,9 +212,9 @@ end $$;
 select is(current_setting('test.non_admin_blocked'), 'true', 'non-admin cannot call lab_order_effective_cost');
 select is(current_setting('test.eff_rej'), '0', 'doctor_rejected effective cost is 0');
 select is(current_setting('test.eff_zero'), '0', 'zero-cost order effective cost is 0');
-select is(current_setting('test.eff_adj'), '800', 'adjusted order effective cost is 800');
-select is(current_setting('test.empty_paid'), '0', 'no-activity lab has paid=0');
-select is(current_setting('test.payonly_paid'), '500', 'payment-only lab has paid=500');
+select is(current_setting('test.eff_adj')::numeric, 800::numeric, 'adjusted order effective cost is 800');
+select is(current_setting('test.empty_paid')::numeric, 0::numeric, 'no-activity lab has paid=0');
+select is(current_setting('test.payonly_paid')::numeric, 500::numeric, 'payment-only lab has paid=500');
 select is(current_setting('test.live_before_gen'), 'true', 'get_lab_claim_suggestions returns live unclaimed before generate');
 select is(current_setting('test.void_still_in_unclaimed'), 'true', 'order linked only to voidAtSource line stays unclaimed');
 select is(current_setting('test.zero_excluded'), 'true', 'zero-cost and doctor-rejected orders excluded from unclaimed');

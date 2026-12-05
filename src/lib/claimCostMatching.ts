@@ -10,15 +10,18 @@ export type EffectiveCostOrderInput = {
     labCost?: number | null;
     rejected_lab_cost?: number | null;
     rejectedLabCost?: number | null;
-    adjustment_amount?: number | null;
-    adjustmentAmount?: number | null;
 };
 
 /**
  * Computes the unified effective lab cost for an order (after rejection and adjustments),
  * never falling back to the original list price on cancelled/rejected orders.
+ * Requires `adjustmentTotal` (sum of active external-lab payable `adjustment_amount`)
+ * so no caller can accidentally omit obligation adjustments.
  */
-export function effectiveOrderLabCost(order?: EffectiveCostOrderInput | null): number | null | undefined {
+export function effectiveOrderLabCost(
+    order: EffectiveCostOrderInput | null | undefined,
+    adjustmentTotal: number,
+): number | null | undefined {
     if (!order) return undefined;
     if (order.is_deleted || order.isDeleted) return null;
 
@@ -46,8 +49,7 @@ export function effectiveOrderLabCost(order?: EffectiveCostOrderInput | null): n
 
     if (base === null || base === undefined) return null;
 
-    const adjustment = order.adjustment_amount ?? order.adjustmentAmount ?? 0;
-    return Math.max(0, Math.round((base + adjustment) * 100) / 100);
+    return Math.max(0, Math.round((base + adjustmentTotal) * 100) / 100);
 }
 
 export type MultiLineOrderDecisionInput = {

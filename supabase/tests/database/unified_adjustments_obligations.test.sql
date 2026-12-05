@@ -1,5 +1,43 @@
 BEGIN;
 
+-- Mirror production ownership (postgres owns resolve_allocation_canonical_entity_id in prod;
+-- local Supabase CLI replay creates it as supabase_admin). Scoped to this test transaction only.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public'
+          AND p.proname = 'resolve_allocation_canonical_entity_id'
+          AND pg_get_userbyid(p.proowner) <> 'postgres'
+    ) THEN
+        ALTER FUNCTION public.resolve_allocation_canonical_entity_id(TEXT, UUID) OWNER TO postgres;
+        GRANT EXECUTE ON FUNCTION public.resolve_allocation_canonical_entity_id(TEXT, UUID) TO postgres, service_role;
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public'
+          AND p.proname = 'reverse_adjustment_applications_for_obligation'
+          AND pg_get_userbyid(p.proowner) <> 'postgres'
+    ) THEN
+        ALTER FUNCTION public.reverse_adjustment_applications_for_obligation(UUID, TEXT, UUID) OWNER TO postgres;
+        GRANT EXECUTE ON FUNCTION public.reverse_adjustment_applications_for_obligation(UUID, TEXT, UUID) TO postgres, service_role;
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public'
+          AND p.proname = 'apply_adjustment_credits_to_open_obligations'
+          AND pg_get_userbyid(p.proowner) <> 'postgres'
+    ) THEN
+        ALTER FUNCTION public.apply_adjustment_credits_to_open_obligations(TEXT, UUID, TEXT, UUID) OWNER TO postgres;
+        GRANT EXECUTE ON FUNCTION public.apply_adjustment_credits_to_open_obligations(TEXT, UUID, TEXT, UUID) TO postgres, service_role;
+    END IF;
+EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+END $$;
+
 SELECT plan(24);
 
 -- Setup test entities

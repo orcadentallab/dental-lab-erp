@@ -32,6 +32,7 @@ import {
     linkClaimOrder,
     loadClaim,
     loadOrderClaimLinks,
+    loadOrderPayableAdjustments,
     refreshClaimMatches,
     saveClaimDecision,
     updateClaimStatus,
@@ -1328,6 +1329,7 @@ function LineReview({
     const [otherLabConfirmation,setOtherLabConfirmation] = useState<string>();
     const [alreadyClaimedConfirmation, setAlreadyClaimedConfirmation] = useState<string>();
     const [orderClaimLinks, setOrderClaimLinks] = useState<Map<string, OrderClaimLink[]>>(() => new Map());
+    const [orderAdjustments, setOrderAdjustments] = useState<Map<string, number>>(() => new Map());
     const [showOverride,setShowOverride] = useState(false);
     const zeroDraft=line.raw_text.unmatchedDraftAction==='zero_preview';
     const [type, setType] = useState<DecisionType>(equalCostLink && latest?.decision === 'query' && latest.reason === 'تم تغيير الربط؛ راجع المبلغ المقبول مرة أخرى' ? 'accept' : latest?.decision ?? (equalCostLink?'accept':zeroDraft?'adjust':'query'));
@@ -1363,17 +1365,27 @@ function LineReview({
     useEffect(() => {
         if (!allVisibleOrderIds) return;
         let live = true;
-        void loadOrderClaimLinks(allVisibleOrderIds.split(','))
-            .then((links) => {
-                if (live) setOrderClaimLinks(links);
+        const ids = allVisibleOrderIds.split(',');
+        void Promise.all([loadOrderClaimLinks(ids), loadOrderPayableAdjustments(ids)])
+            .then(([links, adjustments]) => {
+                if (live) {
+                    setOrderClaimLinks(links);
+                    setOrderAdjustments(adjustments);
+                }
             })
             .catch(() => {
-                if (live) setOrderClaimLinks(new Map());
+                if (live) {
+                    setOrderClaimLinks(new Map());
+                    setOrderAdjustments(new Map());
+                }
             });
         return () => {
             live = false;
         };
     }, [allVisibleOrderIds, claim.id]);
+
+    const orderAdjustment = (order?: Pick<Order, 'id' | 'supplierId'>) =>
+        order?.supplierId ? (orderAdjustments.get(`${order.id}:${order.supplierId}`) ?? 0) : 0;
 
     const otherClaimLinks = (id: string) =>
         (orderClaimLinks.get(id) ?? []).filter((link) => link.claimId !== claim.id);
@@ -1387,7 +1399,7 @@ function LineReview({
     const isOtherLab = selected && selected.supplierId !== claim.lab_id;
     const linkedOrder=[...orders,...resultOrders].find(order=>order.id===line.matched_order_id);
     const recordedLab = (id: string | null | undefined) => id ? labName(id) : 'بدون معمل خارجي مسجّل';
-    const systemCost = effectiveOrderLabCost(selected);
+    const systemCost = effectiveOrderLabCost(selected, orderAdjustment(selected));
 
     async function confirmLink(order: Order) {
         if (otherClaimLinks(order.id).length > 0) {
@@ -1494,7 +1506,7 @@ function LineReview({
                         </bdi>
                     </div>
                     <span className="text-sm font-extrabold tabular-nums text-primary-700">
-                        {formatEgp(effectiveOrderLabCost(order))}
+                        {formatEgp(effectiveOrderLabCost(order, orderAdjustment(order)))}
                     </span>
                 </div>
                 <span className="mt-1.5 block text-xs text-surface-600">
@@ -1685,7 +1697,7 @@ function LineReview({
                     <p className="text-sm">
                         <bdi className="font-mono">{linkedOrder.caseId}</bdi> · {linkedOrder.patientName} ·
                         {' '}<bdi>{linkedOrder.accountingDeliveryDate || linkedOrder.actualDeliveryDate || linkedOrder.deliveryDate || 'التاريخ غير مسجل'}</bdi> ·
-                        {' '}{formatEgp(effectiveOrderLabCost(linkedOrder))} · {recordedLab(linkedOrder.supplierId)}
+                        {' '}{formatEgp(effectiveOrderLabCost(linkedOrder, orderAdjustment(linkedOrder)))} · {recordedLab(linkedOrder.supplierId)}
                     </p>
                     {linkedOrder.supplierId !== claim.lab_id&&<p className="mt-1 text-sm font-bold text-red-800">
                         معمل المطالبة {labName(claim.lab_id)} · معمل الأوردر {recordedLab(linkedOrder.supplierId)}
