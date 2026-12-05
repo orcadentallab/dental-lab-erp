@@ -280,7 +280,7 @@ BEGIN
             v_exp.amount,
             'Owner-approved closed-month exception: reversed cross-lab leaked allocation (due amount unchanged; only paid/remaining corrected)',
             jsonb_build_object(
-                'repairMigration', '20261204190100_repair_cross_lab_payment_allocations',
+                'repairMigration', '20261205010100_repair_cross_lab_payment_allocations',
                 'closedMonthException', TRUE,
                 'ownerApproved', TRUE,
                 'dueAmountUnchanged', TRUE,
@@ -401,7 +401,7 @@ BEGIN
                 v_pay_rec.lab_id,
                 v_apply,
                 'Re-applied freed cash from cross-lab leak repair (payment-scoped)',
-                jsonb_build_object('repairMigration', '20261204190100_repair_cross_lab_payment_allocations')
+                jsonb_build_object('repairMigration', '20261205010100_repair_cross_lab_payment_allocations')
             );
 
             v_to_reapply := v_to_reapply - v_apply;

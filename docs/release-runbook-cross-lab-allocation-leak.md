@@ -1,8 +1,8 @@
 # Release Runbook: Cross-Lab Payment Allocation Leak Fix & Repair
 
 **Migrations:**
-1. `supabase/migrations/20261204190000_fix_cross_entity_allocation_leak.sql`
-2. `supabase/migrations/20261204190100_repair_cross_lab_payment_allocations.sql`
+1. `supabase/migrations/20261205010000_fix_cross_entity_allocation_leak.sql`
+2. `supabase/migrations/20261205010100_repair_cross_lab_payment_allocations.sql`
 
 ---
 
@@ -53,8 +53,8 @@ SELECT
 ---
 
 ## 3. Apply Migrations (Only After Owner Approval)
-1. Apply `20261204190000_fix_cross_entity_allocation_leak.sql` (runtime guard + closed-month locks + source-transaction credit owner).
-2. Apply `20261204190100_repair_cross_lab_payment_allocations.sql` (exact tuple preflight + allocation row entity/type/direction check + `orca.suppress_lab_auto_reconcile = '1'` to prevent deferred trigger from touching unrelated Harmony payments + narrow 3-row closed-month exception + post-lock payment-scoped reconciliation).
+1. Apply `20261205010000_fix_cross_entity_allocation_leak.sql` (runtime guard + closed-month locks + source-transaction credit owner).
+2. Apply `20261205010100_repair_cross_lab_payment_allocations.sql` (exact tuple preflight + allocation row entity/type/direction check + `orca.suppress_lab_auto_reconcile = '1'` to prevent deferred trigger from touching unrelated Harmony payments + narrow 3-row closed-month exception + post-lock payment-scoped reconciliation).
 
 ---
 
@@ -70,6 +70,6 @@ Run AFTER fingerprint and verify:
 ---
 
 ## 5. Stop / Abort Conditions
-- **ABORT immediately** if `20261204190100` preflight raises (tuple mismatch or unexpected cross-entity rows) — transaction rolls back automatically with 0 writes.
+- **ABORT immediately** if `20261205010100` preflight raises (tuple mismatch or unexpected cross-entity rows) — transaction rolls back automatically with 0 writes.
 - **ABORT & restore from pre-deploy backup** if any of `all_payments_hash`, `closed_other_obl_hash`, `closed_3_due_hash`, `lab_claims_hash`, or `lab_month_events_hash` differs from BEFORE, or if any lab's `obl_rem` / `lab_payment_available` / `active_credit_rem` deviates from the expected values above.
 - Resume finance writes only after all AFTER checks pass.
