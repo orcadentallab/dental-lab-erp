@@ -67,7 +67,7 @@ export interface ClaimSuggestionLine {
 }
 export interface ClaimSuggestionSnapshot {
     generation:number|null; generatedAt:string|null; dismissed:Record<string,number>; lines:ClaimSuggestionLine[];
-    unclaimed:{orderId:string;caseId:string;date:string;cost:number|null;carriedForward?:boolean;hasCandidate?:boolean;patientName?:string|null}[];
+    unclaimed:{orderId:string;caseId:string;date:string;cost:number|null;carriedForward?:boolean;hasCandidate?:boolean;candidateLine?:number|null;patientName?:string|null}[];
 }
 
 export async function readClaimSuggestions(claimId:string):Promise<ClaimSuggestionSnapshot|null> {
@@ -144,10 +144,10 @@ export interface ClaimDecision {
 const bucket = 'lab-claim-files';
 
 export async function loadCostPreviewOrders(keys: string[]) {
-    const result = new Map<string, { id: string; case_id: string; supplier_id: string | null; lab_cost: number | null; cost: number | null; rejected_lab_cost: number | null; issue_state: string | null; is_deleted: boolean | null }>();
+    const result = new Map<string, { id: string; case_id: string; supplier_id: string | null; status: string | null; production_status: string | null; lab_cost: number | null; cost: number | null; rejected_lab_cost: number | null; issue_state: string | null; is_deleted: boolean | null }>();
     for (let i = 0; i < keys.length; i += 100) {
         const {data, error} = await supabase.from('orders')
-            .select('id,case_id,supplier_id,lab_cost,cost,rejected_lab_cost,issue_state,is_deleted').in('id',keys.slice(i,i+100));
+            .select('id,case_id,supplier_id,status,production_status,lab_cost,cost,rejected_lab_cost,issue_state,is_deleted').in('id',keys.slice(i,i+100));
         if (error) throw error;
         for (const order of data) result.set(order.id,order);
     }
@@ -155,11 +155,11 @@ export async function loadCostPreviewOrders(keys: string[]) {
 }
 
 export async function loadCostPreviewPayables(keys: string[]) {
-    const result: { order_id: string; entity_id: string; net_amount: number; allocated_amount: number; remaining_amount: number; status: string }[] = [];
+    const result: { order_id: string; entity_id: string; adjustment_amount: number | null; net_amount: number; allocated_amount: number; remaining_amount: number; status: string }[] = [];
     for (let i = 0; i < keys.length; i += 100) {
         const {data,error} = await supabase.from('financial_obligations')
-            .select('order_id,entity_id,net_amount,allocated_amount,remaining_amount,status')
-            .in('order_id',keys.slice(i,i+100)).eq('direction','payable').eq('entity_type','external_lab').neq('status','void');
+            .select('order_id,entity_id,adjustment_amount,net_amount,allocated_amount,remaining_amount,status')
+            .in('order_id',keys.slice(i,i+100)).eq('direction','payable').eq('entity_type','external_lab').not('status','in','(void,written_off)');
         if (error) throw error;
         result.push(...data);
     }
@@ -360,7 +360,8 @@ export async function loadClaimMonthOverview(month:string): Promise<MonthLabSumm
     return data;
 }
 
-export type ClaimOrderAction = 'next_claim'|'add_line'|'zero_preview';
+export type UnclaimedOrderDecisionAction = 'settled_earlier' | 'not_billed_keep' | 'other_month_claim';
+export type ClaimOrderAction = 'next_claim'|'add_line'|'zero_preview'|UnclaimedOrderDecisionAction;
 
 export interface ClaimOrderDisposition {
     order_id:string; action:ClaimOrderAction; reason:string; recorded_at:string; actor:string; line_id:string|null;
@@ -377,6 +378,22 @@ export async function planClaimOrder(claimId:string,orderId:string,action:ClaimO
     });
     if(error) throw error;
     return data;
+}
+
+export async function decideUnclaimedOrders(
+    claimId: string,
+    orderIds: string[],
+    action: UnclaimedOrderDecisionAction,
+    reason = '',
+): Promise<number> {
+    const { data, error } = await supabase.rpc('decide_unclaimed_lab_orders', {
+        p_claim: claimId,
+        p_order_ids: orderIds,
+        p_action: action,
+        p_reason: reason,
+    });
+    if (error) throw error;
+    return Number(data ?? 0);
 }
 
 export async function saveClaimNoCharge(line: ClaimLine, reference: string | null, resolve: boolean) {

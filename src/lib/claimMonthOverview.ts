@@ -28,8 +28,13 @@ export function isClaimOverdue(summary: MonthLabSummary, month: string, now: Dat
     return !summary.claim_id && !summary.locked && summary.work_count>0 && cairoDate(now)>=threshold;
 }
 
+export function isNoActivityMonth(summary: MonthLabSummary) {
+    return !summary.claim_id && !summary.locked && summary.work_count === 0 && summary.paid === 0;
+}
+
 export function claimMonthStatus(summary: MonthLabSummary) {
     if (summary.locked) return 'closed';
+    if (isNoActivityMonth(summary)) return 'no_activity';
     if (!summary.claim_id) return 'missing';
     if (summary.claim_status!=='reviewed') return 'reviewing';
     if (summary.paid>0 && summary.remaining<=0) return 'paid';

@@ -48,6 +48,7 @@ import {
 } from '../services/supabase/labClaims';
 import { canAutoExtractClaimFile, extractClaimStatement } from '../lib/claimImport/extract';
 import { claimLabPolicy, piasters, type StatementDraft } from '../lib/claimImport/model';
+import { effectiveOrderLabCost } from '../lib/claimCostMatching';
 import { renderInvoiceCloseoutReport } from '../lib/invoiceCloseoutReport';
 import { groupCompetingInvoiceLines } from '../lib/invoiceRepeatReview';
 import { createTryInDraft } from '../lib/invoiceTryInDraft';
@@ -1097,17 +1098,20 @@ function ClaimReview({
                             busy={busy || monthLocked}
                             conflict={conflicts.has(active.id) && !equalCostLinks.has(active.id)}
                             labName={labName}
-                            onFinancialChanged={async () => setData(await loadClaim(claim))}
+                            onFinancialChanged={async () => {
+                                setData(await loadClaim(claim));
+                                await updateSuggestions();
+                            }}
                             linkLocked={claim.status === 'reviewed'}
                             onLink={(id, confirmedLab) => run(async () => {
                                 await linkClaimOrder(active, id, confirmedLab);
-                                setSuggestionVersion(value=>value+1);
+                                await updateSuggestions();
                                 setSuggestedChoice(undefined);
                             }, id ? 'تم حفظ ربط الحالة' : 'تم إلغاء ربط الحالة')}
                             onSave={(id, type, amount, reason, details) =>
                                 run(
-                                    () =>
-                                        saveClaimDecision(
+                                    async () => {
+                                        await saveClaimDecision(
                                             active,
                                             id,
                                             type,
@@ -1115,7 +1119,9 @@ function ClaimReview({
                                             reason,
                                             details,
                                             saved.get(active.id)?.id ?? null,
-                                        ),
+                                        );
+                                        await updateSuggestions();
+                                    },
                                     'تم حفظ قرار البند',
                                 )
                             }
@@ -1246,6 +1252,11 @@ function ClaimReview({
                 lab={lab}
                 lines={data.lines}
                 unmatchedLines={pending.length}
+                unclaimedOrders={suggestions?.unclaimed}
+                onUnclaimedChanged={async () => {
+                    setData(await loadClaim(claim));
+                    await updateSuggestions();
+                }}
                 onSelectMonth={onSelectMonth}
                 onReviewClaim={() => {
                     setSearch('');
@@ -1265,12 +1276,6 @@ function ClaimReview({
     );
 }
 
-function effectiveOrderLabCost(order?: Pick<Order, 'issueState' | 'labCost' | 'rejectedLabCost'>) {
-    if (!order) return undefined;
-    if (order.issueState === 'redo' || order.issueState === 'doctor_rejected') return order.rejectedLabCost ?? null;
-    if (order.issueState === 'cancelled' || order.issueState === 'lab_rejected') return 0;
-    return order.labCost;
-}
 
 function LineReview({
     line,

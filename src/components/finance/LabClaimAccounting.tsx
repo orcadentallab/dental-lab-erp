@@ -17,7 +17,8 @@ import { supabase } from '../../lib/supabase';
 import { firstClaimMonth, previousClaimMonth } from '../../lib/claimMonthOverview';
 import { renderInvoiceCloseoutReport } from '../../lib/invoiceCloseoutReport';
 import { labMonthReadiness } from '../../lib/labMonthReadiness';
-import { loadClaimMonthOverview, type Claim, type ClaimLine } from '../../services/supabase/labClaims';
+import { loadClaimMonthOverview, type Claim, type ClaimLine, type ClaimSuggestionSnapshot } from '../../services/supabase/labClaims';
+import { UnmatchedClaimOrders } from './UnmatchedClaimOrders';
 import {
     ClaimsAlertBanner,
     ClaimsBadge,
@@ -112,7 +113,7 @@ type MoneyView = {
     allocations: { payment_id: string; line_id: string; amount: number }[];
 };
 type MonthEvent = {id:string; kind:string; reason:string; occurred_at:string};
-type CostMismatch = { lineId: string; lineNo: number; patient: string | null; caseId: string | null; decided: number; system: number | null; reason: string };
+type CostMismatch = { lineId: string; lineNo: number; lineCount?: number; patient: string | null; caseId: string | null; decided: number; system: number | null; reason: string };
 type MoneyRequest = {
     p_action: string;
     p_payment: string | null;
@@ -189,6 +190,8 @@ export default function LabClaimAccounting({
     lab,
     lines,
     unmatchedLines,
+    unclaimedOrders,
+    onUnclaimedChanged,
     onReviewClaim,
     onSelectMonth,
     revision,
@@ -201,6 +204,8 @@ export default function LabClaimAccounting({
     lab: string;
     lines: ClaimLine[];
     unmatchedLines: number;
+    unclaimedOrders?: ClaimSuggestionSnapshot['unclaimed'];
+    onUnclaimedChanged?: () => Promise<void>;
     onReviewClaim: () => void;
     onSelectMonth: (period: string, id?: string) => void;
     revision: object;
@@ -421,6 +426,7 @@ export default function LabClaimAccounting({
     const { claimDone, settlementDone, balanceEntered, difference, missing } = labMonthReadiness({
         claimReviewed: claim.status === 'reviewed',
         unmatchedLines,
+        unclaimedOrders: unclaimedOrders?.length,
         settlementCandidates: statement.settlementCandidates.length,
         ourBalance,
         labBalanceInput,
@@ -863,6 +869,17 @@ export default function LabClaimAccounting({
                             <button type="button" className={claimsButtonSecondary} onClick={onReviewClaim}>
                                 فتح بنود المطالبة
                             </button>
+                            {unclaimedOrders && unclaimedOrders.length > 0 && (
+                                <UnmatchedClaimOrders
+                                    claimId={claim.id}
+                                    orders={unclaimedOrders}
+                                    locked={statement.locked}
+                                    onChanged={async () => {
+                                        setRefresh((version) => version + 1);
+                                        if (onUnclaimedChanged) await onUnclaimedChanged();
+                                    }}
+                                />
+                            )}
                         </MonthStep>
 
                         <MonthStep
@@ -1194,7 +1211,7 @@ export default function LabClaimAccounting({
                                     <ul className="space-y-1 text-xs">
                                         {costMismatches.map((item) => (
                                             <li key={item.lineId}>
-                                                بند {item.lineNo} · {item.patient || '—'} · <bdi>{item.caseId || 'غير مربوط'}</bdi> · القرار {formatEgp(item.decided)} · السيستم {item.reason === 'unlinked' ? 'غير مربوط' : formatEgp(item.system)}
+                                                بند {item.lineNo}{item.lineCount && item.lineCount > 1 ? ` (${item.lineCount} بنود)` : ''} · {item.patient || '—'} · <bdi>{item.caseId || 'غير مربوط'}</bdi> · القرار {formatEgp(item.decided)} · السيستم {item.reason === 'unlinked' ? 'غير مربوط' : formatEgp(item.system)}
                                             </li>
                                         ))}
                                     </ul>

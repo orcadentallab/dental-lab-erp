@@ -4,6 +4,7 @@ import { labMonthReadiness } from '../../src/lib/labMonthReadiness';
 const reviewedMonth = {
     claimReviewed: true,
     unmatchedLines: 0,
+    unclaimedOrders: 0,
     settlementCandidates: 0,
     ourBalance: 1250.5,
     labBalanceInput: '1250.50',
@@ -34,5 +35,18 @@ describe('lab month readiness', () => {
             balanceEntered: false, difference: null, missing: ['إدخال رصيد المعمل'],
         });
         expect(labMonthReadiness({ ...reviewedMonth, ourBalance: 0, labBalanceInput: '0' }).missing).toEqual([]);
+    });
+
+    it('blocks month close while unclaimed orders remain, and unblocks once decided; old balance only blocks when candidates exist', () => {
+        expect(labMonthReadiness({ ...reviewedMonth, unclaimedOrders: 3 })).toMatchObject({
+            unclaimedDone: false,
+            settlementDone: true,
+            missing: ['حسم الأوردرات غير الواردة في المطالبة'],
+        });
+        expect(labMonthReadiness({ ...reviewedMonth, unclaimedOrders: 0, settlementCandidates: 0 }).missing).toEqual([]);
+        expect(labMonthReadiness({ ...reviewedMonth, unclaimedOrders: undefined })).toMatchObject({
+            unclaimedDone: false,
+            missing: ['التحقق من الأوردرات غير الواردة في المطالبة'],
+        });
     });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {claimMonthStatus, claimMonthTotals, isClaimOverdue, previousClaimMonth, type MonthLabSummary} from '../../src/lib/claimMonthOverview';
+import {claimMonthStatus, claimMonthTotals, isClaimOverdue, isNoActivityMonth, previousClaimMonth, type MonthLabSummary} from '../../src/lib/claimMonthOverview';
 
 const missing:MonthLabSummary = {
     lab_id:'lab', lab_name:'Sample', claim_id:null, claim_status:null,
@@ -30,5 +30,14 @@ describe('month-first claim overview',()=>{
         expect(claimMonthStatus(paid)).toBe('paid');
         expect(claimMonthStatus({...paid,locked:true})).toBe('closed');
         expect(claimMonthTotals([paid,paid,missing])).toEqual({claimed:238,accepted:204,paid:210,remaining:-6});
+    });
+
+    it('marks a lab with no orders and no payments in the month as no_activity (OK / not needed)', () => {
+        const noActivity: MonthLabSummary = { ...missing, work_count: 0, paid: 0 };
+        const withPaymentOnly: MonthLabSummary = { ...missing, work_count: 0, paid: 500 };
+        expect(isNoActivityMonth(noActivity)).toBe(true);
+        expect(claimMonthStatus(noActivity)).toBe('no_activity');
+        expect(isNoActivityMonth(withPaymentOnly)).toBe(false);
+        expect(claimMonthStatus(withPaymentOnly)).toBe('missing');
     });
 });

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { effectiveOrderLabCost } from '../../lib/claimCostMatching';
 import {
     loadCostPreviewOrders,
     loadCostPreviewPayables,
@@ -25,14 +26,6 @@ function targetAmount(line: ClaimLine, decision: ClaimDecision | undefined) {
     return null;
 }
 
-function effectiveOrderLabCost(
-    order?: { issue_state: string | null; lab_cost: number | null; rejected_lab_cost: number | null },
-) {
-    if (!order) return undefined;
-    if (order.issue_state === 'redo' || order.issue_state === 'doctor_rejected') return order.rejected_lab_cost ?? null;
-    if (order.issue_state === 'cancelled' || order.issue_state === 'lab_rejected') return 0;
-    return order.lab_cost;
-}
 
 export default function ClaimCostApplyPreview({
     claim,
@@ -99,6 +92,15 @@ function LiveCostPreview({
     }
 
     const savedByLine = new Map(decisions.map((row) => [row.line_id, row]));
+    const orderDecidedSum = new Map<string, number>();
+    for (const line of lines) {
+        const saved = savedByLine.get(line.id);
+        if (!saved || line.raw_text.voidAtSource || saved.details?.tryInAmount || saved.details?.separateWork) continue;
+        const orderId = line.matched_order_id ?? saved.details.legacyOrderId ?? line.suggested_order_id;
+        if (!orderId) continue;
+        const amt = saved.decision === 'reject' ? 0 : (saved.decided_amount ?? (saved.decision === 'accept' ? line.claimed_amount : null));
+        if (amt != null) orderDecidedSum.set(orderId, (orderDecidedSum.get(orderId) ?? 0) + amt);
+    }
     const rows = lines
         .filter((line) => savedByLine.has(line.id) || line.match_status === 'zero_charge')
         .map((line) => {
@@ -107,11 +109,16 @@ function LiveCostPreview({
             const order = orderId ? data.orders.get(orderId) : undefined;
             const payables = data.payables.filter((item) => item.order_id === orderId);
             const target = targetAmount(line, saved);
-            const effectiveLab = effectiveOrderLabCost(order);
+            const orderAdjustment = payables
+                .filter((item) => item.entity_id === order?.supplier_id)
+                .reduce((sum, item) => sum + (item.adjustment_amount ?? 0), 0);
+            const effectiveLab = effectiveOrderLabCost(order ? { ...order, adjustment_amount: orderAdjustment } : undefined);
+            const groupSum = orderId ? orderDecidedSum.get(orderId) : undefined;
             const matched =
                 effectiveLab != null &&
                 target != null &&
-                Math.round((effectiveLab - target) * 100) === 0 &&
+                (Math.round((effectiveLab - target) * 100) === 0 ||
+                    (groupSum != null && Math.round((effectiveLab - groupSum) * 100) === 0)) &&
                 !saved?.details.tryInAmount &&
                 !saved?.details.separateWork &&
                 order?.supplier_id === claim.lab_id;

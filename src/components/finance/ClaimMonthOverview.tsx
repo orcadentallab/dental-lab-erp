@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { loadClaimMonthOverview } from '../../services/supabase/labClaims';
 import { loadClaimUploads, loadReconciliationAlerts, type LabReconciliationAlert } from '../../services/supabase/labCaseReconciliation';
-import { claimMonthStatus, claimMonthTotals, firstClaimMonth, isClaimOverdue, type MonthLabSummary } from '../../lib/claimMonthOverview';
+import { claimMonthStatus, claimMonthTotals, firstClaimMonth, isClaimOverdue, isNoActivityMonth, type MonthLabSummary } from '../../lib/claimMonthOverview';
 import LabCaseReconciliation from './LabCaseReconciliation';
 import { ClaimsAlertBanner, ClaimsBadge, ClaimsLoadingState, ClaimsMetricTile } from './claimsUi';
 import { claimsButtonSecondary, claimsCardClass, claimsFieldClass, formatEgp, formatMonthAr, type ClaimsTone } from './claimsUiTokens';
 
 const labels: Record<ReturnType<typeof claimMonthStatus>,{label:string;tone:ClaimsTone}> = {
+    no_activity:{label:'لا توجد حركة — لا حاجة لمطالبة',tone:'emerald'},
     missing:{label:'لم تُرفع مطالبة',tone:'slate'},
     reviewing:{label:'قيد المراجعة',tone:'amber'},
     reviewed:{label:'تمت المراجعة',tone:'blue'},
@@ -95,6 +96,7 @@ export default function ClaimMonthOverview({month,onMonth,onOpen,onCreate,labs}:
                 <ul className="divide-y divide-surface-200">
                     {rows.map(row=>{
                         const hasClaim=Boolean(row.claim_id&&uploads.has(row.claim_id));
+                        const noActivity=isNoActivityMonth(row);
                         const completed=!hasClaim && row.work_count>0 && !data?.alerts.some(alert=>alert.lab_id===row.lab_id&&alert.period.slice(0,7)===month);
                         const meta=row.locked
                             ? {label:!hasClaim?'تمت المطابقة والإقفال':'مكتمل ومقفول',tone:'emerald' as const}
@@ -106,25 +108,27 @@ export default function ClaimMonthOverview({month,onMonth,onOpen,onCreate,labs}:
                             <div className="flex flex-wrap items-center justify-between gap-3">
                                 <div>
                                     <div className="flex items-center gap-1.5">
-                                        {row.locked && <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden="true" />}
+                                        {(row.locked || noActivity) && <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden="true" />}
                                         <strong>{row.lab_name}</strong>
                                     </div>
                                     <div className="mt-1 flex flex-wrap gap-2">
-                                        <ClaimsBadge tone={meta.tone} icon={row.locked ? <CheckCircle2 className="h-3.5 w-3.5" /> : undefined}>{meta.label}</ClaimsBadge>
+                                        <ClaimsBadge tone={meta.tone} icon={row.locked || noActivity ? <CheckCircle2 className="h-3.5 w-3.5" /> : undefined}>{meta.label}</ClaimsBadge>
                                         {!completed&&isClaimOverdue(row,month)&&<ClaimsBadge tone="amber">فات موعد المطالبة · {row.work_count} حالة</ClaimsBadge>}
                                     </div>
                                 </div>
-                                <div className="flex flex-wrap items-center gap-2 text-sm">
-                                    {hasClaim && <span>المتبقي {formatEgp(row.remaining)}</span>}
-                                    {!hasClaim&&<button type="button" className={claimsButtonSecondary} aria-expanded={open}
-                                        onClick={()=>setSelected(open?undefined:{labId:row.lab_id,month})}>{row.locked?'عرض الحالات':'مطابقة الحالات'}</button>}
-                                    <button type="button" className={claimsButtonSecondary} disabled={!row.claim_id&&row.locked}
-                                        onClick={()=>row.claim_id?onOpen(row.claim_id):onCreate(row.lab_id)}>
-                                        {hasClaim?'فتح المطالبة':row.claim_id?'متابعة رفع المطالبة':'رفع مطالبة'}
-                                    </button>
-                                </div>
+                                {!noActivity && (
+                                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                                        {hasClaim && <span>المتبقي {formatEgp(row.remaining)}</span>}
+                                        {!hasClaim&&<button type="button" className={claimsButtonSecondary} aria-expanded={open}
+                                            onClick={()=>setSelected(open?undefined:{labId:row.lab_id,month})}>{row.locked?'عرض الحالات':'مطابقة الحالات'}</button>}
+                                        <button type="button" className={claimsButtonSecondary} disabled={!row.claim_id&&row.locked}
+                                            onClick={()=>row.claim_id?onOpen(row.claim_id):onCreate(row.lab_id)}>
+                                            {hasClaim?'فتح المطالبة':row.claim_id?'متابعة رفع المطالبة':'رفع مطالبة'}
+                                        </button>
+                                    </div>
+                                )}
                             </div>
-                            {open&&!hasClaim&&<LabCaseReconciliation key={row.lab_id+month}
+                            {open&&!hasClaim&&!noActivity&&<LabCaseReconciliation key={row.lab_id+month}
                                 scope={{labId:row.lab_id,month,history:false}} lab={row.lab_name} locked={row.locked} onChanged={refresh}/>}
                         </li>;
                     })}
