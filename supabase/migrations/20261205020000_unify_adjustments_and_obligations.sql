@@ -200,7 +200,6 @@ DECLARE
     v_obl RECORD;
     v_credit_rem NUMERIC(12, 2);
     v_apply NUMERIC(12, 2);
-    v_allow_closed_backfill BOOLEAN := COALESCE(current_setting('orca.allow_closed_lab_month_backfill', TRUE), '0') = '1';
 BEGIN
     IF p_entity_id IS NULL THEN
         RETURN;
@@ -213,6 +212,8 @@ BEGIN
     PERFORM set_config('orca.applying_adjustment_credits', '1', TRUE);
 
     v_canonical_id := public.resolve_allocation_canonical_entity_id(p_entity_type, p_entity_id);
+
+    LOCK TABLE public.accounting_closed_months IN SHARE MODE;
 
     FOR v_credit IN
         SELECT c.*
@@ -236,8 +237,7 @@ BEGIN
               AND f.status IN ('unpaid', 'partially_paid')
               AND f.remaining_amount > 0
               AND (
-                  p_entity_type <> 'external_lab'
-                  OR v_allow_closed_backfill
+                  p_entity_type NOT IN ('doctor', 'external_lab')
                   OR NOT public.lab_month_locked(f.entity_id, date_trunc('month', f.trigger_date)::date)
               )
             ORDER BY f.due_date, f.trigger_date, f.created_at, f.id
@@ -999,7 +999,6 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE
-    v_allow_closed BOOLEAN := COALESCE(current_setting('orca.allow_closed_lab_month_backfill', TRUE), '0') = '1';
     v_lab_action BOOLEAN := COALESCE(current_setting('orca.lab_month_action_active', TRUE), '0') = '1';
 BEGIN
     IF TG_OP = 'INSERT' AND NEW.lab_month_event_id IS NOT NULL AND NOT v_lab_action THEN
@@ -1022,7 +1021,37 @@ BEGIN
             USING ERRCODE = '22023';
     END IF;
 
-    IF NOT v_allow_closed AND NOT v_lab_action THEN
+    IF NOT v_lab_action THEN
+        IF TG_OP = 'INSERT' OR (TG_OP = 'UPDATE' AND (NEW.date, NEW.entity_type) IS DISTINCT FROM (OLD.date, OLD.entity_type)) THEN
+            IF NEW.entity_type = 'doctor' THEN
+                LOCK TABLE public.accounting_closed_months IN SHARE MODE;
+                IF public.lab_month_locked(NEW.entity_id, date_trunc('month', NEW.date)::date) THEN
+                    NEW.date := (statement_timestamp() AT TIME ZONE 'Africa/Cairo')::date;
+                    IF public.lab_month_locked(NEW.entity_id, date_trunc('month', NEW.date)::date) THEN
+                        RAISE EXCEPTION 'Current doctor accounting month is closed';
+                    END IF;
+                END IF;
+            END IF;
+        END IF;
+
+        IF TG_OP = 'DELETE' OR (TG_OP = 'UPDATE' AND
+            (OLD.entity_type, OLD.entity_id, OLD.type, OLD.amount, OLD.date)
+            IS DISTINCT FROM (NEW.entity_type, NEW.entity_id, NEW.type, NEW.amount, NEW.date)) THEN
+            IF OLD.entity_type = 'doctor' THEN
+                LOCK TABLE public.accounting_closed_months IN SHARE MODE;
+                IF public.lab_month_locked(OLD.entity_id, date_trunc('month', OLD.date)::date)
+                   OR EXISTS (
+                       SELECT 1
+                       FROM public.adjustment_obligation_applications app
+                       JOIN public.financial_obligations f ON f.id = app.obligation_id
+                       WHERE app.source_adjustment_id_snapshot = OLD.id AND app.status = 'active'
+                         AND public.lab_month_locked(f.entity_id, date_trunc('month', f.trigger_date)::date)
+                   ) THEN
+                    RAISE EXCEPTION 'Doctor accounting month is closed';
+                END IF;
+            END IF;
+        END IF;
+
         IF TG_OP IN ('INSERT', 'UPDATE') AND NEW.entity_type = 'supplier' AND NEW.lab_month_event_id IS NULL THEN
             IF EXISTS (
                 SELECT 1 FROM public.suppliers s
