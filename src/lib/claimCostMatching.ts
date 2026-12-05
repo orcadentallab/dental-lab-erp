@@ -20,9 +20,9 @@ export type EffectiveCostOrderInput = {
  */
 export function effectiveOrderLabCost(
     order: EffectiveCostOrderInput | null | undefined,
-    adjustmentTotal: number,
+    adjustmentTotal: number | undefined,
 ): number | null | undefined {
-    if (!order) return undefined;
+    if (!order || adjustmentTotal === undefined || !Number.isFinite(adjustmentTotal)) return undefined;
     if (order.is_deleted || order.isDeleted) return null;
 
     const status = (order.status ?? '').toLowerCase();

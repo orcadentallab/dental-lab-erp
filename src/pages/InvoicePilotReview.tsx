@@ -1329,7 +1329,11 @@ function LineReview({
     const [otherLabConfirmation,setOtherLabConfirmation] = useState<string>();
     const [alreadyClaimedConfirmation, setAlreadyClaimedConfirmation] = useState<string>();
     const [orderClaimLinks, setOrderClaimLinks] = useState<Map<string, OrderClaimLink[]>>(() => new Map());
-    const [orderAdjustments, setOrderAdjustments] = useState<Map<string, number>>(() => new Map());
+    const [orderAdjustmentsState, setOrderAdjustmentsState] = useState<{
+        key: string;
+        status: 'loaded' | 'error';
+        map: Map<string, number>;
+    }>();
     const [showOverride,setShowOverride] = useState(false);
     const zeroDraft=line.raw_text.unmatchedDraftAction==='zero_preview';
     const [type, setType] = useState<DecisionType>(equalCostLink && latest?.decision === 'query' && latest.reason === 'تم تغيير الربط؛ راجع المبلغ المقبول مرة أخرى' ? 'accept' : latest?.decision ?? (equalCostLink?'accept':zeroDraft?'adjust':'query'));
@@ -1370,13 +1374,13 @@ function LineReview({
             .then(([links, adjustments]) => {
                 if (live) {
                     setOrderClaimLinks(links);
-                    setOrderAdjustments(adjustments);
+                    setOrderAdjustmentsState({ key: allVisibleOrderIds, status: 'loaded', map: adjustments });
                 }
             })
             .catch(() => {
                 if (live) {
                     setOrderClaimLinks(new Map());
-                    setOrderAdjustments(new Map());
+                    setOrderAdjustmentsState({ key: allVisibleOrderIds, status: 'error', map: new Map() });
                 }
             });
         return () => {
@@ -1384,8 +1388,21 @@ function LineReview({
         };
     }, [allVisibleOrderIds, claim.id]);
 
-    const orderAdjustment = (order?: Pick<Order, 'id' | 'supplierId'>) =>
-        order?.supplierId ? (orderAdjustments.get(`${order.id}:${order.supplierId}`) ?? 0) : 0;
+    const adjustmentsLoading = Boolean(allVisibleOrderIds) && orderAdjustmentsState?.key !== allVisibleOrderIds;
+    const adjustmentsError =
+        Boolean(allVisibleOrderIds) &&
+        orderAdjustmentsState?.key === allVisibleOrderIds &&
+        orderAdjustmentsState.status === 'error';
+    const adjustmentsReady =
+        !allVisibleOrderIds ||
+        (orderAdjustmentsState?.key === allVisibleOrderIds && orderAdjustmentsState.status === 'loaded');
+
+    const orderAdjustment = (order?: Pick<Order, 'id' | 'supplierId'>): number | undefined => {
+        if (!order) return undefined;
+        if (!order.supplierId) return 0;
+        if (!adjustmentsReady) return undefined;
+        return orderAdjustmentsState?.map.get(`${order.id}:${order.supplierId}`) ?? 0;
+    };
 
     const otherClaimLinks = (id: string) =>
         (orderClaimLinks.get(id) ?? []).filter((link) => link.claimId !== claim.id);
@@ -1506,7 +1523,14 @@ function LineReview({
                         </bdi>
                     </div>
                     <span className="text-sm font-extrabold tabular-nums text-primary-700">
-                        {formatEgp(effectiveOrderLabCost(order, orderAdjustment(order)))}
+                        {(() => {
+                            const cost = effectiveOrderLabCost(order, orderAdjustment(order));
+                            return cost === undefined
+                                ? adjustmentsError
+                                    ? 'تعذر التحقق'
+                                    : 'جارٍ التحقق…'
+                                : formatEgp(cost);
+                        })()}
                     </span>
                 </div>
                 <span className="mt-1.5 block text-xs text-surface-600">
@@ -1697,7 +1721,15 @@ function LineReview({
                     <p className="text-sm">
                         <bdi className="font-mono">{linkedOrder.caseId}</bdi> · {linkedOrder.patientName} ·
                         {' '}<bdi>{linkedOrder.accountingDeliveryDate || linkedOrder.actualDeliveryDate || linkedOrder.deliveryDate || 'التاريخ غير مسجل'}</bdi> ·
-                        {' '}{formatEgp(effectiveOrderLabCost(linkedOrder, orderAdjustment(linkedOrder)))} · {recordedLab(linkedOrder.supplierId)}
+                        {' '}
+                        {(() => {
+                            const cost = effectiveOrderLabCost(linkedOrder, orderAdjustment(linkedOrder));
+                            return cost === undefined
+                                ? adjustmentsError
+                                    ? 'تعذر التحقق من التسويات'
+                                    : 'جارٍ التحقق…'
+                                : formatEgp(cost);
+                        })()} · {recordedLab(linkedOrder.supplierId)}
                     </p>
                     {linkedOrder.supplierId !== claim.lab_id&&<p className="mt-1 text-sm font-bold text-red-800">
                         معمل المطالبة {labName(claim.lab_id)} · معمل الأوردر {recordedLab(linkedOrder.supplierId)}
@@ -1882,7 +1914,7 @@ function LineReview({
                             <button
                                 type="submit"
                                 className={claimsButtonSecondary + ' w-full sm:w-auto'}
-                                disabled={busy || Boolean(latest?.details.applyId)}
+                                disabled={busy || Boolean(latest?.details.applyId) || (Boolean(selected) && !adjustmentsReady)}
                             >
                                 <CheckCircle2 className="h-4 w-4" />
                                 <span>حفظ للمراجعة</span>
@@ -1895,7 +1927,7 @@ function LineReview({
                             lineId={line.id}
                             orderId={orderId}
                             reason={reason.trim() || (defaultAcceptance ? 'المبلغ مطابق لتكلفة المعمل' : '')}
-                            disabled={busy || !orderId || orderId!==line.matched_order_id}
+                            disabled={busy || !orderId || orderId!==line.matched_order_id || !adjustmentsReady}
                             conflict={conflict}
                             kind={
                                 type === 'query' || action === 'separate_work' || (!action && type !== 'reject' && !defaultAcceptance)

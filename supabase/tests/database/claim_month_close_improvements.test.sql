@@ -16,7 +16,7 @@ begin
     end if;
 exception when insufficient_privilege then null;
 end $$;
-select plan(11);
+select plan(15);
 
 do $$
 declare
@@ -220,7 +220,10 @@ select is(current_setting('test.void_still_in_unclaimed'), 'true', 'order linked
 select is(current_setting('test.zero_excluded'), 'true', 'zero-cost and doctor-rejected orders excluded from unclaimed');
 select is(current_setting('test.cross_lab_atomic'), 'true', 'cross-lab batch rejected atomically');
 select is(current_setting('test.cross_month_atomic'), 'true', 'cross-month batch rejected atomically');
+select is(current_setting('test.dispositions_excluded'), 'true', 'all 3 dispositions excluded from unclaimed');
+select is(current_setting('test.orderless_kept'), 'true', 'orderless adjustment payable kept in lab_month_unmatched');
+select is(current_setting('test.unequal_close_blocked'), 'true', 'unequal multi-line sum blocks month close');
+select is(current_setting('test.equal_close_ok'), 'true', 'equal multi-line sum allows month close');
 
--- Note: dispositions_excluded, orderless_kept, unequal_close_blocked, equal_close_ok verified in block above.
 select * from finish();
 rollback;

@@ -21,6 +21,13 @@ describe('unified effective lab cost', () => {
         expect(effectiveOrderLabCost(zeroCost, 0)).toBe(0);
     });
 
+    it('returns undefined when adjustment total is unavailable, 1000 for verified 0, and 850 for verified -150', () => {
+        const order = { issue_state: 'none', lab_cost: 1000 };
+        expect(effectiveOrderLabCost(order, undefined)).toBeUndefined();
+        expect(effectiveOrderLabCost(order, 0)).toBe(1000);
+        expect(effectiveOrderLabCost(order, -150)).toBe(850);
+    });
+
     it('applies obligation adjustments (1000 - 150 = 850) and returns 0 for cancelled/lab_rejected, null for deleted', () => {
         expect(effectiveOrderLabCost({ is_deleted: true, lab_cost: 700 }, 0)).toBeNull();
         expect(effectiveOrderLabCost({ issue_state: 'cancelled', lab_cost: 700 }, 0)).toBe(0);
