@@ -1984,7 +1984,7 @@ function LineReview({
                 )}
                 {splitOrder ? (
                     <ClaimsAlertBanner
-                        tone={hasDifference ? 'warning' : 'info'}
+                        tone={comparable && !hasDifference ? 'success' : 'warning'}
                         message={splitAccepted == null
                             ? 'أكثر من بند مربوط بنفس الأوردر. المقارنة تتم على الإجمالي بعد حسم المبالغ المقبولة.'
                             : `إجمالي المقبول للأوردر ${formatEgp(splitAccepted)} · تكلفة الأوردر ${formatEgp(systemCost)}.`}
