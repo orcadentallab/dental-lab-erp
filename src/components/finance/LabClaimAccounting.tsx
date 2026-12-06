@@ -39,7 +39,7 @@ import {
 } from './claimsUiTokens';
 
 type PaymentConflict = {payment_id:string; payment_date:string; allocated_period:string; allocated_amount:number; basis:string};
-type Payment = { id: string; date: string; amount: number; description?: string; allocated?: number };
+type Payment = { id: string; date: string; amount: number; description?: string; allocated?: number; directed?: boolean };
 type CarryItem = {
     obligation_id: string;
     case_id: string;
@@ -95,6 +95,7 @@ type Statement = {
     accepted: number;
     paid: number;
     closing: number;
+    closingAtClose?: number;
     remainder: number;
     allocated: number;
     locked: boolean;
@@ -113,6 +114,7 @@ type MoneyView = {
     linked: Payment[];
     events: MoneyEvent[];
     allocations: { payment_id: string; line_id: string; amount: number }[];
+    directedAllocations?: {id:string;payment_id:string;case_id:string;amount:number}[];
 };
 type MonthEvent = {id:string; kind:string; reason:string; occurred_at:string};
 type CostMismatch = { lineId: string; lineNo: number; lineCount?: number; patient: string | null; caseId: string | null; decided: number; system: number | null; reason: string };
@@ -553,10 +555,12 @@ export default function LabClaimAccounting({
                     tone={statement.remainder > 0 ? 'amber' : 'emerald'}
                 />
                 <ClaimsMetricTile
-                    label="رصيد الإقفال"
+                    label="رصيد المطالبة الحالي"
                     value={formatEgp(statement.closing)}
                     tone={statement.closing > 0 ? 'amber' : 'emerald'}
-                    hint={`افتتاحي ${formatEgp(statement.opening)} · مخصص للشهر ${formatEgp(statement.allocated)}`}
+                    hint={statement.closingAtClose==null
+                        ? `افتتاحي ${formatEgp(statement.opening)} · مخصص للشهر ${formatEgp(statement.allocated)}`
+                        : `الرصيد وقت الإقفال ${formatEgp(statement.closingAtClose)}`}
                 />
             </dl>
 
@@ -568,6 +572,10 @@ export default function LabClaimAccounting({
                     </span>
                     <ClaimsBadge tone="primary">{arNumber.format(moneyView.linked.length)} دفعة مرتبطة</ClaimsBadge>
                 </div>
+                {claim.status==='reviewed' && statement.remainder>0 && (
+                    <a className={claimsButtonSecondary}
+                        href={`/finance/ledgers?${new URLSearchParams({supplier:lab_id,claim:id})}`}>سداد المطالبة</a>
+                )}
 
                 {moneyView.linked.length === 0 ? (
                     <ClaimsEmptyState
@@ -613,6 +621,12 @@ export default function LabClaimAccounting({
                                             </>
                                         )}
                                     </div>
+                                    {item.directed && <ul className="mt-2 space-y-1">
+                                        {moneyView.directedAllocations?.filter(allocation=>allocation.payment_id===item.id)
+                                            .map(allocation=><li key={allocation.id}>
+                                                <bdi>{allocation.case_id}</bdi> · {formatEgp(allocation.amount)}
+                                            </li>)}
+                                    </ul>}
                                 </li>
                             );
                         })}
@@ -680,7 +694,7 @@ export default function LabClaimAccounting({
                                         }}
                                     >
                                         <option value="">اختر دفعة</option>
-                                        {(action === 'link' ? moneyView.available : moneyView.linked).map((item) => (
+                                        {(action === 'link' ? moneyView.available : moneyView.linked.filter(item=>!item.directed)).map((item) => (
                                             <option key={item.id} value={item.id}>
                                                 {item.date} · {formatEgp(item.amount)} {item.description ?? ''}
                                             </option>

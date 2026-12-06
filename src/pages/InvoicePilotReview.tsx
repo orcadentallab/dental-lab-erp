@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { SupplierPaymentCreditNotice } from '../components/finance/SupplierPaymentTarget';
 import {
     AlertTriangle,
     ArrowRight,
@@ -332,6 +333,7 @@ export default function InvoicePilotReview() {
                                 <h2 className="text-base font-bold">رفع مطالبة</h2>
                                 <button type="button" className={claimsButtonSecondary} disabled={busy} onClick={()=>setNewLab('')}>إلغاء</button>
                             </div>
+                            <SupplierPaymentCreditNotice labId={newLab} />
                             <ClaimStatementImport key={newLab} lab={labName(newLab)}
                                 busy={busy} typedTotal={piasters(newTotal)} onSave={onCreate}>
                                 <fieldset disabled={busy} className="grid items-end gap-3 sm:grid-cols-3">
@@ -839,6 +841,7 @@ function ClaimReview({
     return (
         <div className="space-y-4">
             <ClaimReviewTabs current={tab} onChange={setTab} />
+            <SupplierPaymentCreditNotice labId={claim.lab_id} claimId={claim.status==='reviewed'?claim.id:undefined} />
             <div hidden={tab!=='lines'} id="claim-panel-lines" role="tabpanel" aria-labelledby="claim-tab-lines" className="space-y-4">
             {/* Compact Sticky Month Summary — appears ONLY after the main summary card scrolls out of view */}
             {showStickySummary && (

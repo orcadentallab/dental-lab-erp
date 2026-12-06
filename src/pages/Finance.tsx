@@ -24,6 +24,12 @@ import { useSearchParams, useLocation, useNavigate } from 'react-router-dom';
 import CashboxPanel from '../components/finance/CashboxPanel';
 import { ALL_EXPENSE_CATEGORIES, EXPENSE_CATEGORY, normalizeExpenseCategory } from '../constants/expenseCategories';
 import DateField from '../components/ui/DateField';
+import { SupplierPaymentConfirmation, SupplierPaymentTarget } from '../components/finance/SupplierPaymentTarget';
+import { useLabSupplierPaymentOptions } from '../hooks/useLabSupplierPaymentOptions';
+import {
+    emptySupplierPaymentTarget, previewLabSupplierPayment, recordLabSupplierPayment, supplierPaymentArgs,
+    type SupplierPaymentInput, type SupplierPaymentPreview,
+} from '../services/supabase/labSupplierPayments';
 
 type ActiveTab = 'dashboard' | 'expenses' | 'revenue' | 'doctors' | 'suppliers' | 'designers' | 'capital' | 'adjustments' | 'obligations' | 'allocationPreview' | 'historicalObligationsPreview' | 'historicalBackfillDryRun' | 'cashboxes';
 
@@ -60,7 +66,7 @@ export default function Finance() {
     const todayDate = new Date().toISOString().split('T')[0];
 
     const sectionTabs = SECTION_TABS[section] || SECTION_TABS.transactions;
-    const [selectedTab, setActiveTab] = useState<ActiveTab>(sectionTabs[0]);
+    const [selectedTab, setActiveTab] = useState<ActiveTab>(section==='ledgers'&&searchParams.has('supplier')?'suppliers':sectionTabs[0]);
     const activeTab = !showPayableStatements && (selectedTab === 'suppliers' || selectedTab === 'designers')
         ? sectionTabs[0]
         : selectedTab;
@@ -94,8 +100,21 @@ export default function Finance() {
     const [amount, setAmount] = useState(0);
     const [description, setDescription] = useState('');
     const [category, setCategory] = useState(''); // For Expenses
-    const [selectedId, setSelectedId] = useState(''); // For Doctors/Suppliers
+    const [selectedId, setSelectedId] = useState(searchParams.get('supplier')??''); // For Doctors/Suppliers
+    const [supplierTarget, setSupplierTarget] = useState(() => emptySupplierPaymentTarget(searchParams.get('claim')??''));
+    const [supplierPreview, setSupplierPreview] = useState<{key:string;input:SupplierPaymentInput;plan:SupplierPaymentPreview}>();
+    const selectedSupplier=suppliers.find(supplier=>supplier.id===selectedId);
+    const directedLabId=activeTab==='suppliers' && !editingTransaction && user?.role==='admin' && selectedSupplier
+        && (selectedSupplier.supplierType??'external_lab')==='external_lab' ? selectedSupplier.id : undefined;
+    const {status:supplierOptions,refresh:refreshSupplierOptions}=useLabSupplierPaymentOptions(directedLabId);
     const [transactionDate, setTransactionDate] = useState(new Date().toISOString().split('T')[0]);
+    const supplierPaymentInput:SupplierPaymentInput|undefined=directedLabId&&supplierOptions?.data?{
+        ...supplierPaymentArgs(directedLabId,amount,supplierTarget,supplierOptions.data.sources),
+        p_date:transactionDate,p_cashbox:amount>0?selectedCashboxId:null,p_description:description,
+        p_fee:amount>0?transferFeeAmount:0,
+    }:undefined;
+    const currentSupplierPreview=JSON.stringify(supplierPreview?.input)===JSON.stringify(supplierPaymentInput)
+        ?supplierPreview:undefined;
     const [effectiveDate, setEffectiveDate] = useState(new Date().toISOString().split('T')[0]);
     // Filters
     const [expenseFilter, setExpenseFilter] = useState<FilterType>('month');
@@ -262,6 +281,7 @@ export default function Finance() {
                 <div>
                     <label className="block text-sm font-medium text-gray-700 mb-2">الصندوق</label>
                     <select
+                        aria-label="الصندوق"
                         required={cashboxSelectionRequired}
                         value={selectedCashboxId}
                         onChange={e => setSelectedCashboxId(e.target.value)}
@@ -448,10 +468,17 @@ export default function Finance() {
     const handleAddSupplierPayment = async (e: FormEvent) => {
         e.preventDefault();
         if (isSubmitting) return;
-        if (!ensureCashboxSelected()) return;
+        if ((!directedLabId || amount>0) && !ensureCashboxSelected()) return;
         setIsSubmitting(true);
         try {
             const supName = suppliers.find(s => s.id === selectedId)?.name;
+            if (directedLabId) {
+                if (!supplierPaymentInput) throw new Error('اختيارات السداد لسه ما اتحمّلتش');
+                if (currentSupplierPreview) return;
+                const plan=await previewLabSupplierPayment(supplierPaymentInput);
+                setSupplierPreview({key:crypto.randomUUID(),input:supplierPaymentInput,plan});
+                return;
+            }
             if (editingTransaction) {
                 await db.updateTransaction(editingTransaction.id, {
                     amount,
@@ -479,6 +506,28 @@ export default function Finance() {
         } catch (error) {
             console.error('Error adding supplier payment:', error);
             toastError(error instanceof Error ? error.message : 'حدث خطأ أثناء تسجيل السداد');
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
+    const confirmSupplierPayment = async () => {
+        if (!currentSupplierPreview || isSubmitting) return;
+        setIsSubmitting(true);
+        try {
+            await recordLabSupplierPayment(currentSupplierPreview.key,currentSupplierPreview.input,currentSupplierPreview.plan);
+            setSupplierPreview(undefined);
+            setSupplierTarget(emptySupplierPaymentTarget());
+            refreshSupplierOptions();
+            toastSuccess(currentSupplierPreview.input.p_cash>0?'تم تسجيل السداد وتخصيصه':'تم تخصيص الرصيد السابق');
+            await handleTransactionUpdate();
+            handleResetForm();
+        } catch (error) {
+            if (error instanceof Error && error.message==='الأرصدة اتغيرت؛ راجع المعاينة الجديدة') {
+                setSupplierPreview(undefined);
+                refreshSupplierOptions();
+            }
+            toastError(error instanceof Error ? error.message : 'تعذر تأكيد السداد');
         } finally {
             setIsSubmitting(false);
         }
@@ -899,11 +948,14 @@ export default function Finance() {
                                 <span className="w-1 h-6 bg-teal-500 rounded-full"></span>
                                 تسجيل سداد لمورد
                             </h3>
-                            <form onSubmit={handleAddSupplierPayment} className="space-y-5">
+                            <form onSubmit={handleAddSupplierPayment} onChange={()=>setSupplierPreview(undefined)} className="space-y-5">
                                 <div className="grid grid-cols-2 gap-4">
                                     <div className="col-span-2">
                                         <label className="block text-sm font-medium text-gray-700 mb-2">المورد</label>
-                                        <select aria-label="اختر من القائمة" required value={selectedId} onChange={e => setSelectedId(e.target.value)} className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-teal-500 transition-all">
+                                        <select aria-label="اختر المورد" required value={selectedId} onChange={e=>{
+                                            setSelectedId(e.target.value);
+                                            setSupplierTarget(emptySupplierPaymentTarget());
+                                        }} className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-teal-500 transition-all">
                                             <option value="">-- اختر المورد --</option>
                                             {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                                         </select>
@@ -914,17 +966,34 @@ export default function Finance() {
                                     </div>
                                     <div>
                                         <label className="block text-sm font-medium text-gray-700 mb-2">المبلغ</label>
-                                        <input aria-label="المبلغ" required type="number" min="0" value={amount || ''} onChange={e => setAmount(Number(e.target.value))} className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-teal-500 font-bold" />
+                                        <input aria-label="المبلغ المدفوع الآن" required={!directedLabId||supplierTarget.reuse<=0}
+                                            type="number" min="0" step="0.01" value={amount || ''} onChange={e => setAmount(Number(e.target.value))}
+                                            className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-teal-500 font-bold" />
                                     </div>
                                 </div>
-                                <CashboxFields includeFee tone="teal" />
+                                {directedLabId && (supplierOptions?.data ? (
+                                    <SupplierPaymentTarget target={supplierTarget} options={supplierOptions.data}
+                                        disabled={isSubmitting} onChange={setSupplierTarget} />
+                                ) : (
+                                    <p role="status" className="text-sm text-surface-700">
+                                        {supplierOptions?.error ?? 'جاري تحميل خيارات السداد…'}
+                                    </p>
+                                ))}
+                                {(!directedLabId||amount>0||supplierTarget.reuse<=0) && <CashboxFields includeFee tone="teal" />}
                                 <div>
                                     <label className="block text-sm font-medium text-gray-700 mb-2">بيان</label>
                                     <input aria-label="الوصف" value={description} onChange={e => setDescription(e.target.value)} className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-teal-500" placeholder="مثال: فاتورة رقم..." />
                                 </div>
-                                <button disabled={isSubmitting} type="submit" className={clsx("w-full bg-teal-600 text-white py-3 rounded-xl font-bold hover:bg-teal-700 shadow-lg shadow-teal-200 transition-all active:scale-[0.98]", isSubmitting && "opacity-50 cursor-not-allowed")}>
-                                    {isSubmitting ? 'جاري التسجيل...' : (editingTransaction ? 'تحديث السداد' : 'تسجيل السداد')}
-                                </button>
+                                {directedLabId && currentSupplierPreview ? (
+                                    <SupplierPaymentConfirmation preview={currentSupplierPreview.plan} disabled={isSubmitting
+                                        || (currentSupplierPreview.plan.applied===0&&(amount===0||supplierTarget.mode!=='general'))}
+                                        onConfirm={()=>void confirmSupplierPayment()} />
+                                ) : (
+                                    <button disabled={isSubmitting||Boolean(directedLabId&&!supplierOptions?.data)} type="submit"
+                                        className="w-full rounded-xl bg-teal-600 py-3 font-bold text-white hover:bg-teal-700 disabled:opacity-50">
+                                        {isSubmitting?'جاري التحميل…':directedLabId?'معاينة السداد':editingTransaction?'تحديث السداد':'تسجيل السداد'}
+                                    </button>
+                                )}
                             </form>
                         </div>
                         <div className="h-full">
