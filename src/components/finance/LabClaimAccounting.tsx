@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { firstClaimMonth, previousClaimMonth } from '../../lib/claimMonthOverview';
+import { buildSupplierStatementDeepLink } from '../../lib/supplierStatementClaims';
 import { renderInvoiceCloseoutReport } from '../../lib/invoiceCloseoutReport';
 import { labMonthReadiness } from '../../lib/labMonthReadiness';
 import { loadClaimMonthOverview, type Claim, type ClaimLine, type ClaimSuggestionSnapshot } from '../../services/supabase/labClaims';
@@ -576,6 +577,8 @@ export default function LabClaimAccounting({
                     <a className={claimsButtonSecondary}
                         href={`/finance/ledgers?${new URLSearchParams({supplier:lab_id,claim:id})}`}>سداد المطالبة</a>
                 )}
+                <a className={claimsButtonSecondary}
+                    href={buildSupplierStatementDeepLink({supplierId:lab_id,period:period.slice(0,7),reconcile:true})}>مطابقة الحساب</a>
 
                 {moneyView.linked.length === 0 ? (
                     <ClaimsEmptyState

@@ -76,10 +76,11 @@ export async function loadSupplierReconciliationData(
             allocation_method: string;
             status: string;
             allocated_at: string;
+            metadata: { source?: string } | null;
         }>((from, to) =>
             supabase
                 .from('payment_allocations')
-                .select('id, payment_transaction_id, obligation_id, allocated_amount, allocation_method, status, allocated_at')
+                .select('id, payment_transaction_id, obligation_id, allocated_amount, allocation_method, status, allocated_at, metadata')
                 .eq('entity_type', 'external_lab')
                 .eq('entity_id', supplierId)
                 .eq('status', 'active')
@@ -153,6 +154,7 @@ export async function loadSupplierReconciliationData(
             allocationMethod: r.allocation_method,
             status: r.status,
             allocatedAt: r.allocated_at,
+            directed: r.metadata?.source === 'lab_directed_payment',
         })),
         credits: creditRows.map((r) => ({
             id: r.id,

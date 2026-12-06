@@ -48,6 +48,7 @@ export interface ReconciliationAllocation {
     allocationMethod: string;
     status: string;
     allocatedAt: string;
+    directed?: boolean;
 }
 
 export interface ReconciliationCredit {
@@ -164,6 +165,9 @@ export interface SupplierAccountReconciliationResult {
 const EPSILON = 0.01;
 const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
 const dateOnly = (value?: string | null): string => (value || '').split('T')[0];
+const cairoLedgerDate = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit',
+});
 
 function getCreditDate(credit: ReconciliationCredit): string {
     const metaDate = credit.metadata?.adjustmentDate;
@@ -199,8 +203,11 @@ export function reconcileSupplierAccount(
     );
 
     const getAllocPayDate = (alloc: ReconciliationAllocation): string => {
-        const tx = txById.get(alloc.paymentTransactionId);
-        return tx ? tx.date : dateOnly(alloc.allocatedAt);
+        const paymentDate = txById.get(alloc.paymentTransactionId)?.date;
+        const timestamp = new Date(alloc.allocatedAt);
+        const applicationDate = Number.isFinite(timestamp.valueOf()) ? cairoLedgerDate.format(timestamp) : dateOnly(alloc.allocatedAt);
+        if (!paymentDate || (alloc.directed && applicationDate > paymentDate)) return applicationDate;
+        return paymentDate;
     };
 
     const getAdjAppDate = (app: ReconciliationAdjustmentApplication): string => {
@@ -310,7 +317,7 @@ export function reconcileSupplierAccount(
         for (const alloc of txAllocs) {
             totalAllocated += alloc.allocatedAmount;
             const obl = obligationById.get(alloc.obligationId);
-            if (obl && inClosingScope(dateOnly(obl.triggerDate))) {
+            if (obl && inClosingScope(dateOnly(obl.triggerDate)) && inClosingScope(getAllocPayDate(alloc))) {
                 allocatedInPeriod += alloc.allocatedAmount;
             } else {
                 allocatedAfterPeriod += alloc.allocatedAmount;
@@ -356,7 +363,7 @@ export function reconcileSupplierAccount(
             timingItems.push({
                 id: `after-${tx.id}`,
                 date: tx.date,
-                label: `${tx.description} (مخصصة لالتزام بعد الفترة أو محذوف)`,
+                label: `${tx.description} (تخصيص بعد الفترة أو على التزام غير ظاهر فيها)`,
                 amount: tx.allocatedAfterPeriod,
                 impact: -tx.allocatedAfterPeriod,
                 kind: 'allocated_after_period',
@@ -621,8 +628,8 @@ export function reconcileSupplierAccount(
 
     const explainedTotal = round2(categories.reduce((s, c) => s + c.impact, 0));
     const unexplainedRemainder = round2(closingDifference - explainedTotal);
-    const isMatched =
-        Math.abs(closingDifference) < EPSILON && Math.abs(unexplainedRemainder) < EPSILON;
+    const isMatched = Math.abs(enteringDifference) < EPSILON
+        && Math.abs(closingDifference) < EPSILON && Math.abs(unexplainedRemainder) < EPSILON;
 
     const creditDrilldown: ReconciliationCreditDrilldown[] = activeCredits.map((c) => ({
         id: c.id,

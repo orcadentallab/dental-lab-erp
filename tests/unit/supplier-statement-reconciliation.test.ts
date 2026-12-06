@@ -404,6 +404,35 @@ describe('External-lab account reconciliation', () => {
     });
 });
 
+describe('Directed supplier payments in an earlier statement period', () => {
+    it('leaves cash unapplied at the cutoff when its allocation happens in a later period', () => {
+        const result = reconcileSupplierAccount({
+            dateRange: {start:'2026-11-01',end:'2026-11-30'},
+            statementEntering:-250,
+            statementClosing:50,
+            statementOrders:[{id:'order',date:'2026-11-30',amount:300}],
+            statementTransactions:[{id:'payment',date:'2026-10-28',amount:250}],
+            statementAdjustments:[],
+            obligations:[{
+                id:'payable',orderId:'order',adjustmentId:null,triggerType:'external_lab_ready',
+                triggerDate:'2026-11-30',grossAmount:300,adjustmentAmount:0,netAmount:300,allocatedAmount:250,
+                remainingAmount:50,status:'partially_paid',source:'order_lifecycle',notes:null,
+            }],
+            allocations:[{
+                id:'allocation',paymentTransactionId:'payment',obligationId:'payable',allocatedAmount:250,
+                allocationMethod:'manual',status:'active',allocatedAt:'2026-11-30T22:15:00Z',directed:true,
+            }],
+            credits:[],
+            adjustmentApplications:[],
+        });
+
+        expect(result.obligationsClosing).toBe(300);
+        expect(result.closingDifference).toBe(-250);
+        expect(result.unexplainedRemainder).toBe(0);
+        expect(result.drilldown.transactions[0]).toMatchObject({allocatedInPeriod:0,allocatedAfterPeriod:250});
+    });
+});
+
 describe('Deep-link parameter parsing for external-lab statements', () => {
     it('parses period, explicit dates, and reconcile flag', () => {
         const byPeriod = parseStatementDeepLinkParams(

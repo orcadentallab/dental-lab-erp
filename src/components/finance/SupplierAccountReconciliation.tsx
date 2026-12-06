@@ -470,7 +470,8 @@ export default function SupplierAccountReconciliation({
                                                         <th className="px-3 py-2">التاريخ</th>
                                                         <th className="px-3 py-2">البيان</th>
                                                         <th className="px-3 py-2">المبلغ</th>
-                                                        <th className="px-3 py-2">مخصص بالفترة</th>
+                                                        <th className="px-3 py-2">مخصص حتى نهاية الفترة</th>
+                                                        <th className="px-3 py-2">تخصيص خارج الفترة</th>
                                                         <th className="px-3 py-2">غير مخصص</th>
                                                     </tr>
                                                 </thead>
@@ -488,6 +489,9 @@ export default function SupplierAccountReconciliation({
                                                             </td>
                                                             <td className="px-3 py-2 font-mono text-emerald-700">
                                                                 {fmt(tx.allocatedInPeriod)}
+                                                            </td>
+                                                            <td className="px-3 py-2 font-mono text-slate-700">
+                                                                {fmt(tx.allocatedAfterPeriod)}
                                                             </td>
                                                             <td className="px-3 py-2 font-mono font-bold text-amber-700">
                                                                 {fmt(tx.unapplied)}
