@@ -75,10 +75,12 @@ describe('dashboard V2 order grouping', () => {
 
     it('renders both issue labels inside the returned-cases alert card', () => {
         const source = readFileSync(resolve('src/pages/DashboardNew.tsx'), 'utf8');
+        const alertCardSource = readFileSync(resolve('src/components/dashboard/AlertCard.tsx'), 'utf8');
 
         expect(source).toContain("label: 'رفض طبيب'");
         expect(source).toContain("label: 'إعادة إنتاج'");
         expect(source).toContain('breakdown={rejectedBreakdownItems}');
+        expect(alertCardSource.match(/breakdown\.map/g)).toHaveLength(1);
     });
 
     it.each([
