@@ -16,7 +16,7 @@ begin
     end if;
 exception when insufficient_privilege then null;
 end $$;
-select plan(17);
+select plan(26);
 
 do $$
 declare
@@ -29,6 +29,7 @@ declare
     v_doc_id uuid;
     v_claim_a uuid;
     v_claim_multi uuid;
+    v_later_claim uuid;
     v_ord_rej uuid;
     v_ord_zero uuid;
     v_ord_adj uuid;
@@ -43,6 +44,8 @@ declare
     v_line_m1 uuid;
     v_line_m2 uuid;
     v_line_unlinked uuid;
+    v_later_accepted uuid;
+    v_later_rejected uuid;
     v_unclaimed jsonb;
     v_sugg jsonb;
     v_close_id uuid;
@@ -81,7 +84,7 @@ begin
         ('BHV-D1-01', 'مريض قرار 1', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-09', date '2026-10-09', now()),
         ('BHV-D2-01', 'مريض قرار 2', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-10', date '2026-10-10', now()),
         ('BHV-D3-01', 'مريض قرار 3', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-11', date '2026-10-11', now()),
-        ('BHV-NOV-01', 'مريض نوفمبر', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 600, 300, null, 300, date '2026-11-05', date '2026-11-05', now()),
+        ('BHV-NOV-01', 'مريض نوفمبر', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-25', date '2026-11-05', timestamptz '2026-10-24 09:00:00+00'),
         ('BHV-LABB-01', 'مريض معمل آخر', v_doc_id, v_lab_b, 'A1', 'Delivered', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-12', date '2026-10-12', now()),
         ('BHV-MULTI-01', 'مريض متعدد', v_doc_id, v_lab_b, 'A1', 'Delivered', 'final_delivered', 'none', 20000, 13920, null, 13920, date '2026-10-15', date '2026-10-15', now());
 
@@ -117,6 +120,20 @@ begin
     -- Switch to admin, deliver BHV-REJ-01, and transition through allowed doctor_reject_order transition
     perform set_config('request.jwt.claim.sub', v_admin_auth::text, true);
     perform set_config('request.jwt.claims', json_build_object('sub', v_admin_auth::text, 'role', 'authenticated')::text, true);
+    update public.financial_obligations set trigger_date = date '2026-10-25'
+    where order_id = v_ord_other_month and entity_id = v_lab_a and entity_type = 'external_lab';
+    perform set_config('test.actual_delivery_bucket', exists(
+        select 1 from public.lab_month_unmatched(v_lab_a, date '2026-10-01')
+        where order_id = v_ord_other_month and accounting_date = date '2026-11-05' and bucket = 'pending_next')::text, true);
+    perform set_config('test.actual_delivery_balance', (
+        public.lab_month_statement(v_lab_a, date '2026-10-01') #>> '{reconciliation,ourBalance}')::text, true);
+    update public.orders set actual_delivery_date = null where id = v_ord_other_month;
+    perform set_config('test.undated_balance', (
+        public.lab_month_statement(v_lab_a, date '2026-10-01') #>> '{reconciliation,undatedBalance}')::text, true);
+    perform set_config('test.undated_excluded', (not exists(
+        select 1 from public.lab_month_unmatched(v_lab_a, date '2026-10-01')
+        where order_id = v_ord_other_month))::text, true);
+    update public.orders set actual_delivery_date = date '2026-11-05' where id = v_ord_other_month;
     perform public.record_order_final_delivery_v2(v_ord_rej, timestamptz '2026-10-05 10:00:00+00', gen_random_uuid());
     perform public.apply_order_issue_transition_v2(
         v_ord_rej, 'doctor_reject_order', 'Test rejection', gen_random_uuid(),
@@ -176,6 +193,35 @@ begin
 
     -- Orderless payable still present in lab_month_unmatched
     perform set_config('test.orderless_kept', exists(select 1 from public.lab_month_unmatched(v_lab_a, date '2026-10-01') where order_id is null)::text, true);
+
+    -- An October-dated payable billed on a later reviewed claim does not
+    -- belong in October's opening settlement list.
+    insert into public.lab_claims (lab_id, period, claimed_total, status, created_by)
+    values (v_lab_a, date '2026-11-01', 1200, 'in_review', v_admin_auth)
+    returning id into v_later_claim;
+    perform set_config('test.actual_delivery_unclaimed', exists(
+        select 1 from jsonb_array_elements(public.compute_lab_claim_unclaimed(v_later_claim)) x
+        where (x->>'orderId')::uuid = v_ord_other_month and x->>'date' = '2026-11-05')::text, true);
+    perform public.set_order_accounting_delivery_date(v_ord_other_month, date '2026-12-01', null, 'Delivery date correction');
+    perform set_config('test.manual_delivery_overrides', exists(
+        select 1 from public.lab_month_unmatched(v_lab_a, date '2026-10-01')
+        where order_id = v_ord_other_month and accounting_date = date '2026-12-01' and bucket = 'pending_next')::text, true);
+    insert into public.lab_claim_lines (claim_id,line_no,raw_text,claimed_amount,matched_order_id,match_status)
+    values (v_later_claim,1,'{}',800,v_ord_adj,'review_required') returning id into v_later_accepted;
+    insert into public.lab_claim_lines (claim_id,line_no,raw_text,claimed_amount,matched_order_id,match_status)
+    values (v_later_claim,2,'{}',400,v_ord_void_line,'review_required') returning id into v_later_rejected;
+    perform public.save_lab_claim_decision(v_later_accepted,v_ord_adj,'accept',800,'Accepted later','{}',null);
+    perform public.save_lab_claim_decision(v_later_rejected,v_ord_void_line,'reject',0,'Rejected later','{}',null);
+    perform set_config('test.later_in_review_kept', exists(
+        select 1 from public.lab_month_unmatched(v_lab_a, date '2026-10-01')
+        where order_id=v_ord_adj and bucket='settlement')::text, true);
+    update public.lab_claims set status='reviewed' where id=v_later_claim;
+    perform set_config('test.later_accepted_excluded', (not exists(
+        select 1 from public.lab_month_unmatched(v_lab_a, date '2026-10-01')
+        where order_id=v_ord_adj and bucket='settlement'))::text, true);
+    perform set_config('test.later_rejected_kept', exists(
+        select 1 from public.lab_month_unmatched(v_lab_a, date '2026-10-01')
+        where order_id=v_ord_void_line and bucket='settlement')::text, true);
 
     -- Multi-line order close test on Lab B (BHV-MULTI-01 = 13920)
     insert into public.lab_claims (lab_id, period, claimed_total, status, created_by)
@@ -238,6 +284,15 @@ select is(current_setting('test.cross_lab_atomic'), 'true', 'cross-lab batch rej
 select is(current_setting('test.cross_month_atomic'), 'true', 'cross-month batch rejected atomically');
 select is(current_setting('test.dispositions_excluded'), 'true', 'all 3 dispositions excluded from unclaimed');
 select is(current_setting('test.orderless_kept'), 'true', 'orderless adjustment payable kept in lab_month_unmatched');
+select is(current_setting('test.actual_delivery_bucket'), 'true', 'November delivery stays out of October settlement despite October posting');
+select is(current_setting('test.actual_delivery_balance')::numeric, 300::numeric, 'statement balance includes actual November work');
+select is(current_setting('test.undated_balance')::numeric, 300::numeric, 'statement reports an undated payable separately');
+select is(current_setting('test.undated_excluded'), 'true', 'planned delivery date cannot put an undated payable in the settlement list');
+select is(current_setting('test.actual_delivery_unclaimed'), 'true', 'unclaimed work is listed in the month of actual delivery');
+select is(current_setting('test.manual_delivery_overrides'), 'true', 'manual accounting delivery date takes precedence');
+select is(current_setting('test.later_in_review_kept'), 'true', 'later claim still in review leaves the old payable visible');
+select is(current_setting('test.later_accepted_excluded'), 'true', 'later reviewed accepted claim excludes an older payable from settlement');
+select is(current_setting('test.later_rejected_kept'), 'true', 'later rejected claim leaves the old payable visible');
 select is(current_setting('test.unequal_close_blocked'), 'true', 'unequal multi-line sum blocks month close');
 select is(current_setting('test.equal_close_ok'), 'true', 'equal multi-line sum including linked separate work allows month close');
 select is(current_setting('test.unlinked_accept_blocked'), 'true', 'positive acceptance still requires a confirmed order');

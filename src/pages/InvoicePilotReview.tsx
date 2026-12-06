@@ -58,6 +58,7 @@ import { claimOrderCostDifference, effectiveOrderLabCost } from '../lib/claimCos
 import { claimLineStatuses, getClaimLineStatus, isClaimLineStatus, type ClaimLineStatus } from '../lib/claimLineStatus';
 import { renderInvoiceCloseoutReport } from '../lib/invoiceCloseoutReport';
 import { groupCompetingInvoiceLines } from '../lib/invoiceRepeatReview';
+import { normalizeCompactSearchText } from '../lib/searchUtils';
 import { createTryInDraft } from '../lib/invoiceTryInDraft';
 import ClaimCostApplyPreview from '../components/finance/ClaimCostApplyPreview';
 import LabClaimAccounting from '../components/finance/LabClaimAccounting';
@@ -670,13 +671,13 @@ function ClaimReview({
     const visible = useMemo(() => {
         if (!review) return [];
         const { lines, statusByLine, repeatedIds, accepted, differenceIds } = review;
-        const query = search.trim();
+        const query = normalizeCompactSearchText(search);
         return lines.filter(line =>
             (!activeGroup.length || activeGroup.includes(line.id)) &&
             (!statusFilter || statusByLine.get(line.id) === statusFilter) &&
             (!query ||
                 [line.raw_text.patientName, line.raw_text.externalReference, line.raw_text.service].some((value) =>
-                    value?.includes(query),
+                    value && normalizeCompactSearchText(value).includes(query),
                 )) &&
             (filter === 'all' ||
                 (filter === 'nonrepeated' && !repeatedIds.has(line.id)) ||
@@ -1230,7 +1231,7 @@ function ClaimReview({
                                             </span>
                                         </div>
                                         <p className="mt-1 text-xs text-surface-500">
-                                            {line.raw_text.service || '—'}{line.raw_text.date ? ` · ${line.raw_text.date}` : ''}
+                                            {line.raw_text.service || '—'}{line.raw_text.date && <> · تاريخ بند المعمل <bdi>{line.raw_text.date}</bdi></>}
                                         </p>
                                         {linkedId && (
                                             <p className={`mt-1 text-xs font-semibold ${costDifference === 0
@@ -1512,17 +1513,19 @@ function DatedClaimOrders({ lab_id, period }: Pick<Claim, 'lab_id' | 'period'>) 
 }
 
 function ClaimOrderDelivery({ order }: { order: Order }) {
+    const date = order.accountingDeliveryDate ?? order.actualDeliveryDate;
+    const label = order.accountingDeliveryDate ? 'تاريخ التسليم المحاسبي' : 'التسليم الفعلي';
+
     if (order.productionStatus !== 'final_delivered') {
         return (
             <>
                 <ClaimsBadge tone="red">التسليم غير مسجل</ClaimsBadge>
-                {order.deliveryDate && <> · الموعد المخطط <bdi>{order.deliveryDate}</bdi></>}
+                {date && <> · {label} <bdi>{date}</bdi></>}
             </>
         );
     }
 
-    if (order.actualDeliveryDate) return <>التسليم الفعلي <bdi>{order.actualDeliveryDate}</bdi></>;
-    if (order.accountingDeliveryDate) return <>تاريخ التسليم المحاسبي <bdi>{order.accountingDeliveryDate}</bdi></>;
+    if (date) return <>{label} <bdi>{date}</bdi></>;
     return <>التسليم مسجل · التاريخ غير مسجل</>;
 }
 
@@ -1920,7 +1923,7 @@ function LineReview({
                             {line.raw_text.service || '—'} · {line.raw_text.units ?? '—'} وحدة
                         </p>
                         <p className="mt-1 text-xs text-surface-500">
-                            {line.raw_text.date || line.raw_text.source || '—'}{' '}
+                            {line.raw_text.date ? <>تاريخ بند المعمل <bdi>{line.raw_text.date}</bdi></> : line.raw_text.source || '—'}{' '}
                             {line.raw_text.externalReference && <>· مرجع {line.raw_text.externalReference}</>}
                         </p>
                     </div>

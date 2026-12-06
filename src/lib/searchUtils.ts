@@ -18,6 +18,16 @@ export const normalizeArabicText = (text: string): string => {
         .replace(/[ة]/g, 'ه');
 };
 
+/** Loose matching for text filters, without changing the stored names or references. */
+export const normalizeCompactSearchText = (text: string): string =>
+    normalizeArabicText(text.normalize('NFKC'))
+        .replace(/ٱ/g, 'ا')
+        .replace(/ؤ/g, 'و')
+        .replace(/ئ/g, 'ي')
+        .replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 0xf))
+        .replace(/[\p{M}\sـ\u200b-\u200f]/gu, '')
+        .toLowerCase();
+
 /**
  * Creates a PostgREST compatible regex string for client-side use if needed,
  * or for manual filtering.

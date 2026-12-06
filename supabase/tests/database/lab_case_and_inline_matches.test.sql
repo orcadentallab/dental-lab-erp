@@ -25,18 +25,18 @@ values (pg_temp.ref(20),'expense',40,'supplier_payment','2026-10-20','Synthetic 
        (pg_temp.ref(21),'expense',25,'supplier_payment','2026-09-20','Synthetic historical payment','supplier',pg_temp.ref(5),'approved',true);
 
 insert into public.orders(id,case_id,doctor_id,patient_name,items,total_price,cost,lab_cost,shade,production_status,delivery_date,
-    supplier_id,external_sheet_supplier_id,external_sheet_number)
+    actual_delivery_date,supplier_id,external_sheet_supplier_id,external_sheet_number)
 select pg_temp.ref(i),case_code,pg_temp.ref(6),patient,'[]'::jsonb,0,amount,amount,'A1',production_status,delivery,
-    pg_temp.ref(lab),case when serial is not null then pg_temp.ref(lab) end,serial
+    delivery,pg_temp.ref(lab),case when serial is not null then pg_temp.ref(lab) end,serial
 from (values
     (30,'9998-261003-701','Synthetic cash order',75,'final_delivered',date '2026-10-03',2,null),
-    (31,'9998-260903-702','Synthetic history order',80,'not_started',date '2026-09-03',5,null),
+    (31,'9998-260903-702','Synthetic history order',80,'final_delivered',date '2026-09-03',5,null),
     (32,'9998-261103-703','Synthetic Claim Alpha',300,'final_delivered',date '2026-11-03',3,'703'),
     (33,'9998-261104-704','Synthetic Claim Bravo',200,'final_delivered',date '2026-11-04',3,'704'),
     (34,'9998-261105-705','Synthetic Cross Lab',125,'final_delivered',date '2026-11-05',4,'705'),
     (35,'9998-261105-706','Synthetic Claim Delta',175,'final_delivered',date '2026-11-05',3,'706'),
     (36,'9997-261106-703','Synthetic Claim Alpha',300,'final_delivered',date '2026-11-06',4,'703'),
-    (37,'9998-261004-707','Synthetic flag order',25,'not_started',date '2026-10-04',2,null)
+    (37,'9998-261004-707','Synthetic flag order',25,'final_delivered',date '2026-10-04',2,null)
 ) as order_fixture(i,case_code,patient,amount,production_status,delivery,lab,serial);
 
 insert into public.order_items(order_id,product_type,teeth_numbers,price,shade,count)
@@ -68,6 +68,11 @@ create function pg_temp.perform_action(key_number int,order_number int,kind text
 returns uuid language sql as $$
     select public.apply_lab_case_action(pg_temp.ref(key_number),pg_temp.ref(2),'2026-10-01',false,pg_temp.ref(order_number),
         kind,pg_temp.ref(payment_number),amount,'Synthetic decision verified',preview);
+$$;
+
+create function pg_temp.refresh_suggestions() returns bigint language sql as $$
+    select public.lab_claim_suggestion_action(pg_temp.ref(40),gen_random_uuid(),'generate',
+        null,null,null,'Refresh synthetic suggestions');
 $$;
 
 select ok(exists(select 1 from jsonb_array_elements(public.lab_claim_reconciliation_alerts('2026-11-01')) a
@@ -106,6 +111,7 @@ select is((select count(*) from public.lab_claim_audit where entity_id in (pg_te
 select ok((pg_temp.case_view(3,'2026-11-01',false)->>'useClaim')::boolean,'a claim with extracted lines takes over');
 select ok(exists(select 1 from jsonb_array_elements(public.lab_claim_reconciliation_alerts('2026-11-01')) a
     where a->>'lab_id'=pg_temp.ref(3)::text and (a->>'unmatched_lines')::int=4),'unmatched extracted lines are included in the alert');
+select pg_temp.refresh_suggestions();
 select is((public.get_lab_claim_suggestions(pg_temp.ref(40))->'lines'->0->'candidates'->0->>'orderId')::uuid,
     pg_temp.ref(32),'the matching lab comes before other-lab alternatives');
 select is((public.get_lab_claim_suggestions(pg_temp.ref(40))->'lines'->0->'candidates'->1->>'orderId')::uuid,
@@ -141,6 +147,7 @@ select is((select count(*) from public.lab_claim_latest_decisions where line_id=
 
 select public.save_lab_claim_reading(pg_temp.ref(40),pg_temp.ref(42),null,20000,
     '{"patientName":"Synthetic Claim Bravo","service":"Zirconia","date":"2026-11-04","units":1,"teeth":"11","unitPricePiasters":20000}',0);
+select pg_temp.refresh_suggestions();
 select is((public.get_lab_claim_suggestions(pg_temp.ref(40))->'lines'->1->'candidates'->0->>'orderId')::uuid,
     pg_temp.ref(33),'the reading edit immediately produces a matching candidate');
 select is(public.confirm_lab_claim_exact_matches(pg_temp.ref(40),null,public.preview_lab_claim_exact_matches(pg_temp.ref(40),null)),
@@ -152,6 +159,7 @@ select is((select lab_cost from public.orders where id=pg_temp.ref(32)),300::num
 insert into public.lab_claim_lines(id,claim_id,line_no,claimed_amount,raw_text) values
     (pg_temp.ref(45),pg_temp.ref(40),5,0,'{"patientName":"Synthetic Claim Alpha","service":"Modify"}'),
     (pg_temp.ref(46),pg_temp.ref(40),6,0,'{"patientName":"Synthetic free work","sourceWarning":"بند بلا مقابل"}');
+select pg_temp.refresh_suggestions();
 select ok(not exists(select 1 from jsonb_array_elements(public.get_lab_claim_suggestions(pg_temp.ref(40))->'lines') l
     where l->>'lineId' in (pg_temp.ref(45)::text,pg_temp.ref(46)::text)),'free lines have no suggested orders');
 select lives_ok($$select public.save_lab_claim_no_charge(pg_temp.ref(40),pg_temp.ref(45),pg_temp.ref(32),false)$$,'an optional reference can be saved');
@@ -179,6 +187,7 @@ insert into public.lab_claim_lines(id,claim_id,line_no,claimed_amount,raw_text) 
     (pg_temp.ref(55),pg_temp.ref(40),8,null,'{"service":"PMMA","patientName":"Synthetic unreadable price"}'),
     (pg_temp.ref(56),pg_temp.ref(40),9,50,'{"service":"Try In","patientName":"Synthetic chargeable try-in"}'),
     (pg_temp.ref(57),pg_temp.ref(40),10,0,'{"service":"PMMA","writtenPriceDifference":true}');
+select pg_temp.refresh_suggestions();
 select is((select array_agg(id order by id) from public.lab_claim_lines l where l.claim_id=pg_temp.ref(40)
     and public.lab_claim_included_harmony_try_in(l)), array[pg_temp.ref(54)],'only clearly zero Harmony try-ins are included work');
 select ok(not exists(select 1 from jsonb_array_elements(public.get_lab_claim_suggestions(pg_temp.ref(40))->'lines') l
@@ -188,19 +197,21 @@ insert into public.lab_claim_decisions(line_id,decision,reason)
 select is((public.lab_month_statement(pg_temp.ref(3),'2026-11-01')->>'accepted')::numeric,
     675::numeric,'the statement includes confirmed equal-cost links that still have the old link-only marker');
 update public.lab_claim_lines set raw_text=jsonb_set(raw_text,'{service}','"فول زيركون"') where id=pg_temp.ref(41);
+select pg_temp.refresh_suggestions();
 select ok(exists(select 1 from jsonb_array_elements(public.get_lab_claim_suggestions(pg_temp.ref(40))->'lines') l
     cross join lateral jsonb_array_elements(l->'candidates') candidate
     where l->>'lineId'=pg_temp.ref(41)::text and candidate->>'orderId'=pg_temp.ref(32)::text
       and (candidate->'reasons') ? 'service' and candidate->>'serviceNameDiffers'='false'),
     'Arabic full zircon matches the Zirconia service on the order');
 select is(public.claim_match_service('فول زيركون زراعة'),'فول زيركون زراعه','implant qualifier is preserved');
-insert into public.orders(id,case_id,doctor_id,patient_name,items,total_price,cost,lab_cost,shade,production_status,delivery_date,supplier_id)
-values(pg_temp.ref(60),'9998-261106-760',pg_temp.ref(6),'سلمى عبدالعال','[]',0,800,800,'A1','final_delivered','2026-11-06',pg_temp.ref(3));
+insert into public.orders(id,case_id,doctor_id,patient_name,items,total_price,cost,lab_cost,shade,production_status,delivery_date,actual_delivery_date,supplier_id)
+values(pg_temp.ref(60),'9998-261106-760',pg_temp.ref(6),'سلمى عبدالعال','[]',0,800,800,'A1','final_delivered','2026-11-06','2026-11-06',pg_temp.ref(3));
 insert into public.order_items(order_id,product_type,teeth_numbers,price,shade,count)
 values(pg_temp.ref(60),'Zr Preshade','["11","12"]',0,'A1',2);
 insert into public.lab_claim_lines(id,claim_id,line_no,claimed_amount,raw_text) values
     (pg_temp.ref(61),pg_temp.ref(40),12,800,'{"patientName":"سلمى عبد العال","service":"فول زيركون زراعة","date":"2026-06-11","units":2}'),
     (pg_temp.ref(62),pg_temp.ref(40),13,900,'{"patientName":"سلمى عبد العال","service":"فول زيركون زراعة","date":"2026-06-11","units":2}');
+select pg_temp.refresh_suggestions();
 select ok(exists(select 1 from jsonb_array_elements(public.get_lab_claim_suggestions(pg_temp.ref(40))->'lines') l
     where l->>'lineId'=pg_temp.ref(61)::text and l->'candidates'->0->>'orderId'=pg_temp.ref(60)::text
       and l->'warnings' ? 'source_date_needs_review' and l->>'exact'='false'),

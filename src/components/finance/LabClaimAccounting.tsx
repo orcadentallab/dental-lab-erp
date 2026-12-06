@@ -71,11 +71,13 @@ type ReconciliationPayment = {
     description: string;
     allocated_after: number;
     allocated_older: number;
+    allocated_undated?: number;
     unallocated: number;
 };
 type ReconciliationData = {
     ourBalance: number;
     olderBalance: number;
+    undatedBalance?: number;
     unpaidAfterOpening: ReconciliationOrder[];
     payments: ReconciliationPayment[];
 };
@@ -623,7 +625,7 @@ export default function LabClaimAccounting({
                     <section className={claimsSubCardClass + ' space-y-1.5'} aria-label="تخصيصات على شهور أخرى">
                         <h3 className="text-xs font-bold text-amber-900">تخصيصات مسجلة على شهور أخرى</h3>
                         <p className="text-xs text-surface-600">
-                            هذه الدفعة مرتبطة بهذه المطالبة، ولكن التخصيص المحاسبي (الأقدم أولًا) وجّهها لمستحقات مفتوحة من شهر أقدم.
+                            بعض مبالغ الدفعات المرتبطة بهذه المطالبة مخصصة لمستحقات أو مطالبات في شهور أخرى.
                         </p>
                         <ul className="space-y-1 text-xs text-surface-800">
                             {paymentConflicts.map(row=><li key={row.payment_id+row.allocated_period+row.basis}>
@@ -1127,6 +1129,11 @@ export default function LabClaimAccounting({
                                             />
                                         )}
                                     </dl>
+                                    {(reconciliation.undatedBalance ?? 0) > 0 && (
+                                        <p className="text-xs text-amber-900">
+                                            مستحقات بدون تاريخ تسليم مسجل <bdi>{formatEgp(reconciliation.undatedBalance ?? 0)}</bdi>
+                                        </p>
+                                    )}
                                     {(statement.pending.length > 0 || reconciliation.unpaidAfterOpening.length > 0 || reconciliation.payments.length > 0) && (
                                     <details className={claimsSubCardClass + ' space-y-3'}>
                                         <summary className="cursor-pointer text-sm font-semibold">تفاصيل رصيد الحساب</summary>
@@ -1205,7 +1212,9 @@ export default function LabClaimAccounting({
                                                                     <bdi>{pay.date}</bdi> · {pay.description || 'دفعة مسجلة'}
                                                                 </div>
                                                                 <div className="text-[11px] text-surface-500">
-                                                                    مخصص لما بعد الافتتاح: {formatEgp(pay.allocated_after)} · للأقدم: {formatEgp(pay.allocated_older)} · غير مخصص: {formatEgp(pay.unallocated)}
+                                                                    مخصص لما بعد الافتتاح: {formatEgp(pay.allocated_after)} · للأقدم: {formatEgp(pay.allocated_older)}
+                                                                    {(pay.allocated_undated ?? 0) > 0 && <> · بدون تاريخ تسليم: {formatEgp(pay.allocated_undated ?? 0)}</>}
+                                                                    {' · غير مخصص: '}{formatEgp(pay.unallocated)}
                                                                 </div>
                                                             </div>
                                                             <span className="font-bold tabular-nums">{formatEgp(pay.amount)}</span>
