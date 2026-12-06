@@ -31,6 +31,13 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
 import { matchArabic } from '../lib/searchUtils';
 import { formatOpenDateRangeLabel, isDateInOpenRange } from '../utils/dateRange';
+import { loadOrderClaimLinks } from '../services/supabase/labClaims';
+import {
+    buildOrderClaimBadges,
+    parseStatementDeepLinkParams,
+    type OrderClaimMonthBadge,
+} from '../lib/supplierStatementClaims';
+import SupplierAccountReconciliation from '../components/finance/SupplierAccountReconciliation';
 
 interface StatementItem {
     id: string;
@@ -48,6 +55,7 @@ interface StatementItem {
     count?: number;
     isHidden?: boolean;
     isOrderValue?: boolean;
+    isOrderRow?: boolean;
     isInformationalOnly?: boolean;
     branchName?: string;
     doctorName?: string;
@@ -240,10 +248,30 @@ function AccountsPage() {
         setViewMode(prev => prev !== targetMode ? targetMode : prev);
         setActiveTab(prev => prev !== targetTab ? targetTab : prev);
         setSelectedEntityId(prev => prev !== targetEntity ? targetEntity : prev);
+
+        const deepLink = parseStatementDeepLinkParams(searchParams);
+        if (deepLink.hasDateOverride) {
+            setTimeFilter('all');
+            setDateRange({ start: deepLink.start, end: deepLink.end });
+        }
+        if (deepLink.expandReconciliation) {
+            setReconcileDefaultExpanded(true);
+        }
     }, [searchParams, isRepresentative, isLab, isDesigner, user]);
 
-    const [dateRange, setDateRange] = useState({ start: '', end: '' });
+    const [dateRange, setDateRange] = useState(() => {
+        const deepLink = parseStatementDeepLinkParams(searchParams);
+        return deepLink.hasDateOverride
+            ? { start: deepLink.start, end: deepLink.end }
+            : { start: '', end: '' };
+    });
     const [timeFilter, setTimeFilter] = useState<TimeFilter>('all');
+    const [reconcileDefaultExpanded, setReconcileDefaultExpanded] = useState(() =>
+        parseStatementDeepLinkParams(searchParams).expandReconciliation
+    );
+    const [supplierClaimBadges, setSupplierClaimBadges] = useState<Map<string, OrderClaimMonthBadge[]>>(
+        () => new Map()
+    );
 
     // Options
     const [showAllOrders, setShowAllOrders] = useState(false);
@@ -932,7 +960,8 @@ function AccountsPage() {
                     amount: cost,
                     status: getOrderStatementDisplayStatus(o),
                     services,
-                    count
+                    count,
+                    isOrderRow: true,
                 };
             });
 
@@ -1079,6 +1108,40 @@ function AccountsPage() {
             ? visibleItems.filter(item => matchesStatementSearch(item, statementSearch))
             : visibleItems;
     }, [individualStatement.items, statementSearch]);
+
+    const selectedSupplier = useMemo(
+        () => (activeTab === 'suppliers' ? suppliers.find(s => s.id === selectedEntityId) : undefined),
+        [activeTab, suppliers, selectedEntityId]
+    );
+    const isExternalLabStatement =
+        viewMode === 'detail' &&
+        activeTab === 'suppliers' &&
+        !materialsTab &&
+        (selectedSupplier?.supplierType ?? 'external_lab') === 'external_lab';
+
+    const visibleSupplierOrderIds = useMemo(() => {
+        if (!isExternalLabStatement) return [];
+        return visibleStatementItems.filter(item => item.isOrderRow && item.id).map(item => item.id);
+    }, [isExternalLabStatement, visibleStatementItems]);
+
+    useEffect(() => {
+        if (!isExternalLabStatement || !selectedEntityId || visibleSupplierOrderIds.length === 0) {
+            setSupplierClaimBadges(new Map());
+            return;
+        }
+        let cancelled = false;
+        void loadOrderClaimLinks(visibleSupplierOrderIds)
+            .then(linksMap => {
+                if (cancelled) return;
+                setSupplierClaimBadges(buildOrderClaimBadges(linksMap, selectedEntityId));
+            })
+            .catch(() => {
+                if (!cancelled) setSupplierClaimBadges(new Map());
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [isExternalLabStatement, selectedEntityId, visibleSupplierOrderIds]);
 
 
 
@@ -1857,16 +1920,16 @@ function AccountsPage() {
 
     html, body, #root {
         height: auto!important;
-        min - height: 100 % !important;
+        min-height: 100%!important;
         overflow: visible!important;
         background: white!important;
     }
 
-    body > *: not(#root) { display: none!important; }
-    nav, aside, header, .print - hidden { display: none!important; }
+    body > *:not(#root) { display: none!important; }
+    nav, aside, header, .print-hidden { display: none!important; }
 
-    div[class*= "flex h-screen"],
-        div[class*= "flex-1 flex flex-col"],
+    div[class*="flex h-screen"],
+        div[class*="flex-1 flex flex-col"],
         main {
         display: block!important;
         height: auto!important;
@@ -1876,52 +1939,52 @@ function AccountsPage() {
         background: white!important;
     }
 
-                    .max - w - 5xl {
-        max - width: none!important;
+                    .max-w-5xl {
+        max-width: none!important;
         margin: 0!important;
         padding: 0!important;
     }
 
-                    .print - container {
+                    .print-container {
         background: white!important;
-        box - shadow: none!important;
+        box-shadow: none!important;
         border: none!important;
-        border - radius: 0!important;
+        border-radius: 0!important;
         padding: 0!important;
     }
 
                     table {
-        font - size: 11px!important;
-        page -break-inside: avoid;
+        font-size: 11px!important;
+        page-break-inside: avoid;
     }
 
                     thead {
         background: #1e293b!important;
-        -webkit - print - color - adjust: exact;
-        print - color - adjust: exact;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
     }
 
                     tfoot {
         background: #f1f5f9!important;
-        -webkit - print - color - adjust: exact;
-        print - color - adjust: exact;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
     }
 
                     tr {
-        page -break-inside: avoid;
+        page-break-inside: avoid;
     }
 
-                    .print - header {
-        border - bottom: 2px solid #e2e8f0!important;
-        padding - bottom: 16px!important;
-        margin - bottom: 16px!important;
+                    .print-header {
+        border-bottom: 2px solid #e2e8f0!important;
+        padding-bottom: 16px!important;
+        margin-bottom: 16px!important;
     }
 
-                    .print - summary {
+                    .print-summary {
         background: #f8fafc!important;
         border: 1px solid #e2e8f0!important;
-        -webkit - print - color - adjust: exact;
-        print - color - adjust: exact;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
     }
 }
 `}</style>
@@ -2125,6 +2188,69 @@ function AccountsPage() {
                 </div>
             )}
 
+            {/* External Lab Account Reconciliation */}
+            {isExternalLabStatement && selectedSupplier && (
+                <SupplierAccountReconciliation
+                    supplierId={selectedEntityId}
+                    supplierName={selectedSupplier.name}
+                    dateRange={dateRange}
+                    defaultExpanded={reconcileDefaultExpanded}
+                    statementSummary={{
+                        openingBalance: individualStatement.totals.openingBalance,
+                        totalDebit: individualStatement.totals.totalDebit,
+                        totalCredit: individualStatement.totals.totalCredit,
+                        balance: individualStatement.totals.balance,
+                    }}
+                    statementOrders={(detailOrders.length > 0 ? detailOrders : orders)
+                        .filter(o => {
+                            if (o.supplierId !== selectedEntityId) return false;
+                            const designer = designers.find(d => d.id === o.designerId);
+                            const isSalaried = designer
+                                ? hasCustomPermission(designer, FIXED_SALARY_DESIGNER_PERMISSION)
+                                : false;
+                            return getSupplierStatementAmount(o, isSalaried, showAllOrders) !== null;
+                        })
+                        .map(o => {
+                            const designer = designers.find(d => d.id === o.designerId);
+                            const isSalaried = designer
+                                ? hasCustomPermission(designer, FIXED_SALARY_DESIGNER_PERMISSION)
+                                : false;
+                            return {
+                                id: o.id || '',
+                                caseId: o.caseId,
+                                patientName: o.patientName,
+                                date: getOfficialStatementDate(o),
+                                amount: getSupplierStatementAmount(o, isSalaried, showAllOrders) ?? 0,
+                                status: getOrderStatementDisplayStatus(o),
+                            };
+                        })}
+                    statementTransactions={(detailTransactions.length > 0 ? detailTransactions : transactions)
+                        .filter(
+                            t =>
+                                (t.entityType === 'supplier' || !t.entityType) &&
+                                t.entityId === selectedEntityId &&
+                                t.type === 'expense'
+                        )
+                        .map(t => ({
+                            id: t.id || '',
+                            date: (t.date || '').split('T')[0],
+                            amount: t.amount || 0,
+                            description: t.description,
+                            category: t.category,
+                            status: t.status,
+                        }))}
+                    statementAdjustments={adjustments
+                        .filter(a => a.entity_type === 'supplier' && a.entity_id === selectedEntityId)
+                        .map(a => ({
+                            id: a.id,
+                            date: a.date,
+                            amount: a.amount,
+                            type: a.type,
+                            reason: a.reason,
+                        }))}
+                />
+            )}
+
             {/* Statement Paper */}
             <div className="bg-white p-4 md:p-8 rounded-2xl shadow-sm border border-gray-100 print-container">
                 {/* Letterhead */}
@@ -2325,7 +2451,28 @@ function AccountsPage() {
                                                     />
                                                 </td>
                                                 <td className="p-3">
-                                                    <div className={clsx("font-medium", isZeroValueStatementItem(item) ? "text-red-700 line-through decoration-red-300" : "text-gray-800")}>{item.description}</div>
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        <div className={clsx("font-medium", isZeroValueStatementItem(item) ? "text-red-700 line-through decoration-red-300" : "text-gray-800")}>{item.description}</div>
+                                                        {isExternalLabStatement && item.isOrderRow && (() => {
+                                                            const claimBadges = supplierClaimBadges.get(item.id);
+                                                            if (!claimBadges || claimBadges.length === 0) return null;
+                                                            return (
+                                                                <span className="inline-flex flex-wrap items-center gap-1 mr-1.5 print:hidden print-hidden">
+                                                                    {claimBadges.map(badge => (
+                                                                        <span
+                                                                            key={badge.periodKey}
+                                                                            title={badge.accessibleLabel}
+                                                                            aria-label={badge.accessibleLabel}
+                                                                            className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-800"
+                                                                        >
+                                                                            {badge.monthName}
+                                                                            <span className="sr-only"> {badge.year}</span>
+                                                                        </span>
+                                                                    ))}
+                                                                </span>
+                                                            );
+                                                        })()}
+                                                    </div>
                                                     {item.details && <div className={clsx("text-xs mt-0.5 truncate max-w-xs", isZeroValueStatementItem(item) ? "text-red-400" : "text-gray-500")}>{item.details}</div>}
                                                     {/* Status badges for all statuses */}
                                                     {item.status && (() => {
@@ -2449,6 +2596,25 @@ function AccountsPage() {
                                                 {item.services && <span className="rounded-lg bg-blue-50 px-2 py-1 text-[11px] font-bold text-blue-700">{item.services}</span>}
                                                 {item.count ? <span className="rounded-lg bg-gray-100 px-2 py-1 text-[11px] text-gray-600">العدد: {item.count}</span> : null}
                                                 {item.status && <span className="rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-600">{item.status}</span>}
+                                                {isExternalLabStatement && item.isOrderRow && (() => {
+                                                    const claimBadges = supplierClaimBadges.get(item.id);
+                                                    if (!claimBadges || claimBadges.length === 0) return null;
+                                                    return (
+                                                        <span className="inline-flex flex-wrap items-center gap-1 print:hidden print-hidden">
+                                                            {claimBadges.map(badge => (
+                                                                <span
+                                                                    key={badge.periodKey}
+                                                                    title={badge.accessibleLabel}
+                                                                    aria-label={badge.accessibleLabel}
+                                                                    className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-800"
+                                                                >
+                                                                    {badge.monthName}
+                                                                    <span className="sr-only"> {badge.year}</span>
+                                                                </span>
+                                                            ))}
+                                                        </span>
+                                                    );
+                                                })()}
                                             </div>
                                         </button>
                                     </div>
