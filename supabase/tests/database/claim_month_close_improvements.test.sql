@@ -16,7 +16,7 @@ begin
     end if;
 exception when insufficient_privilege then null;
 end $$;
-select plan(15);
+select plan(17);
 
 do $$
 declare
@@ -42,6 +42,7 @@ declare
     v_line_void uuid;
     v_line_m1 uuid;
     v_line_m2 uuid;
+    v_line_unlinked uuid;
     v_unclaimed jsonb;
     v_sugg jsonb;
     v_close_id uuid;
@@ -190,9 +191,9 @@ begin
     returning id into v_line_m2;
 
     -- Unequal sum: 9600 + 4000 = 13600 != 13920 -> close must fail
-    insert into public.lab_claim_decisions (line_id, decision, decided_amount, reason, decided_by) values
-        (v_line_m1, 'accept', 9600, 'part 1', v_admin_auth),
-        (v_line_m2, 'adjust', 4000, 'part 2 wrong', v_admin_auth);
+    insert into public.lab_claim_decisions (line_id, decision, decided_amount, reason, decided_by, details) values
+        (v_line_m1, 'accept', 9600, 'part 1', v_admin_auth, '{}'),
+        (v_line_m2, 'adjust', 4000, 'part 2 wrong', v_admin_auth, '{"separateWork":{"description":"second component"}}');
 
     begin
         perform public.lab_month_action(v_lab_b, date '2026-10-01', gen_random_uuid(), 'close', 'should fail', '{}'::jsonb);
@@ -202,8 +203,23 @@ begin
     end;
 
     -- Equal sum: 9600 + 4320 = 13920 -> close must succeed
-    insert into public.lab_claim_decisions (line_id, decision, decided_amount, reason, decided_by)
-    values (v_line_m2, 'adjust', 4320, 'part 2 exact', v_admin_auth);
+    insert into public.lab_claim_decisions (line_id, decision, decided_amount, reason, decided_by, details)
+    values (v_line_m2, 'adjust', 4320, 'part 2 exact', v_admin_auth, '{"separateWork":{"description":"second component"}}');
+
+    insert into public.lab_claim_lines (claim_id, line_no, raw_text, claimed_amount, match_status)
+    values (v_claim_multi, 3, '{}', 1000, 'review_required') returning id into v_line_unlinked;
+    begin
+        perform public.save_lab_claim_decision(v_line_unlinked, null, 'accept', 1000, 'QA', '{}', null);
+        perform set_config('test.unlinked_accept_blocked', 'false', true);
+    exception when raise_exception then
+        perform set_config('test.unlinked_accept_blocked',
+            (sqlerrm = 'Choose an order before accepting an amount')::text, true);
+    end;
+    perform public.save_lab_claim_decision(v_line_unlinked, null, 'reject', 0, 'Duplicate outside the claim', '{}', null);
+    perform set_config('test.unlinked_reject_saved', (exists (
+        select 1 from public.lab_claim_lines l join public.lab_claim_latest_decisions d on d.line_id = l.id
+        where l.id = v_line_unlinked and l.matched_order_id is null and d.decision = 'reject' and d.decided_amount = 0
+    ))::text, true);
 
     v_close_id := public.lab_month_action(v_lab_b, date '2026-10-01', gen_random_uuid(), 'close', 'matched sum', '{}'::jsonb);
     perform set_config('test.equal_close_ok', (v_close_id is not null)::text, true);
@@ -223,7 +239,9 @@ select is(current_setting('test.cross_month_atomic'), 'true', 'cross-month batch
 select is(current_setting('test.dispositions_excluded'), 'true', 'all 3 dispositions excluded from unclaimed');
 select is(current_setting('test.orderless_kept'), 'true', 'orderless adjustment payable kept in lab_month_unmatched');
 select is(current_setting('test.unequal_close_blocked'), 'true', 'unequal multi-line sum blocks month close');
-select is(current_setting('test.equal_close_ok'), 'true', 'equal multi-line sum allows month close');
+select is(current_setting('test.equal_close_ok'), 'true', 'equal multi-line sum including linked separate work allows month close');
+select is(current_setting('test.unlinked_accept_blocked'), 'true', 'positive acceptance still requires a confirmed order');
+select is(current_setting('test.unlinked_reject_saved'), 'true', 'zero rejection saves without linking an order');
 
 select * from finish();
 rollback;

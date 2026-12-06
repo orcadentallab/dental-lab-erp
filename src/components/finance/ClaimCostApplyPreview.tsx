@@ -22,7 +22,8 @@ function targetAmount(line: ClaimLine, decision: ClaimDecision | undefined) {
     if (line.raw_text.voidAtSource || !decision || decision.decision === 'reject' || decision.decision === 'query') return null;
     const details = decision.details;
     if (details?.tryInAmount != null) return details.tryInAmount;
-    if (decision.decision === 'accept' || decision.decision === 'adjust') return decision.decided_amount ?? null;
+    if (decision.decision === 'accept') return decision.decided_amount ?? line.claimed_amount;
+    if (decision.decision === 'adjust') return decision.decided_amount;
     return null;
 }
 
@@ -92,14 +93,15 @@ function LiveCostPreview({
     }
 
     const savedByLine = new Map(decisions.map((row) => [row.line_id, row]));
-    const orderDecidedSum = new Map<string, number>();
+    const orderDecisions = new Map<string, { count: number; sumPiasters: number }>();
     for (const line of lines) {
         const saved = savedByLine.get(line.id);
-        if (!saved || line.raw_text.voidAtSource || saved.details?.tryInAmount || saved.details?.separateWork) continue;
-        const orderId = line.matched_order_id ?? saved.details.legacyOrderId ?? line.suggested_order_id;
-        if (!orderId) continue;
-        const amt = saved.decision === 'reject' ? 0 : (saved.decided_amount ?? (saved.decision === 'accept' ? line.claimed_amount : null));
-        if (amt != null) orderDecidedSum.set(orderId, (orderDecidedSum.get(orderId) ?? 0) + amt);
+        const orderId = line.matched_order_id;
+        const amount = targetAmount(line, saved);
+        if (!orderId || amount == null || saved?.details.tryInAmount != null ||
+            saved?.details.costDecision === 'try_in' || saved?.details.noCharge) continue;
+        const group = orderDecisions.get(orderId) ?? { count: 0, sumPiasters: 0 };
+        orderDecisions.set(orderId, { count: group.count + 1, sumPiasters: group.sumPiasters + Math.round(amount * 100) });
     }
     const rows = lines
         .filter((line) => savedByLine.has(line.id) || line.match_status === 'zero_charge')
@@ -113,21 +115,23 @@ function LiveCostPreview({
                 .filter((item) => item.entity_id === order?.supplier_id)
                 .reduce((sum, item) => sum + (item.adjustment_amount ?? 0), 0);
             const effectiveLab = effectiveOrderLabCost(order, orderAdjustment);
-            const groupSum = orderId ? orderDecidedSum.get(orderId) : undefined;
+            const group = line.matched_order_id ? orderDecisions.get(line.matched_order_id) : undefined;
+            const grouped = (group?.count ?? 0) > 1 && saved?.details.tryInAmount == null &&
+                saved?.details.costDecision !== 'try_in' && !saved?.details.noCharge && target != null;
+            const comparedAmount = grouped && group ? group.sumPiasters / 100 : target;
             const matched =
                 effectiveLab != null &&
-                target != null &&
-                (Math.round((effectiveLab - target) * 100) === 0 ||
-                    (groupSum != null && Math.round((effectiveLab - groupSum) * 100) === 0)) &&
-                !saved?.details.tryInAmount &&
-                !saved?.details.separateWork &&
+                comparedAmount != null &&
+                Math.round((effectiveLab - comparedAmount) * 100) === 0 &&
+                saved?.details.tryInAmount == null &&
+                (grouped || !saved?.details.separateWork) &&
                 order?.supplier_id === claim.lab_id;
             let reason = '';
             if (!reason && target == null) {
                 reason = line.raw_text.voidAtSource
                     ? 'ملغي في أصل المطالبة.'
                     : saved?.decision === 'reject'
-                      ? 'استبعاد من المطالبة. راجع البند المقبول قبل أي تعديل للأوردر.'
+                      ? 'مستبعد من المطالبة، المقبول صفر.'
                       : saved?.decision === 'query'
                         ? 'قرار المبلغ غير محسوم أو يحتاج مراجعة مصدر الربط.'
                         : 'لا يوجد تعديل تكلفة محفوظ لهذا البند.';
@@ -138,6 +142,13 @@ function LiveCostPreview({
                 reason = 'أكّد ربط الأوردر قبل التنفيذ.';
             if (!reason && order?.supplier_id !== claim.lab_id)
                 reason = 'معمل الأوردر مختلف. اعتمد طريقة فصل التراي إن عن الفاينال.';
+            if (!reason && grouped) {
+                const acceptedTotal = formatEgp(comparedAmount);
+                const orderCost = formatEgp(effectiveLab);
+                reason = matched
+                    ? `إجمالي البنود المقبولة ${acceptedTotal} مطابق لتكلفة الأوردر.`
+                    : `إجمالي البنود المقبولة ${acceptedTotal} مقابل تكلفة الأوردر ${orderCost}. راجع مبالغ البنود أو تكلفة الأوردر.`;
+            }
             if (!reason && matched) reason = 'التكلفة الحالية مطابقة.';
             if (
                 !reason &&
@@ -157,8 +168,8 @@ function LiveCostPreview({
                 !saved?.details.tryInAmount &&
                 !saved?.details.separateWork &&
                 (!order?.issue_state || order.issue_state === 'none');
-            const payableDelta = comparable && target != null ? target - payables[0].net_amount : null;
-            return { line, saved, order, orderId, payables, target, effectiveLab, matched, payableDelta, reason };
+            const payableDelta = !grouped && comparable && target != null ? target - payables[0].net_amount : null;
+            return { line, saved, order, orderId, payables, target, effectiveLab, matched, grouped, payableDelta, reason };
         })
         .sort((a, b) => {
             const rank = (row: { target: number | null; matched: boolean }) =>
@@ -261,6 +272,8 @@ function LiveCostPreview({
                                         </p>
                                     )}
                                     {!isReady &&
+                                        !row.grouped &&
+                                        !row.matched &&
                                         row.order &&
                                         row.target != null &&
                                         row.effectiveLab !== row.target && (
@@ -366,7 +379,9 @@ function LiveCostPreview({
                                                             <p className="text-surface-700">
                                                                 {row.reason || 'أكثر من قرار تكلفة لنفس الأوردر.'}
                                                             </p>
-                                                            {row.order &&
+                                                            {!row.grouped &&
+                                                                !row.matched &&
+                                                                row.order &&
                                                                 row.target != null &&
                                                                 row.effectiveLab !== row.target && (
                                                                     <label className="block font-semibold">

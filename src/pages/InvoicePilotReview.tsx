@@ -575,6 +575,21 @@ function ClaimReview({
             if (id) manualGroups.set(id, [...(manualGroups.get(id) ?? []), line.id]);
         }
 
+        const linkedCharges = new Map<string, { count: number; pending: number; sumPiasters: number }>();
+        for (const line of lines) {
+            const decision = saved.get(line.id);
+            if (!line.matched_order_id || line.raw_text.voidAtSource || decision?.decision === 'reject' || decision?.details.noCharge ||
+                decision?.details.tryInAmount != null || decision?.details.costDecision === 'try_in' ||
+                (decision?.decided_amount ?? line.claimed_amount ?? 0) <= 0) continue;
+            const group = linkedCharges.get(line.matched_order_id) ?? { count: 0, pending: 0, sumPiasters: 0 };
+            const amount = decision?.decision === 'accept'
+                ? decision.decided_amount ?? line.claimed_amount
+                : decision?.decision === 'adjust' ? decision.decided_amount : null;
+            group.count++;
+            if (amount == null) group.pending++;
+            else group.sumPiasters += Math.round(amount * 100);
+            linkedCharges.set(line.matched_order_id, group);
+        }
         const equalCostLinks = new Set(data.equalCostLinks);
         const accepted = (line: ClaimLine): number | null => {
             if (line.raw_text.voidAtSource) return null;
@@ -584,8 +599,8 @@ function ClaimReview({
             if (linkExceptions.get(line.id)?.includes('order_not_delivered')) return null;
             if (equalCostLinks.has(line.id) && (!decision || decision.details.confirmedExactMatch ||
                 (decision.decision === 'query' && decision.reason === 'تم تغيير الربط؛ راجع المبلغ المقبول مرة أخرى'))) return line.claimed_amount;
-            if (conflicts.has(line.id)) return null;
             if (decision) return decision.decided_amount;
+            if (conflicts.has(line.id)) return null;
             if (linkExceptions.has(line.id)) return null;
             if (equalCostLinks.has(line.id)) return line.claimed_amount;
             if (line.match_status === 'zero_charge') return 0;
@@ -639,7 +654,7 @@ function ClaimReview({
             return [line.id, status] as const;
         }));
         return {
-            saved, linkExceptions, hiddenHarmonyTryIns, lines, groups, conflicts, manualGroups, equalCostLinks, accepted,
+            saved, linkExceptions, hiddenHarmonyTryIns, lines, groups, conflicts, manualGroups, equalCostLinks, accepted, linkedCharges,
             differences, differenceIds, pending, extractedTotal, acceptedTotal, netDifference, repeatGroups, repeatedIds,
             suggestionsByLine, exactLineIds, statusByLine, statusCounts,
         };
@@ -720,11 +735,12 @@ function ClaimReview({
         return <ClaimsLoadingState message="جارٍ تحميل بنود المطالبة…" />;
     }
     const {
-        saved, linkExceptions, hiddenHarmonyTryIns, lines, groups, conflicts, manualGroups, equalCostLinks, accepted,
+        saved, linkExceptions, hiddenHarmonyTryIns, lines, groups, conflicts, manualGroups, equalCostLinks, accepted, linkedCharges,
         differences, pending, extractedTotal, acceptedTotal, netDifference, repeatGroups, repeatedIds,
         suggestionsByLine, exactLineIds, statusByLine, statusCounts,
     } = review;
     const orderCostsFailed = Boolean(missingCostIds && orderCostError === missingCostIds);
+    const activeLinkedGroup = active?.matched_order_id ? linkedCharges.get(active.matched_order_id) : undefined;
     const original = active ? data.files.find((file) => file.id === active.source_file_id) : undefined;
     const draftAction = (decision?: ClaimDecision) =>
         decision?.details.tryInAmount
@@ -1283,6 +1299,7 @@ function ClaimReview({
                             busy={busy || monthLocked}
                             canAdvance={canAdvance}
                             conflict={conflicts.has(active.id) && !equalCostLinks.has(active.id)}
+                            splitOrderReview={activeLinkedGroup && activeLinkedGroup.count > 1 ? activeLinkedGroup : undefined}
                             labName={labName}
                             onDeliveryRecheck={() => void run(async () => {
                                 await queueSuggestions(() => monthLocked || claim.status === 'reviewed'
@@ -1525,6 +1542,7 @@ function LineReview({
     busy,
     canAdvance,
     conflict,
+    splitOrderReview,
     labName,
     onSave,
     onLink,
@@ -1547,6 +1565,7 @@ function LineReview({
     busy: boolean;
     canAdvance: boolean;
     conflict: boolean;
+    splitOrderReview?: { pending: number; sumPiasters: number };
     labName: (id: string) => string;
     onSave: (id: string | null, type: DecisionType, amount: number | null, reason: string,
         details: DecisionDetails, advance: boolean) => Promise<boolean>;
@@ -1679,11 +1698,15 @@ function LineReview({
         }
         setOtherLabConfirmation(order.id);
     }
-    const costDifference = claimOrderCostDifference(systemCost, line.claimed_amount);
+    const splitOrder = Boolean(splitOrderReview);
+    const splitAccepted = splitOrderReview?.pending === 0 && orderId === line.matched_order_id
+        ? splitOrderReview.sumPiasters / 100 : null;
+    const comparisonAmount = splitOrder ? splitAccepted : line.claimed_amount;
+    const costDifference = claimOrderCostDifference(systemCost, comparisonAmount);
     const comparable = costDifference !== null;
     const hasDifference = comparable && costDifference !== 0;
     const positiveDecision = type === 'accept' ? (line.claimed_amount ?? 0) > 0 : type === 'adjust' && Number(amount) > 0;
-    const saveDisabled = busy || Boolean(latest?.details.applyId) || (Boolean(selected) && !adjustmentsReady) ||
+    const saveDisabled = busy || Boolean(latest?.details.applyId) || (type !== 'reject' && Boolean(selected) && !adjustmentsReady) ||
         (positiveDecision && (deliveryBlocked || !selected));
     const defaultAcceptance=equalCostLink && !deliveryBlocked && type==='accept' && !action && orderId===line.matched_order_id;
     const reviewCost=hasDifference || Boolean(problem || isOtherLab || conflict || zeroDraft || line.raw_text.writtenPriceDifference ||
@@ -1727,7 +1750,7 @@ function LineReview({
             setMessage('اختر الحالة وأدخل مبلغًا صالحًا.');
             return;
         }
-        if (orderId && orderId!==line.matched_order_id) {
+        if (type !== 'reject' && orderId && orderId !== line.matched_order_id) {
             setMessage('ثبّت ربط الحالة قبل حفظ قرار المبلغ.');
             return;
         }
@@ -1749,7 +1772,7 @@ function LineReview({
             }
         }
         void onSave(line.matched_order_id, type, value, reason.trim() || 'المبلغ مطابق لتكلفة المعمل', {
-            linkedCaseId: selected?.caseId ?? latest?.details.linkedCaseId,
+            linkedCaseId: line.matched_order_id ? linkedOrder?.caseId ?? latest?.details.linkedCaseId : undefined,
             reviewGroupId: latest?.details.reviewGroupId,
             costDecision: action || undefined,
             tryInAmount,
@@ -1891,7 +1914,7 @@ function LineReview({
                                 {line.raw_text.patientName || 'اسم غير مقروء'}
                             </h2>
                             <ClaimsBadge tone="primary">بند {line.line_no}</ClaimsBadge>
-                            {comparable && !hasDifference && !deliveryBlocked && <ClaimsBadge tone="emerald">المبلغ مطابق</ClaimsBadge>}
+                            {comparable && !hasDifference && !deliveryBlocked && <ClaimsBadge tone="emerald">{splitOrder ? 'الإجمالي مطابق' : 'المبلغ مطابق'}</ClaimsBadge>}
                         </div>
                         <p className="mt-1 text-sm font-medium text-surface-700">
                             {line.raw_text.service || '—'} · {line.raw_text.units ?? '—'} وحدة
@@ -1959,7 +1982,14 @@ function LineReview({
                         </div>
                     </div>
                 )}
-                {conflict && (
+                {splitOrder ? (
+                    <ClaimsAlertBanner
+                        tone={hasDifference ? 'warning' : 'info'}
+                        message={splitAccepted == null
+                            ? 'أكثر من بند مربوط بنفس الأوردر. المقارنة تتم على الإجمالي بعد حسم المبالغ المقبولة.'
+                            : `إجمالي المقبول للأوردر ${formatEgp(splitAccepted)} · تكلفة الأوردر ${formatEgp(systemCost)}.`}
+                    />
+                ) : conflict && (
                     <ClaimsAlertBanner
                         tone="warning"
                         message="الأوردر مرشح لأكثر من بند مدفوع. راجع المجموعة قبل احتساب المقبول."
@@ -2118,7 +2148,7 @@ function LineReview({
                         <form className={claimsCardClass + ' space-y-4'} onSubmit={submit}>
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <h3 className="text-sm font-bold text-surface-900">قرار المراجعة</h3>
-                                {reviewCost&&!deliveryBlocked&&systemCost!=null&&<button type="button" disabled={busy} className={claimsButtonSecondary}
+                                {reviewCost&&!splitOrder&&!deliveryBlocked&&systemCost!=null&&<button type="button" disabled={busy} className={claimsButtonSecondary}
                                     onClick={()=>{setType('adjust');setAction('');setAmount(String(systemCost));setReason('اعتماد تكلفة أوركا المسجلة');}}>
                                     اعتماد تكلفة أوركا للمراجعة
                                 </button>}
@@ -2224,7 +2254,7 @@ function LineReview({
                             lineId={line.id}
                             orderId={orderId}
                             reason={reason.trim() || (defaultAcceptance ? 'المبلغ مطابق لتكلفة المعمل' : '')}
-                            disabled={busy || !orderId || orderId!==line.matched_order_id || !adjustmentsReady || (positiveDecision && deliveryBlocked)}
+                            disabled={busy || splitOrder || !orderId || orderId!==line.matched_order_id || !adjustmentsReady || (positiveDecision && deliveryBlocked)}
                             conflict={conflict}
                             kind={
                                 type === 'query' || action === 'separate_work' || (!action && type !== 'reject' && !defaultAcceptance)
