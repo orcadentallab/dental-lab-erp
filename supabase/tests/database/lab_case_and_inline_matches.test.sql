@@ -22,7 +22,8 @@ insert into public.doctors(id,name,phone,address,doctor_code,representative_name
 -- Record the payments before the orders so they remain available for manual matching.
 insert into public.transactions(id,type,amount,category,date,description,entity_type,entity_id,status,is_approved)
 values (pg_temp.ref(20),'expense',40,'supplier_payment','2026-10-20','Synthetic available payment','supplier',pg_temp.ref(2),'approved',true),
-       (pg_temp.ref(21),'expense',25,'supplier_payment','2026-09-20','Synthetic historical payment','supplier',pg_temp.ref(5),'approved',true);
+       (pg_temp.ref(21),'expense',25,'supplier_payment','2026-09-20','Synthetic historical payment','supplier',pg_temp.ref(5),'approved',true),
+       (pg_temp.ref(23),'expense',35,'supplier_payment','2026-09-28','Payment outside the work month','supplier',pg_temp.ref(2),'approved',true);
 
 insert into public.orders(id,case_id,doctor_id,patient_name,items,total_price,cost,lab_cost,shade,production_status,delivery_date,
     actual_delivery_date,supplier_id,external_sheet_supplier_id,external_sheet_number)
@@ -219,5 +220,17 @@ select ok(exists(select 1 from jsonb_array_elements(public.get_lab_claim_suggest
 select ok(exists(select 1 from jsonb_array_elements(public.get_lab_claim_suggestions(pg_temp.ref(40))->'lines') l
     where l->>'lineId'=pg_temp.ref(62)::text and l->'candidates'='[]'),
     'bad date with different cost does not trigger the fallback');
+
+select pg_temp.perform_action(70,30,'allocate',23,10,pg_temp.action_plan(30,'allocate',23,10));
+select pg_temp.perform_action(71,37,'allocate',23,25,pg_temp.action_plan(37,'allocate',23,25));
+select is((pg_temp.case_view(2,'2026-10-01',false)->>'allocatedTotal')::numeric,75::numeric,
+    'case reconciliation includes payments allocated from outside the work month');
+select lives_ok($$select public.lab_month_action(pg_temp.ref(2),'2026-10-01',pg_temp.ref(72),
+    'close','Cases reconciled without a claim','{}')$$,'close reconciled cases without a claim');
+select results_eq(
+    $$select locked,claimed,accepted,paid,remaining
+      from public.lab_claim_month_overview('2026-10-01') where lab_id=pg_temp.ref(2)$$,
+    $$values (true,null::numeric,75::numeric,75::numeric,0::numeric)$$,
+    'month overview counts closed cases and their allocations without inventing a claim document');
 select * from finish();
 rollback;

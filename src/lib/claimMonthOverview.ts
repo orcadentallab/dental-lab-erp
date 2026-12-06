@@ -41,11 +41,18 @@ export function claimMonthStatus(summary: MonthLabSummary) {
     return 'reviewed';
 }
 
-export function claimMonthTotals(rows: MonthLabSummary[]) {
-    return rows.reduce((total, row) => ({
-        claimed:total.claimed+Math.round((row.claimed??0)*100),
-        accepted:total.accepted+Math.round(row.accepted*100),
-        paid:total.paid+Math.round(row.paid*100),
-        remaining:total.remaining+Math.round(row.remaining*100),
-    }), {claimed:0,accepted:0,paid:0,remaining:0});
+export function claimMonthTotals(rows: MonthLabSummary[], uploadedClaimIds: ReadonlySet<string>) {
+    const totals = {claimed:0,reconciled:0,accepted:0,paid:0,remaining:0};
+    for (const row of rows) {
+        const hasClaim = row.claim_id !== null && uploadedClaimIds.has(row.claim_id);
+        if (!hasClaim && !row.locked) continue;
+
+        const accepted = Math.round(row.accepted * 100);
+        if (hasClaim) totals.claimed += Math.round((row.claimed ?? 0) * 100);
+        else totals.reconciled += accepted;
+        totals.accepted += accepted;
+        totals.paid += Math.round(row.paid * 100);
+        totals.remaining += Math.round(row.remaining * 100);
+    }
+    return totals;
 }

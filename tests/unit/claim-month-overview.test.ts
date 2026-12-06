@@ -29,7 +29,18 @@ describe('month-first claim overview',()=>{
         expect(claimMonthStatus({...paid,paid:0,remaining:1.02})).toBe('reviewed');
         expect(claimMonthStatus(paid)).toBe('paid');
         expect(claimMonthStatus({...paid,locked:true})).toBe('closed');
-        expect(claimMonthTotals([paid,paid,missing])).toEqual({claimed:238,accepted:204,paid:210,remaining:-6});
+        expect(claimMonthTotals([paid,paid,missing],new Set(['claim'])))
+            .toEqual({claimed:238,reconciled:0,accepted:204,paid:210,remaining:-6});
+    });
+
+    it('includes case-based closures and excludes unreviewed calendar payments from the month totals', () => {
+        const allstars = {...missing,claim_id:'allstars',locked:true,claimed:1300,accepted:1300,remaining:1300};
+        const harmony = {...missing,claim_id:'harmony',claimed:36750,accepted:33050,remaining:33050};
+        const reconciled = {...missing,locked:true,accepted:1700,paid:1700};
+        const withoutClaim = {...missing,paid:5910};
+
+        expect(claimMonthTotals([allstars,harmony,reconciled,withoutClaim],new Set(['allstars','harmony'])))
+            .toEqual({claimed:3805000,reconciled:170000,accepted:3605000,paid:170000,remaining:3435000});
     });
 
     it('marks a lab with no orders and no payments in the month as no_activity (OK / not needed)', () => {

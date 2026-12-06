@@ -50,7 +50,7 @@ export default function ClaimMonthOverview({month,onMonth,onOpen,onCreate,labs}:
     const data=snapshot?.month===month?snapshot:undefined;
     const rows=data?.rows;
     const uploads=new Set(data?.uploads);
-    const totals=claimMonthTotals(rows??[]);
+    const totals=claimMonthTotals(rows??[],uploads);
     const refresh=()=>setRevision(value=>value+1);
     function jump(alert:LabReconciliationAlert) {
         const target=alert.period.slice(0,7);
@@ -88,9 +88,10 @@ export default function ClaimMonthOverview({month,onMonth,onOpen,onCreate,labs}:
                     </ul>
                 </section>}
                 <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    <ClaimsMetricTile tone="primary" label="المطالبات" value={formatEgp(totals.claimed/100)} />
-                    <ClaimsMetricTile tone="emerald" label="المقبول" value={formatEgp(totals.accepted/100)} />
-                    <ClaimsMetricTile tone="emerald" label="المدفوع" value={formatEgp(totals.paid/100)} />
+                    <ClaimsMetricTile tone="primary" label="المطالبات والحالات المطابقة" value={formatEgp((totals.claimed+totals.reconciled)/100)}
+                        hint={totals.reconciled > 0 ? `مطالبات ${formatEgp(totals.claimed/100)} · حالات مطابقة ${formatEgp(totals.reconciled/100)}` : undefined} />
+                    <ClaimsMetricTile tone="emerald" label="المقبول والمطابق" value={formatEgp(totals.accepted/100)} />
+                    <ClaimsMetricTile tone="emerald" label="المدفوع" value={formatEgp(totals.paid/100)} hint="للمطالبات والحالات المطابقة في الشهر" />
                     <ClaimsMetricTile tone="amber" label="صافي المتبقي" value={formatEgp(totals.remaining/100)} />
                 </dl>
                 <ul className="divide-y divide-surface-200">
