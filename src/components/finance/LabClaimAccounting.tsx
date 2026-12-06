@@ -158,7 +158,7 @@ const monthErrorLabels: Record<string, string> = {
 const arNumber = new Intl.NumberFormat('en-US');
 
 function MonthStep({ number, title, summary, done, collapsed = done, keepOpen = false, children }: {
-    number: number;
+    number?: number;
     title: string;
     summary?: string;
     done: boolean;
@@ -169,9 +169,11 @@ function MonthStep({ number, title, summary, done, collapsed = done, keepOpen = 
     return (
         <details open={!collapsed || keepOpen} className="group rounded-xl border border-surface-200 bg-white">
             <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl px-3 py-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 sm:px-4 [&::-webkit-details-marker]:hidden">
-                <span className={`grid size-8 shrink-0 place-items-center rounded-lg text-sm font-bold ${done ? 'bg-emerald-50 text-emerald-800' : 'bg-primary-50 text-primary-800'}`}>
-                    {arNumber.format(number)}
-                </span>
+                {number !== undefined && (
+                    <span className={`grid size-8 shrink-0 place-items-center rounded-lg text-sm font-bold ${done ? 'bg-emerald-50 text-emerald-800' : 'bg-primary-50 text-primary-800'}`}>
+                        {arNumber.format(number)}
+                    </span>
+                )}
                 <span className="min-w-0 flex-1">
                     <span className="block text-sm font-bold text-surface-900 sm:text-base">{title}</span>
                     {summary && <span className="mt-0.5 block text-xs leading-relaxed text-surface-600">{summary}</span>}
@@ -1084,13 +1086,12 @@ export default function LabClaimAccounting({
                         </MonthStep>
 
                         <MonthStep
-                            number={3}
-                            title="قارن رصيدنا برصيد المعمل"
+                            title="مقارنة الرصيد (اختيارية)"
                             summary={statement.locked ? undefined
                                 : difference === 0 ? 'الرصيدان متطابقان'
-                                : balanceEntered ? 'راجع الفرق في الرصيد' : 'أدخل رصيد المعمل من كشف حسابه'}
+                                : balanceEntered ? 'فيه فرق في الرصيد' : 'يمكنك مقارنة الرصيد مع كشف المعمل'}
                             done={difference === 0}
-                            collapsed={statement.locked || difference === 0}
+                            collapsed
                             keepOpen={editingBalance}
                         >
                             {reconciliation ? (
@@ -1220,7 +1221,7 @@ export default function LabClaimAccounting({
                         </MonthStep>
 
                         <MonthStep
-                            number={4}
+                            number={3}
                             title="أقفل الشهر"
                             summary={statement.locked ? (closeEvent ? `السبب: ${closeEvent.reason}` : 'تم إقفال الشهر')
                                 : closeReady ? 'أدخل سبب الإقفال للمراجعة' : 'أكمل خطوات المراجعة'}

@@ -22,7 +22,7 @@ describe('lab month readiness', () => {
             ...reviewedMonth, claimReviewed: false, unmatchedLines: 2, settlementCandidates: 1, labBalanceInput: '1000',
         })).toMatchObject({
             difference: 250.5,
-            missing: ['مطابقة بنود المطالبة', 'تسوية الرصيد القديم', 'تصفير فرق الرصيد'],
+            missing: ['مطابقة بنود المطالبة', 'تسوية الرصيد القديم'],
         });
     });
 
@@ -30,11 +30,15 @@ describe('lab month readiness', () => {
         expect(labMonthReadiness({ ...reviewedMonth, claimReviewed: false }).missing).toEqual(['اعتماد مراجعة المطالبة']);
     });
 
-    it('reports missing input without calculating a difference and accepts an explicitly entered zero', () => {
+    it('keeps balance comparison optional when a balance is missing or differs', () => {
         expect(labMonthReadiness({ ...reviewedMonth, ourBalance: 0, labBalanceInput: '' })).toMatchObject({
-            balanceEntered: false, difference: null, missing: ['إدخال رصيد المعمل'],
+            balanceEntered: false, difference: null, missing: [],
         });
         expect(labMonthReadiness({ ...reviewedMonth, ourBalance: 0, labBalanceInput: '0' }).missing).toEqual([]);
+        expect(labMonthReadiness({ ...reviewedMonth, ourBalance: undefined }).missing).toEqual([]);
+        expect(labMonthReadiness({ ...reviewedMonth, labBalanceInput: '1000' })).toMatchObject({
+            balanceEntered: true, difference: 250.5, missing: [],
+        });
     });
 
     it('blocks month close while unclaimed orders remain, and unblocks once decided; old balance only blocks when candidates exist', () => {
