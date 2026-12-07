@@ -145,6 +145,66 @@ BEGIN
     EXECUTE patched;
 END $$;
 
+DO $$
+DECLARE
+    definition text;
+    patched text;
+BEGIN
+    IF to_regprocedure('public.submit_doctor_portal_case(uuid,jsonb)') IS NULL THEN
+        RETURN;
+    END IF;
+    definition := pg_get_functiondef('public.submit_doctor_portal_case(uuid,jsonb)'::regprocedure);
+    IF definition !~* 'insert\s+into\s+(public\.)?orders\s*\([^)]*\bstatus\b' THEN
+        RETURN;
+    END IF;
+    patched := regexp_replace(
+        definition,
+        'status,\s*production_status,\s*issue_state,\s*technician_status',
+        'intake_state,production_status,issue_state,technician_status',
+        'i'
+    );
+    patched := regexp_replace(
+        patched,
+        '''Pending Review'',\s*''not_started'',\s*''none'',\s*''Pending''',
+        '''pending_review'',''not_started'',''none'',''Pending''',
+        'i'
+    );
+    IF patched = definition OR patched ~* 'insert\s+into\s+(public\.)?orders\s*\([^)]*\bstatus\b' THEN
+        RAISE EXCEPTION 'Unclassified submit_doctor_portal_case status write';
+    END IF;
+    EXECUTE patched;
+END $$;
+
+DO $$
+DECLARE
+    definition text;
+    patched text;
+BEGIN
+    IF to_regprocedure('public.create_my_order_request_with_destination(text,jsonb,text,text,text,text,date,numeric,text,text)') IS NULL THEN
+        RETURN;
+    END IF;
+    definition := pg_get_functiondef('public.create_my_order_request_with_destination(text,jsonb,text,text,text,text,date,numeric,text,text)'::regprocedure);
+    IF definition !~* 'insert\s+into\s+(public\.)?orders\s*\([^)]*\bstatus\b' THEN
+        RETURN;
+    END IF;
+    patched := regexp_replace(
+        definition,
+        'status,\s*production_status,\s*issue_state,\s*technician_status',
+        'intake_state,production_status,issue_state,technician_status',
+        'i'
+    );
+    patched := regexp_replace(
+        patched,
+        '''Pending Review'',\s*''not_started'',\s*''none'',\s*''Pending''',
+        '''pending_review'',''not_started'',''none'',''Pending''',
+        'i'
+    );
+    IF patched = definition OR patched ~* 'insert\s+into\s+(public\.)?orders\s*\([^)]*\bstatus\b' THEN
+        RAISE EXCEPTION 'Unclassified create_my_order_request_with_destination status write';
+    END IF;
+    EXECUTE patched;
+END $$;
+
 CREATE OR REPLACE TRIGGER trg_order_drives_production
     AFTER INSERT OR UPDATE OF production_status, issue_state, design_submitted_at,
         delivery_type, workflow_type, is_deleted ON public.orders

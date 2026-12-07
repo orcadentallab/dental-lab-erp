@@ -12,9 +12,9 @@ SELECT (statement_timestamp() AT TIME ZONE 'Africa/Cairo')::date AS today,
        (date_trunc('month', statement_timestamp() AT TIME ZONE 'Africa/Cairo') - interval '1 month')::date AS closed_month;
 
 INSERT INTO public.orders (id, case_id, doctor_id, supplier_id, patient_name, items, total_price, cost, lab_cost,
-                           shade, status, production_status, delivery_date, actual_delivery_date)
+                           shade, production_status, delivery_date, actual_delivery_date)
 SELECT id, case_id, 'eac00000-0000-4000-8000-000000000001', 'eac00000-0000-4000-8000-000000000002',
-       'Fixture', '[]', 100, 50, 50, 'A1', 'Delivered', 'final_delivered', delivered, delivered
+       'Fixture', '[]', 100, 50, 50, 'A1', 'final_delivered', delivered, delivered
 FROM periods p CROSS JOIN LATERAL (VALUES
   ('eac00000-0000-4000-8000-000000000003'::uuid, 'ADJ-QA-CLOSED', p.closed_month + 2),
   ('eac00000-0000-4000-8000-000000000004'::uuid, 'ADJ-QA-OPEN', p.today)
