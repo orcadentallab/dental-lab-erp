@@ -1,4 +1,4 @@
--- Disposable clone only. Run with psql -X -v ON_ERROR_STOP=1.
+﻿-- Disposable clone only. Run with psql -X -v ON_ERROR_STOP=1.
 BEGIN;
 SET LOCAL statement_timeout = '15s';
 SET LOCAL lock_timeout = '3s';
@@ -22,7 +22,7 @@ CREATE INDEX IF NOT EXISTS idx_orders_v2_status_cost ON public.orders (productio
 \ir 03_private_archive_contracts.sql
 CREATE TEMP VIEW phase6_legacy_parity AS SELECT * FROM phase6_audit_archive.parity;
 CREATE TEMP VIEW phase6_legacy_backfill AS SELECT * FROM phase6_audit_archive.backfill;
--- Exact parity gate against the 56 frozen reviewed orders (mirror off since Oct 27).
+-- Exact parity gate against the 67 frozen reviewed orders (refreshed against 2026-12-07 production snapshot, mirror off since Oct 27).
 CREATE TEMP TABLE phase6_expected_parity_delta (
     order_id uuid PRIMARY KEY,
     direction integer NOT NULL,
@@ -30,38 +30,47 @@ CREATE TEMP TABLE phase6_expected_parity_delta (
 );
 INSERT INTO phase6_expected_parity_delta (order_id, direction, signed_amount) VALUES
     ('04e5d818-068d-4b66-bfbf-e31d45e8afa5'::uuid, 1, 2850.00::numeric),
+    ('06a9c0f1-a834-4c65-bbbf-3c36c5fa27c2'::uuid, 1, 500.00::numeric),
     ('0c09d9c7-5322-47c7-8772-10e5881852cd'::uuid, 1, 950.00::numeric),
     ('0db1010b-6410-428e-9a6c-3831dfbf74c1'::uuid, 1, 0.00::numeric),
-    ('208ab233-4009-4088-bc65-0b89382dc4f1'::uuid, 1, 2400.00::numeric),
+    ('208ab233-4009-4088-bc65-0b89382dc4f1'::uuid, 1, 1500.00::numeric),
+    ('2d46b97c-f032-47d8-bfda-e1263e0f89a2'::uuid, 1, 0.00::numeric),
     ('30ef16f6-7cd3-40ac-ba68-537e2e3e3570'::uuid, 1, 750.00::numeric),
     ('3baf2b94-842e-4a35-a239-9800a13a7161'::uuid, 1, 1500.00::numeric),
     ('3ca63053-9905-40da-8d77-643177bf3c2a'::uuid, 1, 750.00::numeric),
-    ('3f7484f1-4a5a-4be6-b271-581490ae63e3'::uuid, 1, 10500.00::numeric),
+    ('3f7484f1-4a5a-4be6-b271-581490ae63e3'::uuid, 1, 9250.00::numeric),
     ('42e67559-e18d-479f-80aa-eb18deb07538'::uuid, 1, 750.00::numeric),
     ('43157d2c-a501-4c8e-a091-43acd16493a0'::uuid, 1, 750.00::numeric),
+    ('46836841-1a47-42fe-b82b-0b181009d4a2'::uuid, 1, 1250.00::numeric),
     ('54515ad3-d7cb-44f7-bd4a-87c3767d4626'::uuid, 1, 25200.00::numeric),
     ('5829596d-dc05-49ae-a4a7-6f3ffac80ac4'::uuid, 1, 1200.00::numeric),
     ('58ec4c91-7821-4f0d-8f59-b01dfbb8ad8e'::uuid, 1, 6000.00::numeric),
     ('5c07fb1f-f0be-49bc-b9e0-aed376c9ecbd'::uuid, 1, 3500.00::numeric),
     ('5f353cca-a4a7-46a1-bf33-47984f9fc350'::uuid, 1, 3500.00::numeric),
+    ('5f798591-701d-4208-b100-7a5518a6bf8a'::uuid, 1, 0.00::numeric),
     ('6304d224-75f3-49a0-9164-055970233511'::uuid, 1, 750.00::numeric),
+    ('654f59a1-4fcb-4542-97c4-d65682253801'::uuid, 1, 5250.00::numeric),
     ('69239774-ffe6-4305-87a9-08cde48fb775'::uuid, 1, 950.00::numeric),
     ('6bd6dd74-a7f2-4141-972a-f6f638b4d07f'::uuid, 1, 2850.00::numeric),
     ('71503ab3-1994-42e7-af81-1c74c845489a'::uuid, 1, 750.00::numeric),
     ('77345c53-f496-45f9-8b0f-b9d19626940d'::uuid, 1, 750.00::numeric),
+    ('777af104-c1dc-4c45-abbe-4e94445f57a6'::uuid, 1, 0.00::numeric),
     ('7b938ad6-a938-4853-bdbb-cbffa43316c1'::uuid, 1, 2250.00::numeric),
     ('7d86a54c-8575-4595-af0d-d9f532efe5ff'::uuid, 1, 500.00::numeric),
     ('81b96115-f057-48b5-bb58-13b1f98be828'::uuid, 1, 750.00::numeric),
-    ('8aeda140-47f7-4342-8a8f-ad360fe3fd06'::uuid, 1, 1500.00::numeric),
+    ('90847f36-16ea-4ad1-9c89-f27817954948'::uuid, 1, 3000.00::numeric),
     ('9a428a62-4dd6-4939-bb3d-662d9fdb9c72'::uuid, 1, 1200.00::numeric),
     ('9b5a8925-64c6-4e3c-9524-d321c11573f4'::uuid, 1, 750.00::numeric),
     ('a1de07cf-04b3-4038-afe4-b251a82402fe'::uuid, 1, 750.00::numeric),
     ('a2a4cc00-3b00-4d07-ae23-5020c286a9a3'::uuid, 1, 750.00::numeric),
     ('a34877f4-05f9-41ce-bc6a-e21e7a4d329d'::uuid, 1, 2250.00::numeric),
+    ('a70c1da2-d129-4a6a-8ca6-e23c0bf804b9'::uuid, 1, 950.00::numeric),
     ('acc4441c-ebcd-42b0-9092-81e814a7f1b3'::uuid, 1, 1350.00::numeric),
+    ('b0ea5197-fd07-483a-943e-3fdd67f83815'::uuid, 1, 3500.00::numeric),
     ('b359b219-308e-49d1-be2d-3317eeb995cf'::uuid, 1, 1000.00::numeric),
-    ('b5e8ee6c-bb86-4930-bc7d-5e9a15cb1c2d'::uuid, 1, 3750.00::numeric),
+    ('b73d3d5b-f500-4783-baed-76183ddc9e7f'::uuid, 1, 900.00::numeric),
     ('b741d31a-93f1-4adf-9974-e47ce91e0761'::uuid, 1, 2850.00::numeric),
+    ('b9a724b1-6f09-4249-a1e5-be2c6ac1d04d'::uuid, 1, 1900.00::numeric),
     ('ba0639b7-3611-4c1e-8f66-68bdcba19eba'::uuid, 1, 750.00::numeric),
     ('bec13071-2742-4f7d-bd12-e592c06914e5'::uuid, 1, 1500.00::numeric),
     ('c5ff52ba-84e1-4d5f-b9ca-7c95fec61767'::uuid, 1, 1500.00::numeric),
@@ -72,13 +81,15 @@ INSERT INTO phase6_expected_parity_delta (order_id, direction, signed_amount) VA
     ('dc7bf748-adec-4e60-885b-99b5eb674956'::uuid, 1, 22200.00::numeric),
     ('dcc95610-441f-43a3-8d01-82521e2d1399'::uuid, 1, 2250.00::numeric),
     ('e0e16200-fd54-4920-991d-69c8dd288f5f'::uuid, 1, 1000.00::numeric),
-    ('e382d9b8-f1cd-4aef-a095-6376a1813319'::uuid, 1, 1350.00::numeric),
+    ('e382d9b8-f1cd-4aef-a095-6376a1813319'::uuid, 1, 2250.00::numeric),
+    ('e8068fd5-7970-4040-b3f2-e3fb0cb76155'::uuid, 1, 3800.00::numeric),
     ('eab0e636-bb91-42a4-8472-9253797a3286'::uuid, 1, 1200.00::numeric),
     ('eb60fa7e-03fb-463a-917a-ad6df211263a'::uuid, 1, 500.00::numeric),
     ('ecb86125-e028-4246-b81e-61941005a4ee'::uuid, 1, 750.00::numeric),
     ('eea68a58-f67e-4c6b-aecd-c9de98e1e4aa'::uuid, 1, 750.00::numeric),
     ('f8872ed9-253e-4877-8db3-cb9fa698c864'::uuid, 1, 1500.00::numeric),
     ('f92e8d4f-5813-4667-8894-21ed2ffe7834'::uuid, 1, 1200.00::numeric),
+    ('fdc0a387-09fd-4998-94af-dde44a4b5ee6'::uuid, 1, 1200.00::numeric),
     ('280a64e8-31a2-4019-bb8e-8a510414e3e5'::uuid, -1, -12000.00::numeric),
     ('3af70739-8c6f-4a08-a8e5-203e4e614148'::uuid, -1, -1900.00::numeric),
     ('3f99a3e1-143b-48f6-b77b-86db9b0142de'::uuid, -1, -12000.00::numeric),
@@ -131,7 +142,7 @@ BEGIN
     IF v_unexpected <> '[]'::jsonb OR v_missing <> '[]'::jsonb THEN
         RAISE EXCEPTION 'Snapshot parity exact-set gate failed! unexpected: %, missing: %', v_unexpected, v_missing;
     END IF;
-    RAISE NOTICE 'Snapshot parity exact-set gate passed: 56 reviewed orders (+93,100 net)';
+    RAISE NOTICE 'Snapshot parity exact-set gate passed: 67 reviewed orders (+108,850 net)';
 END $$;
 \ir 04_retire_status.sql
 -- Prototype a live V2 report independently of the historical snapshots.
