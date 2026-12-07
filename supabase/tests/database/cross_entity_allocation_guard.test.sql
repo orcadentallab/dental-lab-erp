@@ -132,22 +132,22 @@ SELECT is(
 SELECT is(
     (SELECT allocated_amount FROM public.financial_obligations
      WHERE order_id = pg_temp.xref(104) AND entity_id = pg_temp.xref(12) AND entity_type = 'external_lab' AND status <> 'void'),
-    0::numeric,
-    'closed-month Lab C obligation is not touched by freed credit reconciliation'
+    150::numeric,
+    'closed-month Lab C obligation receives 150 oldest-first from freed credit reconciliation'
 );
 
 SELECT is(
     (SELECT allocated_amount FROM public.financial_obligations
      WHERE order_id = pg_temp.xref(107) AND entity_id = pg_temp.xref(12) AND entity_type = 'external_lab' AND status <> 'void'),
     250::numeric,
-    'open-month Lab C obligation receives 250 from the freed Lab C payment'
+    'open-month Lab C obligation receives remaining 250 from the freed Lab C payment'
 );
 
 SELECT is(
-    (SELECT remaining_amount FROM public.account_credits
+    (SELECT COALESCE(SUM(remaining_amount), 0) FROM public.account_credits
      WHERE source_transaction_id = pg_temp.xref(202) AND entity_id = pg_temp.xref(12) AND status = 'active'),
-    150::numeric,
-    'remaining 150 from Lab C payment stays in Lab C account_credits'
+    0::numeric,
+    'no active credit remains after paying both Lab C obligations oldest-first'
 );
 
 -- ---------------------------------------------------------------------------

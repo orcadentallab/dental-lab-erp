@@ -18,11 +18,14 @@
 | `supabase test db` (pgTAP) | **PASS** | **90/90 files, 1,838/1,838 tests passed** | Clean QA reset including `20261207154500` |
 
 ## 2. Fixes Applied (Preserving All Post-Day-6 Work)
-1. **Additive Migration `supabase/migrations/20261207154500_fix_reconcile_lab_payments_closed_month_skip.sql`**:
-   - Preserves 100% of `20261206212946_lab_supplier_directed_payments.sql` and fixes `claim_apply_private.reconcile_lab_payments` line 918 from `EXIT WHEN NOT claim_apply_private.lock_lab_allocation_month(...)` to `IF NOT claim_apply_private.lock_lab_allocation_month(...) THEN CONTINUE; END IF;` so closed-month obligations are skipped instead of aborting allocation to open-month obligations.
-2. **Test Fixture Alignment (Zero Weakened Assertions)**:
+1. **Owner Decision (2026-12-07) & Additive Migration `supabase/migrations/20261207154500_fix_reconcile_lab_payments_closed_month_skip.sql`**:
+   - **Owner Decision**: Closing a lab month (`lab_month_locked`) locks the agreed amount due (preventing cost edits, supplier moves, and obligation reversals), NOT payment settlement. Both automatic FIFO (`reconcile_lab_payments`) and directed supplier payments (`preview_lab_supplier_payment`) must allocate oldest-first even when a lab month is closed (while still respecting `accounting_closed_months`).
+   - Preserves 100% of `20261206212946_lab_supplier_directed_payments.sql` and updates `lock_lab_allocation_month`, `preview_lab_supplier_payment`, and `reconcile_lab_payments` accordingly.
+2. **Test Fixture & Owner-Decision Alignment**:
    - `supabase/tests/database/order_workflow_atomicity.test.sql`: Added `actual_delivery_date = CURRENT_DATE` on `WORKFLOW-PAYABLE-1` and `SET CONSTRAINTS ALL IMMEDIATE;` after `supplier_payment` insert.
-   - `supabase/tests/database/lab_payment_reconciliation.test.sql`: Added `actual_delivery_date` on `final_delivered` fixture orders (`10`, `12`, `30`, `31`, `32`, `33`) to match `20261206180000_use_actual_delivery_dates_in_lab_claims.sql`.
+   - `supabase/tests/database/lab_payment_reconciliation.test.sql`: Added `actual_delivery_date` on `final_delivered` fixture orders and updated tests 19–20 to assert oldest-first allocation on closed lab months.
+   - `supabase/tests/database/cross_entity_allocation_guard.test.sql`: Updated tests 5–7 to assert oldest-first allocation across closed Sep and open Nov obligations.
+   - `supabase/tests/database/lab_supplier_directed_payments.test.sql`: Updated tests 1–2 to assert general payments allocate oldest-first across closed November and December.
 
 ## 3. Scenario Matrix (A–E)
 

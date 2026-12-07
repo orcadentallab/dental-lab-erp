@@ -132,9 +132,9 @@ insert into public.transactions(id, type, amount, category, date, description, e
 values (pg_temp.lab_ref(44), 'expense', 25, 'supplier_payment', '2026-11-24', 'New general advance',
     'supplier', pg_temp.lab_ref(5), 'approved', true);
 set constraints all immediate;
-select is(pg_temp.paid(33), 0::numeric, 'a closed obligation cannot receive automatic allocations');
-select is(claim_apply_private.lab_payment_available(pg_temp.lab_ref(44), 25), 25::numeric,
-    'a payment stays available when all matching obligations are closed or settled');
+select is(pg_temp.paid(33), 25::numeric, 'a closed lab month obligation still receives oldest-first automatic allocations');
+select is(claim_apply_private.lab_payment_available(pg_temp.lab_ref(44), 25), 0::numeric,
+    'the general advance is fully allocated to the closed lab month obligation');
 
 select * from finish();
 rollback;
