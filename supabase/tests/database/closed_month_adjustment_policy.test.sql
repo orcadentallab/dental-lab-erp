@@ -81,10 +81,10 @@ SET CONSTRAINTS ALL IMMEDIATE;
 
 SELECT set_config('orca.suppress_lab_auto_reconcile', '1', TRUE);
 INSERT INTO public.orders (id, case_id, doctor_id, supplier_id, patient_name, items, total_price, cost, lab_cost,
-                           shade, status, production_status, delivery_date, actual_delivery_date)
+                           shade, production_status, delivery_date, actual_delivery_date)
 SELECT 'eac00000-0000-4000-8000-000000000011', 'ADJ-QA-LAB-OPEN', 'eac00000-0000-4000-8000-000000000001',
        'eac00000-0000-4000-8000-000000000002', 'Unrelated Lab Case', '[]', 0, 120, 120, 'A1',
-       'Delivered', 'final_delivered', today, today FROM periods;
+       'final_delivered', today, today FROM periods;
 
 INSERT INTO public.adjustments (id, entity_id, entity_type, type, amount, date, reason)
 SELECT 'eac00000-0000-4000-8000-000000000013', 'eac00000-0000-4000-8000-000000000002',
