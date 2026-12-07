@@ -18,14 +18,14 @@ insert into public.doctors(id, name, phone, address, doctor_code, representative
 values (pg_temp.lab_ref(4), 'Lab reconciliation clinic', '01000000004', 'QA', 'LAB-PAY-QA', 'QA');
 
 insert into public.orders(id, case_id, doctor_id, patient_name, items, total_price, cost, lab_cost, shade,
-    production_status, delivery_date, supplier_id)
+    production_status, delivery_date, actual_delivery_date, supplier_id)
 values
     (pg_temp.lab_ref(10), '9997-261105-801', pg_temp.lab_ref(4), 'Older case', '[]', 0, 100, 100, 'A1',
-        'final_delivered', '2026-11-05', pg_temp.lab_ref(2)),
+        'final_delivered', '2026-11-05', '2026-11-05', pg_temp.lab_ref(2)),
     (pg_temp.lab_ref(11), '9997-261106-802', pg_temp.lab_ref(4), 'Later case', '[]', 0, 120, 120, 'A1',
-        'not_started', '2026-11-06', pg_temp.lab_ref(2)),
+        'not_started', '2026-11-06', null, pg_temp.lab_ref(2)),
     (pg_temp.lab_ref(12), '9997-261107-803', pg_temp.lab_ref(4), 'Other lab case', '[]', 0, 100, 100, 'A1',
-        'final_delivered', '2026-11-07', pg_temp.lab_ref(3));
+        'final_delivered', '2026-11-07', '2026-11-07', pg_temp.lab_ref(3));
 
 set local role authenticated;
 select lives_ok($$select public.create_finance_transaction_atomic('expense', 60, 'supplier_payment',
@@ -84,9 +84,9 @@ select is(public.preview_lab_payment_reconciliation(pg_temp.lab_ref(3)), '[]'::j
 insert into public.suppliers(id, name, phone)
 values (pg_temp.lab_ref(5), 'Historical reconciliation lab', '01000000005');
 insert into public.orders(id, case_id, doctor_id, patient_name, items, total_price, cost, lab_cost, shade,
-    production_status, delivery_date, supplier_id)
+    production_status, delivery_date, actual_delivery_date, supplier_id)
 select pg_temp.lab_ref(n), case_code, pg_temp.lab_ref(4), 'Historical payment test', '[]', 0,
-    amount, amount, 'A1', 'final_delivered', delivery, pg_temp.lab_ref(5)
+    amount, amount, 'A1', 'final_delivered', delivery, delivery, pg_temp.lab_ref(5)
 from (values (30, '9997-260924-811', 300, date '2026-09-24'),
              (31, '9997-261107-812', 600, date '2026-11-07'),
              (32, '9997-261130-813', 1100, date '2026-11-30')) as cases(n, case_code, amount, delivery);
@@ -122,9 +122,9 @@ select is((select sum(amount) from public.transactions where entity_id = pg_temp
     'the original four payment amounts still total 2000');
 
 insert into public.orders(id, case_id, doctor_id, patient_name, items, total_price, cost, lab_cost, shade,
-    production_status, delivery_date, supplier_id)
+    production_status, delivery_date, actual_delivery_date, supplier_id)
 values (pg_temp.lab_ref(33), '9997-261012-814', pg_temp.lab_ref(4), 'Closed month test', '[]',
-    0, 25, 25, 'A1', 'final_delivered', '2026-10-12', pg_temp.lab_ref(5));
+    0, 25, 25, 'A1', 'final_delivered', '2026-10-12', '2026-10-12', pg_temp.lab_ref(5));
 insert into public.lab_month_events(id, lab_id, period, kind, reason, actor, request)
 values (pg_temp.lab_ref(51), pg_temp.lab_ref(5), '2026-10-01', 'close', 'Protect the old obligation in test',
     pg_temp.lab_ref(1), '{}');

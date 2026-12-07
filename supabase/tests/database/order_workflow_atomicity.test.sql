@@ -173,11 +173,11 @@ VALUES (
 
 INSERT INTO public.orders (
     id, case_id, doctor_id, patient_name, items, total_price, shade,
-    delivery_date, cost, supplier_id, production_status, issue_state
+    delivery_date, actual_delivery_date, cost, supplier_id, production_status, issue_state
 ) VALUES (
     '42000000-0000-0000-0000-000000000002', 'WORKFLOW-PAYABLE-1',
     '12000000-0000-0000-0000-000000000001', 'Payable patient', '[]',
-    1000, 'A1', CURRENT_DATE, 600,
+    1000, 'A1', CURRENT_DATE, CURRENT_DATE, 600,
     '22000000-0000-0000-0000-000000000001', 'final_delivered', 'none'
 );
 
@@ -189,6 +189,8 @@ INSERT INTO public.transactions (
     'supplier_payment', CURRENT_DATE, 'Workflow supplier payment',
     '22000000-0000-0000-0000-000000000001', 'supplier', 'approved', TRUE
 );
+
+SET CONSTRAINTS ALL IMMEDIATE;
 
 SELECT is(
     (SELECT COALESCE(SUM(allocated_amount), 0)
