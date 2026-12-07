@@ -28,7 +28,7 @@ import { useCaseChatUnread } from '../hooks/useDoctorChat';
 import { filterVisibleOrderComments } from '../utils/orderDisplay';
 import { cleanUrl, isValidUrl, ensureAbsoluteUrl } from '../lib/urlUtils';
 import { PRODUCTION_STATUSES, ACTIVE_ISSUE_STATES, PRODUCTION_STATUS_LABELS_AR, ISSUE_STATE_LABELS_AR } from '../constants/workflow';
-import { getStages, getActiveStagesForOrders, isExplicitProductionRoute, type ProductionStage, type ActiveOrderStage } from '../services/supabase/production';
+import { getActiveStagesForOrders, isExplicitProductionRoute, type ActiveOrderStage } from '../services/supabase/production';
 import { getEffectiveIssueState, getEffectiveOrderDisplayStatus, getEffectiveProductionStatus } from '../constants/orderLifecycle';
 
 import AcceptOrderModal from '../components/orders/AcceptOrderModal';
@@ -90,7 +90,6 @@ function OrdersPage() {
     const [doctors, setDoctors] = useState<Doctor[]>([]);
     const [suppliers, setSuppliers] = useState<Supplier[]>([]);
     const [users, setUsers] = useState<User[]>([]);
-    const [stages, setStages] = useState<ProductionStage[]>([]);
     const [activeStages, setActiveStages] = useState<Record<string, ActiveOrderStage>>({});
 
     // Pagination state
@@ -104,9 +103,7 @@ function OrdersPage() {
 
     // Filter state (server-side)
     const [searchQuery, setSearchQuery] = useState(() => searchParams.get('q') || '');
-    const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') || '');
     const [productionStatusFilter, setProductionStatusFilter] = useState(() => searchParams.get('productionStatus') || '');
-    const [productionStageFilter, setProductionStageFilter] = useState(() => searchParams.get('productionStage') || '');
     const [issueStateFilter, setIssueStateFilter] = useState(() => searchParams.get('issueState') || '');
     const [doctorFilter, setDoctorFilter] = useState(() => searchParams.get('doctor') || '');
     const [supplierFilter, setSupplierFilter] = useState(() => searchParams.get('supplier') || '');
@@ -166,9 +163,7 @@ function OrdersPage() {
             showArchived?: boolean;
         } = {};
 
-        if (statusFilter) filters.status = statusFilter;
         if (productionStatusFilter) filters.productionStatus = productionStatusFilter;
-        if (productionStageFilter) filters.productionStageId = productionStageFilter;
         if (issueStateFilter) filters.issueState = issueStateFilter;
         if (startDate) filters.startDate = startDate;
         if (endDate) filters.endDate = endDate;
@@ -215,16 +210,14 @@ function OrdersPage() {
     useEffect(() => {
         const loadAux = async () => {
             try {
-                const [docs, sups, usrs, stgs] = await Promise.all([
+                const [docs, sups, usrs] = await Promise.all([
                     db.getDoctors(),
                     db.getSuppliers(),
                     db.getUsers(),
-                    getStages().catch(() => []),
                 ]);
                 setDoctors(docs);
                 setSuppliers(sups);
                 setUsers(usrs);
-                setStages((stgs || []).filter(s => s.isActive));
             } catch (err) {
                 console.error('Error loading aux data in Orders:', err);
             }
@@ -243,9 +236,7 @@ function OrdersPage() {
         };
 
         setOrDelete('q', searchQuery);
-        setOrDelete('status', statusFilter);
         setOrDelete('productionStatus', productionStatusFilter);
-        setOrDelete('productionStage', productionStageFilter);
         setOrDelete('issueState', issueStateFilter);
         setOrDelete('doctor', doctorFilter);
         setOrDelete('supplier', supplierFilter);
@@ -261,7 +252,7 @@ function OrdersPage() {
         if (nextParams.toString() !== searchParams.toString()) {
             setSearchParams(nextParams, { replace: true, state: navigationState });
         }
-    }, [searchQuery, statusFilter, productionStatusFilter, productionStageFilter, issueStateFilter, doctorFilter, supplierFilter, designerFilter, representativeFilter, startDate, endDate, currentPage, viewMode, hideDelivered, showArchived, searchParams, setSearchParams, navigationState]);
+    }, [searchQuery, productionStatusFilter, issueStateFilter, doctorFilter, supplierFilter, designerFilter, representativeFilter, startDate, endDate, currentPage, viewMode, hideDelivered, showArchived, searchParams, setSearchParams, navigationState]);
 
     useEffect(() => {
         const { modal, orderId } = notificationOrder
@@ -318,7 +309,7 @@ function OrdersPage() {
         }, 150);
         return () => clearTimeout(timer);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [statusFilter, productionStatusFilter, productionStageFilter, issueStateFilter, doctorFilter, supplierFilter, designerFilter, representativeFilter, startDate, endDate, hideDelivered, showArchived]);
+    }, [productionStatusFilter, issueStateFilter, doctorFilter, supplierFilter, designerFilter, representativeFilter, startDate, endDate, hideDelivered, showArchived]);
 
     // Page change handler
     const handlePageChange = (page: number) => {
@@ -668,7 +659,6 @@ function OrdersPage() {
         isActive ? 'text-primary-600' : 'text-surface-300'
     );
     const activeMobileFilterCount = [
-        statusFilter,
         productionStatusFilter,
         issueStateFilter,
         doctorFilter,
@@ -681,7 +671,6 @@ function OrdersPage() {
     ].filter(Boolean).length;
     const mobileFilterControlClass = 'w-full rounded-xl border border-surface-200 bg-surface-50 px-3 py-3 text-sm font-semibold text-surface-700 outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-500/20';
     const resetMobileFilters = () => {
-        setStatusFilter('');
         setProductionStatusFilter('');
         setIssueStateFilter('');
         setDoctorFilter('');
@@ -955,22 +944,6 @@ function OrdersPage() {
                                     end={endDate}
                                     onChange={({ start, end }) => { setStartDate(start); setEndDate(end); }}
                                 />
-                                <select aria-label="الحالة" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={mobileFilterControlClass}>
-                                    <option value="">كل الحالات</option>
-                                    <option value="New Case">New Case</option>
-                                    <option value="Under Design">Under Design</option>
-                                    <option value="Waiting Dr Approval">Wait Approval</option>
-                                    <option value="Under Production">Production</option>
-                                    <option value="Try In">Try In</option>
-                                    <option value="Review">Review</option>
-                                    <option value="Ready">Ready</option>
-                                    <option value="Completed">Completed</option>
-                                    <option value="Delivered">Delivered</option>
-                                    <option value="Doctor Rejected">Doctor Rejected</option>
-                                    <option value="Lab Rejected">Lab Rejected</option>
-                                    <option value="Rejected">Rejected</option>
-                                    <option value="Cancelled">Cancelled</option>
-                                </select>
                                 <select aria-label="مرحلة الإنتاج" value={productionStatusFilter} onChange={(e) => setProductionStatusFilter(e.target.value)} className={mobileFilterControlClass}>
                                     <option value="">كل مراحل الإنتاج</option>
                                     {PRODUCTION_STATUSES.map(s => <option key={s} value={s}>{PRODUCTION_STATUS_LABELS_AR[s]}</option>)}
@@ -1105,34 +1078,6 @@ function OrdersPage() {
                         {/* Row 2: All Filters & Checkbox 2 */}
                         <div className="flex flex-col lg:flex-row gap-2">
                             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2 flex-1">
-                                {/* Status */}
-                                <div className="col-span-1 relative group">
-                                    <select
-                                        title="Status Filter"
-                                        aria-label="Filter by Status"
-                                        value={statusFilter}
-                                        onChange={(e) => setStatusFilter(e.target.value)}
-                                        className={filterSelectClass(Boolean(statusFilter), true)}
-                                    >
-                                        <option value="">{t.common.status}</option>
-                                        <option value="New Case">New Case</option>
-                                        <option value="Under Design">Under Design</option>
-                                        <option value="Waiting Dr Approval">Wait Approval</option>
-                                        <option value="Under Production">Production</option>
-                                        <option value="Try In">Try In</option>
-                                        <option value="Review">Review</option>
-                                        <option value="Ready">Ready</option>
-                                        <option value="Completed">Completed</option>
-                                        <option value="Delivered">Delivered</option>
-                                        <option value="Doctor Rejected">Doctor Rejected</option>
-                                        <option value="Lab Rejected">Lab Rejected</option>
-                                        <option value="Rejected">Rejected</option>
-                                        <option value="Cancelled">Cancelled</option>
-                                    </select>
-                                    <Filter className={filterIconClass(Boolean(statusFilter))} />
-                                    <ChevronDown className={filterChevronClass(Boolean(statusFilter), true)} />
-                                </div>
-
                                 {/* Production Status Filter (WF-4) */}
                                 <div className="col-span-1 relative group">
                                     <select
@@ -1149,24 +1094,6 @@ function OrdersPage() {
                                     </select>
                                     <Filter className={filterIconClass(Boolean(productionStatusFilter))} />
                                     <ChevronDown className={filterChevronClass(Boolean(productionStatusFilter), true)} />
-                                </div>
-
-                                {/* Active Production Stage Filter */}
-                                <div className="col-span-1 relative group">
-                                    <select
-                                        title="Production Stage Filter"
-                                        aria-label="Filter by Production Stage"
-                                        value={productionStageFilter}
-                                        onChange={(e) => setProductionStageFilter(e.target.value)}
-                                        className={filterSelectClass(Boolean(productionStageFilter), true)}
-                                    >
-                                        <option value="">مرحلة الإنتاج (البنش)</option>
-                                        {stages.map(stg => (
-                                            <option key={stg.id} value={stg.id}>{stg.nameAr}</option>
-                                        ))}
-                                    </select>
-                                    <Filter className={filterIconClass(Boolean(productionStageFilter))} />
-                                    <ChevronDown className={filterChevronClass(Boolean(productionStageFilter), true)} />
                                 </div>
 
                                 {/* Issue State Filter (WF-4) */}
