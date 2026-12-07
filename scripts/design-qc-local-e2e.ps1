@@ -1,6 +1,9 @@
 $ErrorActionPreference='Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
 $qcRoot=(Get-Location).Path
+$localSupabase=Join-Path $qcRoot 'node_modules\supabase\bin\supabase.exe'
+$supabaseBin=if(Test-Path -LiteralPath $localSupabase){$localSupabase}else{(Get-Command supabase -ErrorAction Stop).Source}
+New-Item -ItemType Directory -Path (Join-Path $qcRoot '.tmp') -Force | Out-Null
 $qcWorkspace=[IO.Path]::GetFullPath((Join-Path $qcRoot '.design-qc-qa'))
 if($qcWorkspace-ne [IO.Path]::GetFullPath("$qcRoot\.design-qc-qa")){throw 'Unexpected QA workspace'}
 $qcMarker=Join-Path $qcWorkspace '.codex-owned-qc-test-workspace'
@@ -8,7 +11,7 @@ if((Test-Path -LiteralPath $qcWorkspace)-and -not(Test-Path -LiteralPath $qcMark
 New-Item -ItemType Directory -Path $qcWorkspace -Force | Out-Null
 if(-not(Test-Path -LiteralPath $qcMarker)){
  Set-Content -LiteralPath $qcMarker -Value 'design-qc-disposable-local-only'
- & .\node_modules\supabase\bin\supabase.exe init --workdir $qcWorkspace *> .tmp/design-qc-qa-init.log
+ & $supabaseBin init --workdir $qcWorkspace *> .tmp/design-qc-qa-init.log
  if($LASTEXITCODE-ne 0){throw 'Could not initialize owned local QA workspace'}
 }
 if((Get-Content -Raw -LiteralPath $qcMarker).Trim()-ne 'design-qc-disposable-local-only'){throw 'QA ownership marker mismatch'}
@@ -22,14 +25,14 @@ foreach($qcDir in @('migrations','tests\database','.temp')){New-Item -ItemType D
 Copy-Item -Path (Join-Path $qcRoot 'supabase\migrations\*.sql') -Destination (Join-Path $qcWorkspace 'supabase\migrations')
 Copy-Item -Path (Join-Path $qcRoot 'supabase\tests\database\*.sql') -Destination (Join-Path $qcWorkspace 'supabase\tests\database')
 foreach($qcVersion in @('postgres-version','gotrue-version','storage-version','rest-version')){if(Test-Path -LiteralPath "supabase/.temp/$qcVersion"){Copy-Item -LiteralPath "supabase/.temp/$qcVersion" -Destination (Join-Path $qcWorkspace "supabase\.temp\$qcVersion")}}
-& .\node_modules\supabase\bin\supabase.exe start --workdir $qcWorkspace --exclude studio,imgproxy,realtime,logflare,vector,edge-runtime *> .tmp/design-qc-qa-start.log
+& $supabaseBin start --workdir $qcWorkspace --exclude studio,imgproxy,realtime,logflare,vector,edge-runtime *> .tmp/design-qc-qa-start.log
 if($LASTEXITCODE-ne 0){throw 'Local QA startup failed; private diagnostic log retained'}
 # This reset targets ONLY the newly owned disposable namespace, never the main project.
-& .\node_modules\supabase\bin\supabase.exe db reset --local --workdir $qcWorkspace *> .tmp/design-qc-qa-reset.log
+& $supabaseBin db reset --local --workdir $qcWorkspace *> .tmp/design-qc-qa-reset.log
 if($LASTEXITCODE-ne 0){throw 'Disposable QA reset failed'}
-& .\node_modules\supabase\bin\supabase.exe test db supabase/tests/database --local --workdir $qcWorkspace *> .tmp/design-qc-clean-db.log
+& $supabaseBin test db supabase/tests/database --local --workdir $qcWorkspace *> .tmp/design-qc-clean-db.log
 if($LASTEXITCODE-ne 0){throw 'Full SQL suite failed in disposable QA; see .tmp/design-qc-clean-db.log'}
-$qcStatus=(& .\node_modules\supabase\bin\supabase.exe status --workdir $qcWorkspace --output json 2>$null)|ConvertFrom-Json
+$qcStatus=(& $supabaseBin status --workdir $qcWorkspace --output json 2>$null)|ConvertFrom-Json
 if($qcStatus.API_URL -ne 'http://127.0.0.1:56501'){throw 'Refusing a non-local QA API'}
 $qcEnabled=& docker exec supabase_db_design-qc-qa psql -U postgres -d postgres -At -c 'SELECT enabled FROM public.design_qc_control WHERE id;'
 if($qcEnabled -ne 'f'){throw 'Local QC must already be paused before this QA run; no setting was changed'}

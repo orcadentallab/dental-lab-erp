@@ -213,7 +213,7 @@ BEGIN
       WHERE o.production_status='final_delivered' AND o.issue_state='none'
         AND o.first_delivered_at IS NOT NULL AND NOT coalesce(o.is_deleted,false)
         AND NOT EXISTS(SELECT FROM public.orders r WHERE r.original_order_id=o.id)
-      ORDER BY o.id LIMIT 1;
+      ORDER BY o.created_at DESC, o.id LIMIT 1;
     outcome := public.create_redo_order_atomic_v2(original_id,'other','Phase 6 rollback-only redo','zero',NULL,gen_random_uuid());
     IF (SELECT issue_state FROM public.orders WHERE id=original_id) IS DISTINCT FROM 'redo'
        OR NOT EXISTS(SELECT FROM public.orders WHERE id=(outcome->>'newOrderId')::uuid
@@ -279,7 +279,7 @@ BEGIN
             SELECT FROM public.financial_obligations f JOIN public.payment_allocations a ON a.obligation_id=f.id
             WHERE f.order_id=o.id
         )
-      ORDER BY o.id LIMIT 1;
+      ORDER BY o.created_at DESC, o.id LIMIT 1;
     PERFORM set_config('request.jwt.claim.sub',admin_auth::text,true);
     PERFORM public.void_mistaken_delivered_order(delivered_id,'Phase 6 rollback-only test');
     PERFORM public.void_mistaken_delivered_order(delivered_id,'Phase 6 retry');
@@ -323,7 +323,7 @@ BEGIN
               JOIN public.cashboxes b ON b.id=t.cashbox_id
             WHERE f.order_id=o.id AND a.status='active'
         )
-      ORDER BY o.id LIMIT 1;
+      ORDER BY o.created_at DESC, o.id LIMIT 1;
     CREATE TEMP TABLE phase6_original_allocations AS
       SELECT a.id, a.payment_transaction_id, a.allocated_amount
       FROM public.payment_allocations a JOIN public.financial_obligations f ON f.id=a.obligation_id
