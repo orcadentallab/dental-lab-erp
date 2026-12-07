@@ -13,12 +13,13 @@ BEGIN
     IF definition !~ '\mv_order[.]status\M' THEN
         RETURN;
     END IF;
-    IF strpos(definition, old_gate) = 0 THEN
-        RAISE EXCEPTION 'Unexpected void function definition';
-    END IF;
-    patched := replace(definition, old_gate,
-        'IF v_order.production_status IS DISTINCT FROM ''final_delivered'' THEN');
-    IF patched ~ '\mv_order[.]status\M' THEN
+    patched := regexp_replace(
+        definition,
+        'IF\s+NOT\s+COALESCE\(\s*v_order\.production_status\s*=\s*''final_delivered'',\s*lower\(btrim\(v_order\.status\)\)\s+IN\s+\(''delivered'',\s*''completed''\),\s*FALSE\s*\)\s*THEN',
+        'IF v_order.production_status IS DISTINCT FROM ''final_delivered'' THEN',
+        'i'
+    );
+    IF patched = definition OR patched ~ '\mv_order[.]status\M' THEN
         RAISE EXCEPTION 'Unclassified void status read';
     END IF;
     EXECUTE patched;
@@ -82,6 +83,61 @@ BEGIN
     patched := replace(d, legacy, 'OR issue_state IN (''doctor_rejected'', ''lab_rejected'')');
     IF patched ~ '\m(OR|AND)[[:space:]]+status[[:space:]]+IN\M' THEN
         RAISE EXCEPTION 'Unclassified settlement status reference';
+    END IF;
+    EXECUTE patched;
+END $$;
+
+DO $$
+DECLARE
+    definition text;
+    patched text;
+BEGIN
+    IF to_regprocedure('public.lab_order_effective_cost(uuid)') IS NULL THEN
+        RETURN;
+    END IF;
+    definition := pg_get_functiondef('public.lab_order_effective_cost(uuid)'::regprocedure);
+    IF definition !~ '\mo[.]status\M' THEN
+        RETURN;
+    END IF;
+    patched := regexp_replace(
+        definition,
+        'if\s+lower\(coalesce\(o\.status::text,\s*''''\)\)\s+in\s+\(''cancelled'',\s*''canceled''\)\s+or\s+',
+        'if ',
+        'i'
+    );
+    IF patched = definition OR patched ~ '\mo[.]status\M' THEN
+        RAISE EXCEPTION 'Unclassified lab_order_effective_cost status reference';
+    END IF;
+    EXECUTE patched;
+END $$;
+
+DO $$
+DECLARE
+    definition text;
+    patched text;
+BEGIN
+    IF to_regprocedure('public.compute_lab_claim_suggestions(uuid)') IS NULL THEN
+        RETURN;
+    END IF;
+    definition := pg_get_functiondef('public.compute_lab_claim_suggestions(uuid)'::regprocedure);
+    patched := definition;
+    IF definition !~ '\mo[.]status\M' AND definition !~ '\morder_status\M' THEN
+        RETURN;
+    END IF;
+    patched := replace(patched, 'o.supplier_id,o.status order_status,o.lab_cost', 'o.supplier_id,o.lab_cost');
+    patched := regexp_replace(
+        patched,
+        'lower\(coalesce\(o\.order_status::text,''''\)\)\s+in\s+\(''canceled'',''cancelled''\)\s+or\s*',
+        '',
+        'i'
+    );
+    patched := replace(
+        patched,
+        'and coalesce(o.order_status::text,'''') not in (''Cancelled'',''Canceled'')',
+        'and coalesce(o.issue_state,'''') not in (''cancelled'',''canceled'')'
+    );
+    IF patched ~ '\mo[.]status\M' OR patched ~ '\morder_status\M' THEN
+        RAISE EXCEPTION 'Unclassified compute_lab_claim_suggestions status reference';
     END IF;
     EXECUTE patched;
 END $$;

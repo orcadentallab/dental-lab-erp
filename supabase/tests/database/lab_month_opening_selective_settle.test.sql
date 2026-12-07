@@ -36,11 +36,11 @@ begin
     on conflict (month) do nothing;
 
     -- Create 3 synthetic orders: Sept (closed month), Oct (<= 2026-10-31), Nov (> 2026-10-31)
-    insert into public.orders (case_id, patient_name, doctor_id, supplier_id, shade, status, production_status, total_price, lab_cost, cost, delivery_date, actual_delivery_date)
+    insert into public.orders (case_id, patient_name, doctor_id, supplier_id, shade, production_status, total_price, lab_cost, cost, delivery_date, actual_delivery_date)
     values
-        ('SYNTH-SEP-01', 'مريض سبتمبر', v_doc_id, v_lab_id, 'A1', 'Delivered', 'final_delivered', 1000, 500, 500, date '2026-09-15', date '2026-09-15'),
-        ('SYNTH-OCT-01', 'مريض أكتوبر', v_doc_id, v_lab_id, 'A1', 'Delivered', 'final_delivered', 1400, 700, 700, date '2026-10-10', date '2026-10-10'),
-        ('SYNTH-NOV-01', 'مريض نوفمبر', v_doc_id, v_lab_id, 'A1', 'Delivered', 'final_delivered', 1800, 900, 900, date '2026-11-05', date '2026-11-05');
+        ('SYNTH-SEP-01', 'مريض سبتمبر', v_doc_id, v_lab_id, 'A1', 'final_delivered', 1000, 500, 500, date '2026-09-15', date '2026-09-15'),
+        ('SYNTH-OCT-01', 'مريض أكتوبر', v_doc_id, v_lab_id, 'A1', 'final_delivered', 1400, 700, 700, date '2026-10-10', date '2026-10-10'),
+        ('SYNTH-NOV-01', 'مريض نوفمبر', v_doc_id, v_lab_id, 'A1', 'final_delivered', 1800, 900, 900, date '2026-11-05', date '2026-11-05');
 
     select id into v_ord_sep from public.orders where case_id = 'SYNTH-SEP-01';
     select id into v_ord_oct from public.orders where case_id = 'SYNTH-OCT-01';

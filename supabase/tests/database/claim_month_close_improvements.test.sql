@@ -75,18 +75,18 @@ begin
     values ('supplier', v_lab_pay_only, 'expense', 'supplier_payment', 500, date '2026-10-15', 'approved', true, 'Pay only');
 
     -- Orders for Lab A in Oct 2026 (BHV-REJ-01 starts as final_ready/none, then delivers and transitions via RPCs)
-    insert into public.orders (case_id, patient_name, doctor_id, supplier_id, shade, status, production_status, issue_state, total_price, lab_cost, rejected_lab_cost, cost, delivery_date, actual_delivery_date, created_at)
+    insert into public.orders (case_id, patient_name, doctor_id, supplier_id, shade, production_status, issue_state, total_price, lab_cost, rejected_lab_cost, cost, delivery_date, actual_delivery_date, created_at)
     values
-        ('BHV-REJ-01', 'مريض مرفوض', v_doc_id, v_lab_a, 'A1', 'Ready', 'final_ready', 'none', 1000, 500, null, 500, date '2026-10-05', null, timestamptz '2026-10-05 09:00:00+00'),
-        ('BHV-ZERO-01', 'مريض صفري', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 0, 0, null, 0, date '2026-10-06', date '2026-10-06', now()),
-        ('BHV-ADJ-01', 'مريض معدل', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 2000, 1000, null, 1000, date '2026-10-07', date '2026-10-07', now()),
-        ('BHV-VOID-01', 'مريض ملغي سطر', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 800, 400, null, 400, date '2026-10-08', date '2026-10-08', now()),
-        ('BHV-D1-01', 'مريض قرار 1', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-09', date '2026-10-09', now()),
-        ('BHV-D2-01', 'مريض قرار 2', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-10', date '2026-10-10', now()),
-        ('BHV-D3-01', 'مريض قرار 3', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-11', date '2026-10-11', now()),
-        ('BHV-NOV-01', 'مريض نوفمبر', v_doc_id, v_lab_a, 'A1', 'Delivered', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-25', date '2026-11-05', timestamptz '2026-10-24 09:00:00+00'),
-        ('BHV-LABB-01', 'مريض معمل آخر', v_doc_id, v_lab_b, 'A1', 'Delivered', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-12', date '2026-10-12', now()),
-        ('BHV-MULTI-01', 'مريض متعدد', v_doc_id, v_lab_b, 'A1', 'Delivered', 'final_delivered', 'none', 20000, 13920, null, 13920, date '2026-10-15', date '2026-10-15', now());
+        ('BHV-REJ-01', 'مريض مرفوض', v_doc_id, v_lab_a, 'A1', 'final_ready', 'none', 1000, 500, null, 500, date '2026-10-05', null, timestamptz '2026-10-05 09:00:00+00'),
+        ('BHV-ZERO-01', 'مريض صفري', v_doc_id, v_lab_a, 'A1', 'final_delivered', 'none', 0, 0, null, 0, date '2026-10-06', date '2026-10-06', now()),
+        ('BHV-ADJ-01', 'مريض معدل', v_doc_id, v_lab_a, 'A1', 'final_delivered', 'none', 2000, 1000, null, 1000, date '2026-10-07', date '2026-10-07', now()),
+        ('BHV-VOID-01', 'مريض ملغي سطر', v_doc_id, v_lab_a, 'A1', 'final_delivered', 'none', 800, 400, null, 400, date '2026-10-08', date '2026-10-08', now()),
+        ('BHV-D1-01', 'مريض قرار 1', v_doc_id, v_lab_a, 'A1', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-09', date '2026-10-09', now()),
+        ('BHV-D2-01', 'مريض قرار 2', v_doc_id, v_lab_a, 'A1', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-10', date '2026-10-10', now()),
+        ('BHV-D3-01', 'مريض قرار 3', v_doc_id, v_lab_a, 'A1', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-11', date '2026-10-11', now()),
+        ('BHV-NOV-01', 'مريض نوفمبر', v_doc_id, v_lab_a, 'A1', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-25', date '2026-11-05', timestamptz '2026-10-24 09:00:00+00'),
+        ('BHV-LABB-01', 'مريض معمل آخر', v_doc_id, v_lab_b, 'A1', 'final_delivered', 'none', 600, 300, null, 300, date '2026-10-12', date '2026-10-12', now()),
+        ('BHV-MULTI-01', 'مريض متعدد', v_doc_id, v_lab_b, 'A1', 'final_delivered', 'none', 20000, 13920, null, 13920, date '2026-10-15', date '2026-10-15', now());
 
     select id into v_ord_rej from public.orders where case_id = 'BHV-REJ-01';
     select id into v_ord_zero from public.orders where case_id = 'BHV-ZERO-01';

@@ -1,5 +1,5 @@
 -- Phase 6 (2/4): build V2 replacement indexes concurrently.
--- IMPORTANT: Non-transactional. Must execute outside BEGIN/COMMIT before 20261201180300_phase6_retire_orders_status.sql.
+-- IMPORTANT: Non-transactional. Must execute outside BEGIN/COMMIT before 20261207100300_phase6_retire_orders_status.sql.
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_orders_delivery_date_v2
     ON public.orders (delivery_date, production_status, issue_state);
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_orders_retention_lookup_v2
