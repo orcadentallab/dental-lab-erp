@@ -151,7 +151,7 @@ BEGIN
         RETURN;
     END IF;
     definition := pg_get_functiondef('public.submit_doctor_portal_case(uuid,jsonb)'::regprocedure);
-    IF definition !~* 'insert\s+into\s+(public\.)?orders\s*\([^)]*\bstatus\b' THEN
+    IF definition !~* 'insert\s+into\s+(public\.)?orders\s*\([^)]*\mstatus\M' THEN
         RETURN;
     END IF;
     patched := regexp_replace(
@@ -166,7 +166,7 @@ BEGIN
         '''pending_review'',''not_started'',''none'',''Pending''',
         'i'
     );
-    IF patched = definition OR patched ~* 'insert\s+into\s+(public\.)?orders\s*\([^)]*\bstatus\b' THEN
+    IF patched = definition OR patched ~* 'insert\s+into\s+(public\.)?orders\s*\([^)]*\mstatus\M' THEN
         RAISE EXCEPTION 'Unclassified submit_doctor_portal_case status write';
     END IF;
     EXECUTE patched;
@@ -181,7 +181,7 @@ BEGIN
         RETURN;
     END IF;
     definition := pg_get_functiondef('public.create_my_order_request_with_destination(text,jsonb,text,text,text,text,date,numeric,text,text)'::regprocedure);
-    IF definition !~* 'insert\s+into\s+(public\.)?orders\s*\([^)]*\bstatus\b' THEN
+    IF definition !~* 'insert\s+into\s+(public\.)?orders\s*\([^)]*\mstatus\M' THEN
         RETURN;
     END IF;
     patched := regexp_replace(
@@ -196,7 +196,7 @@ BEGIN
         '''pending_review'',''not_started'',''none'',''Pending''',
         'i'
     );
-    IF patched = definition OR patched ~* 'insert\s+into\s+(public\.)?orders\s*\([^)]*\bstatus\b' THEN
+    IF patched = definition OR patched ~* 'insert\s+into\s+(public\.)?orders\s*\([^)]*\mstatus\M' THEN
         RAISE EXCEPTION 'Unclassified create_my_order_request_with_destination status write';
     END IF;
     EXECUTE patched;
