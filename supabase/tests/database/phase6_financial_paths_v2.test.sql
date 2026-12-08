@@ -37,7 +37,7 @@ INSERT INTO public.orders (
     ('46000000-0000-4000-8000-000000000001', 'P6FIN-DELIVERED-PAID',
      '16000000-0000-4000-8000-000000000001', '26000000-0000-4000-8000-000000000001', NULL,
      'Delivered Paid', '[]', 1000, 400, NULL, 'full', NULL, 'A1',
-     CURRENT_DATE, CURRENT_DATE, 'final_delivered', 'none', 'accepted', FALSE),
+     CURRENT_DATE - 1, CURRENT_DATE - 1, 'final_delivered', 'none', 'accepted', FALSE),
     -- 2. Completed (final_delivered) without payment allocation
     ('46000000-0000-4000-8000-000000000002', 'P6FIN-COMPLETED-UNPAID',
      '16000000-0000-4000-8000-000000000001', NULL, NULL,
