@@ -35,7 +35,7 @@ function resolveTitle(pathname: string, isArabic: boolean): string {
 
     // Routes outside the authenticated shell have no registry entry.
     if (pathname === '/') return isArabic ? 'الرئيسية' : 'Home';
-    if (pathname === '/login') return isArabic ? 'تسجيل الدخول' : 'Login';
+    if (pathname === '/login' || pathname === '/staff/login') return isArabic ? 'تسجيل الدخول' : 'Login';
 
     // Most specific first: a tab names the page better than its area does.
     const workspace = activeWorkspace(pathname);

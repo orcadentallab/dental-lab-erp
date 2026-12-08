@@ -38,6 +38,7 @@ const DoctorChatLog = lazy(() => import('./pages/DoctorChatLog'));
 const DoctorSupportInbox = lazy(() => import('./pages/DoctorSupportInbox'));
 const DoctorCenterTeam = lazy(() => import('./pages/doctor/DoctorCenterTeam'));
 const DoctorPortalLogin = lazy(() => import('./pages/doctor/DoctorPortalLogin'));
+const StaffLogin = lazy(() => import('./pages/StaffLogin'));
 const BalanceSnapshot = lazy(() => import('./pages/BalanceSnapshot'));
 const FinancialReview = lazy(() => import('./pages/FinancialReview'));
 const Statements = lazy(() => import('./pages/Statements'));
@@ -90,6 +91,7 @@ function App() {
                 <Suspense fallback={<div className="min-h-screen bg-brand-offwhite" />}>
                 <Routes>
                   <Route path="/login" element={<DoctorPortalLogin />} />
+                  <Route path="/staff/login" element={<StaffLogin />} />
 
 
                   {/* The marketing landing page belongs to one specific lab, so

@@ -2,39 +2,28 @@ import { useDoctorLanguage, DoctorLanguageProvider } from '../../context/DoctorL
 import DoctorLanguageSwitch from '../../components/doctors/DoctorLanguageSwitch';
 import { doctorMessage, formatDoctorText } from '../../translations/doctorPortal';
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { Key, Stethoscope, Shield, MessageCircle, ArrowLeft, RefreshCw, CheckCircle2, AlertCircle, Phone, HelpCircle } from 'lucide-react';
+import { Stethoscope, MessageCircle, ArrowLeft, RefreshCw, CheckCircle2, AlertCircle, Phone, HelpCircle } from 'lucide-react';
 import { getLandingRoute } from '../../lib/navigation';
 import { doctorAuthService } from '../../services/auth/doctorAuthService';
 import NewDoctorRegistration from '../../components/doctors/NewDoctorRegistration';
 import DoctorPasswordAccess from '../../components/doctors/DoctorPasswordAccess';
 import { passwordDoctorAccessEnabled } from '../../services/auth/doctorPasswordService';
 
-type LoginTab = 'doctor' | 'staff';
-
 export default function Login() {
-    const [activeTab, setActiveTab] = useState<LoginTab>(() => {
-        const intent = new URLSearchParams(window.location.search).get('intent');
-        if (intent === 'staff') return 'staff';
-        if (intent === 'new') return 'doctor';
-        return passwordDoctorAccessEnabled || (import.meta.env.DEV && import.meta.env.VITE_OTP_CHANNEL === 'mock') ? 'doctor' : 'staff';
-    });
-    return <DoctorLanguageProvider><LoginContent activeTab={activeTab} setActiveTab={setActiveTab} /></DoctorLanguageProvider>;
+    const intent = new URLSearchParams(window.location.search).get('intent');
+    if (intent === 'staff') {
+        return <Navigate to="/staff/login" replace />;
+    }
+    return <DoctorLanguageProvider><LoginContent /></DoctorLanguageProvider>;
 }
 
-function LoginContent({ activeTab, setActiveTab }: { activeTab: LoginTab; setActiveTab: (tab: LoginTab) => void }) {
+function LoginContent() {
     const { t, isRTL } = useDoctorLanguage();
-    const { login, isAuthenticated, user } = useAuth();
+    const { isAuthenticated, user } = useAuth();
     const navigate = useNavigate();
     const [doctorInvitationToken] = useState(() => new URLSearchParams(window.location.search).get('doctor_invite'));
-
-
-    // Staff Login State
-    const [isStaffLoggingIn, setIsStaffLoggingIn] = useState(false);
-    const [username, setUsername] = useState('');
-    const [password, setPassword] = useState('');
-    const [staffError, setStaffError] = useState('');
 
     // Doctor OTP Login State
     const [phone, setPhone] = useState('');
@@ -82,20 +71,6 @@ function LoginContent({ activeTab, setActiveTab }: { activeTab: LoginTab; setAct
             }, 100);
         }
     }, [otpStep]);
-
-    // Handle Staff Login
-    const handleStaffLogin = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setStaffError('');
-        setIsStaffLoggingIn(true);
-
-        const { success, error: loginError } = await login(username, password);
-
-        if (!success) {
-            setStaffError(doctorMessage(t, loginError, t.staffInvalidCredentials));
-            setIsStaffLoggingIn(false);
-        }
-    };
 
     // Handle Doctor Request OTP
     const handleRequestOtp = async (e?: React.FormEvent) => {
@@ -280,47 +255,10 @@ function LoginContent({ activeTab, setActiveTab }: { activeTab: LoginTab; setAct
                     <p className="text-slate-500 dark:text-slate-400 text-xs font-medium mt-1">{t.loginTagline}</p>
 
                     <div className="mt-2"><DoctorLanguageSwitch /></div>
-
-                    {/* Login Tabs Switcher */}
-                    <div className="mt-6 p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl flex items-center gap-1">
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setActiveTab('doctor');
-                                setDoctorError('');
-                                setDoctorSuccessMessage('');
-                            }}
-                            className={`flex-1 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all ${
-                                activeTab === 'doctor'
-                                    ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
-                                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                            }`}
-                        >
-                            <Stethoscope size={16} />
-                            <span>{passwordDoctorAccessEnabled ? t.portalName : t.portalWhatsAppName}</span>
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setActiveTab('staff');
-                                setStaffError('');
-                            }}
-                            className={`flex-1 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all ${
-                                activeTab === 'staff'
-                                    ? 'bg-slate-800 dark:bg-slate-700 text-white shadow-md'
-                                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                            }`}
-                        >
-                            <Shield size={16} />
-                            <span>{t.staffTab}</span>
-                        </button>
-                    </div>
                 </div>
 
                 <div className="p-6 sm:p-8">
-                    {/* TAB 1: DOCTOR WHATSAPP OTP LOGIN */}
-                    {activeTab === 'doctor' && passwordDoctorAccessEnabled && <DoctorPasswordAccess invitationToken={doctorInvitationToken} />}
-                    {activeTab === 'doctor' && !passwordDoctorAccessEnabled && (
+                    {passwordDoctorAccessEnabled ? <DoctorPasswordAccess invitationToken={doctorInvitationToken} /> : (
                         <div className="space-y-5">
                             {doctorError && (
                                 <div className="p-3.5 bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 text-xs font-semibold rounded-xl border border-red-200 dark:border-red-900/50 flex items-start gap-2">
@@ -509,62 +447,6 @@ function LoginContent({ activeTab, setActiveTab }: { activeTab: LoginTab; setAct
                         </div>
                     )}
 
-                    {/* TAB 2: STAFF LOGIN */}
-                    {activeTab === 'staff' && (
-                        <form onSubmit={handleStaffLogin} className="space-y-4">
-                            {staffError && (
-                                <div className="p-3.5 bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 text-xs font-semibold rounded-xl border border-red-200 dark:border-red-900/50 flex items-start gap-2">
-                                    <AlertCircle size={16} className="shrink-0 mt-0.5" />
-                                    <span>{doctorMessage(t, staffError, t.staffInvalidCredentials)}</span>
-                                </div>
-                            )}
-
-                            <div>
-                                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5" htmlFor="staff-username">{t.staffUsername}</label>
-                                <input
-                                    type="text"
-                                    required
-                                    className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all dark:text-white text-sm"
-                                    id="staff-username"
-                                    dir="ltr"
-                                    value={username}
-                                    onChange={(e) => setUsername(e.target.value)}
-                                    placeholder={t.staffIdentifier}
-                                />
-                            </div>
-
-                            <div>
-                                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5" htmlFor="staff-password">{t.password}</label>
-                                <input
-                                    type="password"
-                                    required
-                                    className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all dark:text-white text-sm"
-                                    id="staff-password"
-                                    value={password}
-                                    onChange={(e) => setPassword(e.target.value)}
-                                    placeholder="••••••••"
-                                />
-                            </div>
-
-                            <button
-                                type="submit"
-                                disabled={isStaffLoggingIn}
-                                className="w-full py-3.5 bg-slate-800 dark:bg-slate-700 text-white font-bold rounded-xl hover:bg-slate-900 dark:hover:bg-slate-600 transition-colors shadow-md disabled:opacity-50 flex justify-center items-center gap-2 cursor-pointer mt-2"
-                            >
-                                {isStaffLoggingIn ? (
-                                    <>
-                                        <RefreshCw size={18} className="animate-spin" />
-                                        <span>{t.staffChecking}</span>
-                                    </>
-                                ) : (
-                                    <>
-                                        <Key size={18} />
-                                        <span>{t.staffSignIn}</span>
-                                    </>
-                                )}
-                            </button>
-                        </form>
-                    )}
                 </div>
             </div>
 

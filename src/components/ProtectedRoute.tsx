@@ -20,7 +20,9 @@ export default function ProtectedRoute({ allowedRoles, requiredCapability, capab
     }
 
     if (!isAuthenticated) {
-        return <Navigate to="/login" replace />;
+        const isDoctorRoute = (allowedRoles?.length === 1 && allowedRoles[0] === 'doctor')
+            || window.location.pathname.startsWith('/doctor');
+        return <Navigate to={isDoctorRoute ? '/login' : '/staff/login'} replace />;
     }
 
     if (requiredCapability && !hasCapability(user, requiredCapability)) {
