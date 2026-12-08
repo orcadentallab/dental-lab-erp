@@ -1,0 +1,78 @@
+name: Supabase Migrations
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - 'supabase/migrations/**'
+  workflow_dispatch:
+    inputs:
+      target_env:
+        description: 'Target Supabase environment'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-migrations-${{ github.event.inputs.target_env || 'production' }}
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Push migrations
+        shell: bash
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          STAGING_PROJECT_REF: ${{ secrets.SUPABASE_STAGING_PROJECT_REF }}
+          STAGING_DB_PASSWORD: ${{ secrets.SUPABASE_STAGING_DB_PASSWORD }}
+          PROD_PROJECT_REF: ${{ secrets.SUPABASE_PROD_PROJECT_REF }}
+          PROD_DB_PASSWORD: ${{ secrets.SUPABASE_PROD_DB_PASSWORD || secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          TARGET_ENV="${{ github.event.inputs.target_env }}"
+          if [ -z "$TARGET_ENV" ]; then
+            TARGET_ENV="production"
+          fi
+
+          echo "Target environment: $TARGET_ENV"
+
+          MISSING=""
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
+            MISSING="$MISSING SUPABASE_ACCESS_TOKEN"
+          fi
+
+          if [ "$TARGET_ENV" = "staging" ]; then
+            PROJECT_REF="$STAGING_PROJECT_REF"
+            DB_PASSWORD="$STAGING_DB_PASSWORD"
+            [ -z "$PROJECT_REF" ] && MISSING="$MISSING SUPABASE_STAGING_PROJECT_REF"
+            [ -z "$DB_PASSWORD" ] && MISSING="$MISSING SUPABASE_STAGING_DB_PASSWORD"
+          else
+            PROJECT_REF="$PROD_PROJECT_REF"
+            DB_PASSWORD="$PROD_DB_PASSWORD"
+            [ -z "$PROJECT_REF" ] && MISSING="$MISSING SUPABASE_PROD_PROJECT_REF"
+            [ -z "$DB_PASSWORD" ] && MISSING="$MISSING SUPABASE_PROD_DB_PASSWORD"
+          fi
+
+          if [ -n "$MISSING" ]; then
+            echo "::error::Missing required GitHub Secrets:$MISSING"
+            exit 1
+          fi
+
+          supabase link --project-ref "$PROJECT_REF" --password "$DB_PASSWORD"
+          supabase db push --include-all

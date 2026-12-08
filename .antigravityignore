@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.tmp/
+tmp/
+output/
+playwright-report/
+test-results/
+testsprite_tests/
+scratch/
+supabase/.temp/
+knip-results.json
+package-lock.json
+*.log
