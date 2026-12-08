@@ -19,7 +19,6 @@ import {
     ACCEPTED_TYPES, validateCaseFile, type AttachmentKind, type CaseAttachment,
 } from '../../lib/storage';
 import { Camera, Loader2, FileText, X, Box } from 'lucide-react';
-import { doctorPortalQaEnabled } from '../../lib/doctorPortalQa';
 
 const DoctorModelPreview = lazy(() => import('../doctor/DoctorModelPreview'));
 
@@ -58,7 +57,7 @@ export default function CaseAttachments({
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const inputRef = useRef<HTMLInputElement>(null);
-    const previewEnabled = doctorPortalQaEnabled && Boolean(portalText) && kind === 'instruction';
+    const previewEnabled = Boolean(portalText) && kind === 'instruction';
 
     // Sync staged previews
     useEffect(() => {

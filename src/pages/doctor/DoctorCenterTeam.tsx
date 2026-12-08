@@ -7,7 +7,6 @@ import { PortalError, PortalSkeleton } from '../../components/doctors/PortalStat
 import { Card } from '../../components/ui/Card';
 import { doctorPortalService, type PortalContext } from '../../services/doctorPortalService';
 import { doctorPasswordService } from '../../services/auth/doctorPasswordService';
-import { doctorPortalQaEnabled } from '../../lib/doctorPortalQa';
 
 export default function DoctorCenterTeam() {
     const { t } = useDoctorLanguage();
@@ -60,7 +59,7 @@ export default function DoctorCenterTeam() {
         {members.map(member => <Card initial={false} key={member.id} className="portal-card flex flex-wrap items-center justify-between gap-3">
             <div><h2 className="font-semibold" dir="auto">{member.name}</h2><p className="portal-muted"><bdi dir="ltr">{member.phone} — {member.doctor_code}</bdi></p></div>
             {member.has_account ? <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-300">{t.accountLinked}</p>
-                : doctorPortalQaEnabled && <button type="button" disabled={!!busy} className="portal-primary" onClick={() => void invite(member.id)}>{busy === member.id ? t.creatingInvitation : t.inviteDentist}</button>}
+                : <button type="button" disabled={!!busy} className="portal-primary" onClick={() => void invite(member.id)}>{busy === member.id ? t.creatingInvitation : t.inviteDentist}</button>}
         </Card>)}
     </div>;
 }

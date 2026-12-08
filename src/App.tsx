@@ -2,9 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-route
 import { LEGACY_EXTERNAL_REGISTRATION_ENABLED } from './constants/externalRegistration';
 import { DoctorLanguageProvider } from './context/DoctorLanguageContext';
 import DoctorPortalLayout from './layouts/DoctorPortalLayout';
-import { doctorPortalQaEnabled } from './lib/doctorPortalQa';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import Login from './pages/Login';
 import Dashboard from './pages/DashboardNew';
 import CoordinatorDesignQc from './components/dashboard/CoordinatorDesignQc';
 import Orders from './pages/Orders';
@@ -91,7 +89,7 @@ function App() {
               <ToastProvider>
                 <Suspense fallback={<div className="min-h-screen bg-brand-offwhite" />}>
                 <Routes>
-                  <Route path="/login" element={doctorPortalQaEnabled ? <DoctorPortalLogin /> : <Login />} />
+                  <Route path="/login" element={<DoctorPortalLogin />} />
 
 
                   {/* The marketing landing page belongs to one specific lab, so
