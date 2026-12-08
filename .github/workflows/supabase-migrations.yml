@@ -75,4 +75,4 @@ jobs:
           fi
 
           supabase link --project-ref "$PROJECT_REF"
-          supabase db push --remote --include-all --password "$DB_PASSWORD"
+          supabase db push --remote --include-all --yes --password "$DB_PASSWORD"
