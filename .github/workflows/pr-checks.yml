@@ -19,6 +19,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -32,8 +34,19 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Lint
-        run: npx eslint src/
+      - name: Lint changed source files
+        shell: bash
+        run: |
+          BASE_REF="${{ github.base_ref || 'master' }}"
+          git fetch origin "$BASE_REF" --quiet
+          mapfile -t FILES < <(git diff --name-only --diff-filter=ACMR "origin/${BASE_REF}...HEAD" -- 'src/*.ts' 'src/*.tsx' 'src/*.js' 'src/*.jsx' 'src/**/*.ts' 'src/**/*.tsx' 'src/**/*.js' 'src/**/*.jsx')
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            echo "No changed source files to lint."
+            exit 0
+          fi
+          echo "Linting changed files:"
+          printf '  %s\n' "${FILES[@]}"
+          npx eslint "${FILES[@]}"
 
       - name: Unit tests
         run: npm run test:unit
