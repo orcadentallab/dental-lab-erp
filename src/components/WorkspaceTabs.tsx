@@ -46,12 +46,12 @@ export default function WorkspaceTabs() {
                 edge is the only thing telling a phone user there is more. */}
             <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 left-0 z-10 w-8 bg-gradient-to-l from-surface-50 to-transparent sm:hidden dark:from-surface-950"
+                className="pointer-events-none absolute inset-y-0 left-0 z-10 w-8 bg-gradient-to-l from-[#eef3f7] to-transparent sm:hidden"
             />
             <div
                 role="tablist"
                 aria-label="أقسام مساحة العمل"
-                className="scrollbar-thin -mx-1 flex gap-1 overflow-x-auto border-b border-teal-100 px-1 pb-px"
+                className="scrollbar-hide -mx-1 flex gap-1 overflow-x-auto border-b border-[#dce1e6] bg-white px-2 pb-px rounded-t-xl"
             >
                 {tabs.map(tab => {
                     const isActive = tab.id === current.tab.id;
@@ -62,8 +62,8 @@ export default function WorkspaceTabs() {
                             key={tab.id}
                             role="presentation"
                             className={clsx(
-                                'group/tab inline-flex min-h-11 shrink-0 items-center rounded-t-lg border-b-2 transition-colors',
-                                isActive ? 'border-cyan-500' : 'border-transparent hover:border-teal-200'
+                                'group/tab inline-flex min-h-11 shrink-0 items-center border-b-2 transition-colors',
+                                isActive ? 'border-[#2a70ab]' : 'border-transparent hover:border-[#dce1e6]'
                             )}
                         >
                             <Link
@@ -71,12 +71,10 @@ export default function WorkspaceTabs() {
                                 role="tab"
                                 aria-selected={isActive}
                                 className={clsx(
-                                    // The star holds its width whether or not it
-                                    // is showing, so nothing shifts on hover.
-                                    'inline-flex min-h-11 items-center gap-2 py-2 pr-4 pl-1 text-[13px] transition-colors',
+                                    'inline-flex min-h-11 items-center gap-2 py-2 pr-3 pl-1 text-xs transition-colors',
                                     isActive
-                                        ? 'font-bold text-cyan-800'
-                                        : 'font-medium text-slate-500 hover:text-cyan-700'
+                                        ? 'font-bold text-[#2a70ab]'
+                                        : 'font-semibold text-[#42565a] hover:text-[#1f2e3c]'
                                 )}
                             >
                                 {tab.labelAr}

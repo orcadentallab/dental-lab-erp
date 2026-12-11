@@ -1,11 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react';
+﻿import { useEffect, useState, type FormEvent } from 'react';
 import { db, type Doctor, type User } from '../services/db';
 import { getScanVisitDevices, getScanVisits, recordScanVisit, type ScanVisit } from '../services/supabase/scanVisits';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { Clock3, ScanLine, Plus } from 'lucide-react';
 
-const field = 'mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base outline-none focus-visible:ring-2 focus-visible:ring-cyan-700 sm:text-sm';
+const field = 'mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base outline-none focus-visible:ring-2 focus-visible:ring-[#2a70ab] sm:text-sm';
 
 export default function ScanVisits() {
     const toast = useToast();
@@ -87,11 +87,11 @@ export default function ScanVisits() {
                 <label>الرسوم (ج.م)<input name="fee" type="number" min="0" step="0.01" placeholder="مجانية" className={field} /></label>
                 <label>الجهاز<select name="scanner" required value={scannerId} onChange={event => setScannerChoice(event.target.value)} className={field}><option value="">اختر السكانر</option>{activeMachines.map(machine => <option key={machine.id} value={machine.id}>{machine.name_ar}</option>)}</select></label>
                 {!isRepresentative && <label>المندوب<select name="representative" required value={selectedRep} onChange={event => { setSelectedRep(event.target.value); setScannerChoice(''); }} className={field}><option value="">اختر المندوب</option>{reps.filter(rep => rep.isActive !== false).map(rep => <option key={rep.id} value={rep.id}>{rep.name}</option>)}</select></label>}
-                <details className="self-end sm:col-span-2"><summary className="cursor-pointer py-2 text-sm font-semibold text-cyan-800">إضافة ملاحظات</summary><label>الملاحظات<textarea name="notes" className={field} rows={2} /></label></details>
+                <details className="self-end sm:col-span-2"><summary className="cursor-pointer py-2 text-sm font-semibold text-[#2a70ab]">إضافة ملاحظات</summary><label>الملاحظات<textarea name="notes" className={field} rows={2} /></label></details>
             </div>
             <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-5 py-3">
                 <span className="text-sm text-slate-600">{isRepresentative ? `المندوب: ${user.name}` : ''}</span>
-                <button disabled={saving} className="min-h-11 rounded-xl bg-cyan-800 px-5 font-bold text-white hover:bg-cyan-900 focus-visible:ring-2 focus-visible:ring-cyan-700 disabled:opacity-50">حفظ الزيارة</button>
+                <button disabled={saving} className="min-h-11 rounded-xl bg-[#2a70ab] px-5 font-bold text-white hover:bg-[#255989] focus-visible:ring-2 focus-visible:ring-[#2a70ab] disabled:opacity-50">حفظ الزيارة</button>
             </footer>
         </form>
         <section className="space-y-3 rounded-2xl border bg-white p-5">

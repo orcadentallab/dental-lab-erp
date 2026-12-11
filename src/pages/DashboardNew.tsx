@@ -5,14 +5,11 @@ import { differenceInCalendarDays } from 'date-fns';
 import { useAuth } from '../context/AuthContext';
 import { db, type Order, type Supplier, type User, type Doctor, type OrderEvent, type DashboardReviewItemType } from '../services/db';
 import { ORDER_EDIT_REASON_LABELS_AR, type OrderEditReasonCode } from '../constants/orderEditReasons';
-import { AlertTriangle, Clock, CheckCircle, UserCheck, Package, Building2, TrendingUp, PlusCircle, UserPlus, HelpCircle, Printer, MessageSquare, PhoneCall, CheckSquare, X } from 'lucide-react';
-import { contactService, type ContactInquiry } from '../services/contactService';
+import { AlertTriangle, Clock, UserCheck, UserPlus, Package, Building2, PlusCircle, HelpCircle, MessageSquare, CheckSquare, X, Layers, Activity, Grid, Calendar } from 'lucide-react';
 import AlertCard from '../components/dashboard/AlertCard';
 import OrderForm from '../components/orders/OrderForm';
-import DoctorForm from '../components/doctors/DoctorForm';
 import OrderListModal from '../components/dashboard/OrderListModal';
 import OrderListItem from '../components/dashboard/OrderListItem';
-import DailySummaryPrint from '../components/dashboard/DailySummaryPrint';
 import AcceptOrderModal from '../components/orders/AcceptOrderModal';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import IssueCauseFields from '../components/orders/IssueCauseFields';
@@ -20,7 +17,7 @@ import { issueCauseLabel, getStageForCause } from '../constants/issueCauses';
 import { Button } from '../components/ui/Button';
 import DesignerDashboard from './DesignerDashboard';
 import { useTranslation } from '../translations';
-import { hasRepresentativeScope, isDesignerUser } from '../lib/userRoles';
+import { hasRepresentativeScope, isDesignerUser, getUserRoleDisplay } from '../lib/userRoles';
 import { useToast } from '../context/ToastContext';
 import { ErrorHandler } from '../lib/errorHandler';
 import { useNavigate } from 'react-router-dom';
@@ -42,7 +39,6 @@ interface DashboardCache {
     suppliers: Supplier[];
     users: User[];
     doctors: Doctor[];
-    contactInquiries: ContactInquiry[];
     ordersWithComments: Order[];
 }
 
@@ -95,8 +91,6 @@ export default function DashboardNew() {
 
     // Modal states
     const [showOrderForm, setShowOrderForm] = useState(false);
-    const [showDoctorForm, setShowDoctorForm] = useState(false);
-    const [showDailySummary, setShowDailySummary] = useState(false);
     const [activeModal, setActiveModal] = useState<string | null>(null);
     const [acceptingOrder, setAcceptingOrder] = useState<Order | null>(null);
     const [editingDeliveryOrder, setEditingDeliveryOrder] = useState<Order | null>(null);
@@ -112,7 +106,6 @@ export default function DashboardNew() {
     const [designerRejectNotes, setDesignerRejectNotes] = useState('');
     const [designerRejectSubmitting, setDesignerRejectSubmitting] = useState(false);
     const [designerFeedbackDetails, setDesignerFeedbackDetails] = useState<Record<string, { orderId: string; reason: string; causeCategory?: string | null; responsibleStage?: string | null }>>({});
-    const [contactInquiries, setContactInquiries] = useState<ContactInquiry[]>([]);
     const [ordersWithComments, setOrdersWithComments] = useState<Order[]>([]);
     const [bottleneckStage, setBottleneckStage] = useState<string | null>(null);
     const [reviewTab, setReviewTab] = useState<'comments' | 'edits'>('comments');
@@ -156,7 +149,6 @@ export default function DashboardNew() {
                     setSuppliers(cache.suppliers);
                     setUsers(cache.users);
                     setDoctors(cache.doctors);
-                    setContactInquiries(cache.contactInquiries);
                     setOrdersWithComments(cache.ordersWithComments);
                     setIsLoading(false);
                     restoredFromCache = true;
@@ -176,10 +168,9 @@ export default function DashboardNew() {
                     db.getSuppliers(),
                     db.getUsers(),
                     db.getDoctors(),
-                    contactService.getInquiries('new').catch(() => [] as ContactInquiry[]),
                 ] as const;
 
-                const [ordersData, suppliersData, usersData, doctorsData, inquiriesData, commentOrdersData, pendingProposalsData, appliedEditsData, commentMarksData] =
+                const [ordersData, suppliersData, usersData, doctorsData, commentOrdersData, pendingProposalsData, appliedEditsData, commentMarksData] =
                     user?.role === 'admin'
                         ? await Promise.all([
                             ...baseRequests,
@@ -209,7 +200,6 @@ export default function DashboardNew() {
                 setSuppliers(suppliersData);
                 setUsers(usersData);
                 setDoctors(doctorsData);
-                setContactInquiries(inquiriesData);
                 setOrdersWithComments(commentOrdersData);
                 setPendingProposals((pendingProposalsData as OrderEvent[] | undefined) || []);
                 setAppliedEdits((appliedEditsData as OrderEvent[] | undefined) || []);
@@ -289,7 +279,6 @@ export default function DashboardNew() {
                         suppliers: suppliersData,
                         users: usersData,
                         doctors: doctorsData,
-                        contactInquiries: inquiriesData,
                         ordersWithComments: commentOrdersData,
                     };
                     sessionStorage.setItem(DASHBOARD_CACHE_KEY, JSON.stringify(cachePayload));
@@ -426,9 +415,38 @@ export default function DashboardNew() {
     const doctorRequests = orders.filter(o => o.intakeState === 'pending_review');
 
     // --- Statistics Data ---
+    const activeOrders = useMemo(() => orders.filter(o => !isDashboardTerminal(o)), [orders]);
     const activeOrdersCount = orders.filter(o => !isDashboardTerminal(o)).length;
     const ordersTodayCount = orders.filter(o => o.createdAt.startsWith(today)).length;
-    const readyOrdersCount = orders.filter(o => getEffectiveProductionStatus(o) === 'final_ready' && getEffectiveIssueState(o) === 'none').length;
+    const activeUnitsMetrics = useMemo(() => {
+        let internalOrders = 0;
+        let externalOrders = 0;
+        let internalUnits = 0;
+        let externalUnits = 0;
+        for (const o of activeOrders) {
+            const units = (o.items || []).reduce((sum, it) => {
+                const count = Array.isArray(it.teethNumbers) && it.teethNumbers.length > 0 ? it.teethNumbers.length : 1;
+                return sum + count;
+            }, 0);
+            if (!o.supplierId) {
+                internalOrders += 1;
+                internalUnits += units;
+            } else {
+                externalOrders += 1;
+                externalUnits += units;
+            }
+        }
+        const totalUnits = internalUnits + externalUnits;
+        const internalPct = Math.round((internalUnits / Math.max(totalUnits, 1)) * 100);
+        return {
+            internalOrders,
+            externalOrders,
+            internalUnits,
+            externalUnits,
+            totalUnits,
+            internalPct,
+        };
+    }, [activeOrders]);
 
 
 
@@ -569,21 +587,6 @@ export default function DashboardNew() {
         )
         : [];
     const unreviewedAppliedEdits = appliedEdits.filter(edit => !reviewedAppliedEditIds.has(edit.id));
-
-    // Helper functions
-    const doctorsMap = useMemo(() => {
-        return doctors.reduce((acc, doc) => {
-            acc[doc.id] = doc.name;
-            return acc;
-        }, {} as Record<string, string>);
-    }, [doctors]);
-
-    const suppliersMap = useMemo(() => {
-        return suppliers.reduce((acc, sup) => {
-            acc[sup.id] = sup.name;
-            return acc;
-        }, {} as Record<string, string>);
-    }, [suppliers]);
 
     const getLabName = (supplierId?: string) => {
         if (!supplierId) return 'معمل داخلي';
@@ -883,64 +886,42 @@ export default function DashboardNew() {
 
 
 
+    const formattedToday = new Date().toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' });
+    const deliveryBuckets = [
+        { key: 'overdue', label: t.dashboard.overdueOrders, count: overdueOrders.length, dot: 'bg-red-600', text: 'text-red-600', bar: 'bg-red-600', cls: 'bg-red-500/[0.04] border-red-500/25', modal: 'delivery-overdue' },
+        { key: 'today', label: t.dashboard.dueToday, count: dueTodayOrders.length, dot: 'bg-amber-600', text: 'text-amber-600', bar: 'bg-amber-500', cls: 'bg-[#f9fafa] border-[#dce1e6]', modal: 'delivery-today' },
+        { key: 'tomorrow', label: t.dashboard.dueTomorrow, count: dueTomorrowOrders.length, dot: 'bg-[#2a70ab]', text: 'text-[#2a70ab]', bar: 'bg-[#2a70ab]', cls: 'bg-[#f9fafa] border-[#dce1e6]', modal: 'delivery-tomorrow' },
+        { key: 'later', label: t.dashboard.dueLater, count: dueLaterOrders.length, dot: 'bg-emerald-600', text: 'text-emerald-600', bar: 'bg-emerald-500', cls: 'bg-[#f9fafa] border-[#dce1e6]', modal: 'delivery-later' },
+    ].filter(b => b.count > 0);
+    const deliveryTotal = deliveryBuckets.reduce((sum, b) => sum + b.count, 0);
+
     return (
         <div className="space-y-6">
-            {/* Header */}
-            <div className="flex justify-between items-center">
+            {/* Clean ORCA Header (No duplicate shortcut buttons) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#dce1e6]">
                 <div>
-                    <h1 className="text-2xl font-bold text-gray-800 dark:text-white">{t.dashboard.title}</h1>
-                    <p className="text-gray-500 dark:text-gray-400">{t.dashboard.welcome}, {user?.name} 👋</p>
+                    <div className="flex items-center gap-2 flex-wrap">
+                        <h1 className="text-lg sm:text-2xl font-bold text-[#1f2e3c]">{t.dashboard.title}</h1>
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#2a70ab]/10 text-[#2a70ab]">
+                            {getUserRoleDisplay(user) || 'مستخدم'}
+                        </span>
+                    </div>
+                    <p className="text-xs text-[#42565a] mt-0.5">{t.dashboard.welcome}، {user?.name}</p>
                 </div>
-
-                {/* Quick Actions */}
-                <div className="flex gap-2">
-                    {(user?.role === 'admin' || hasRepresentativeScope(user?.role)) && (
-                        <>
-                            <button
-                                onClick={() => setShowOrderForm(true)}
-                                className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition-colors"
-                            >
-                                <PlusCircle size={18} />
-                                <span>{t.dashboard.newOrder}</span>
-                            </button>
-                            <button
-                                onClick={() => setShowDoctorForm(true)}
-                                className="flex items-center gap-2 bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg transition-colors"
-                            >
-                                <UserPlus size={18} />
-                                <span>{t.dashboard.newDoctor}</span>
-                            </button>
-                        </>
-                    )}
-                    {(user?.role === 'admin' || user?.role === 'accountant') && (
-                        <>
-                            <button
-                                onClick={() => window.location.href = '/accounts'}
-                                className="flex items-center gap-2 bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-lg transition-colors"
-                            >
-                                <TrendingUp size={18} />
-                                <span>{t.dashboard.accountStatement}</span>
-                            </button>
-                            <button
-                                onClick={() => window.location.href = '/finance'}
-                                className="flex items-center gap-2 bg-orange-600 hover:bg-orange-700 text-white px-4 py-2 rounded-lg transition-colors"
-                            >
-                                <Package size={18} />
-                                <span>{t.dashboard.recordExpense}</span>
-                            </button>
-                        </>
-                    )}
-                </div>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium bg-white border border-[#dce1e6] text-[#42565a]">
+                    <Calendar size={14} className="text-[#2a70ab]" />
+                    <span>{formattedToday}</span>
+                </span>
             </div>
 
             {canViewDesignerWorkspace && (
                 <>
                     {isDualRepDesigner && (
-                        <div className="flex flex-wrap gap-2 bg-white dark:bg-gray-800 rounded-xl p-2 border border-gray-100 dark:border-gray-700 shadow-sm">
-                            <a href="#rep-dashboard" className="px-4 py-2 rounded-lg text-sm font-bold transition-colors bg-blue-600 text-white">
+                        <div className="flex flex-wrap gap-2 bg-white rounded-2xl p-2 border border-[#dce1e6] shadow-sm">
+                            <a href="#rep-dashboard" className="px-4 py-2 rounded-xl text-sm font-bold transition-colors bg-[#2a70ab] text-white">
                                 شغل المندوب
                             </a>
-                            <a href="#designer-dashboard" className="px-4 py-2 rounded-lg text-sm font-bold transition-colors bg-amber-600 text-white">
+                            <a href="#designer-dashboard" className="px-4 py-2 rounded-xl text-sm font-bold transition-colors bg-amber-600 text-white">
                                 شغل التصميم
                             </a>
                         </div>
@@ -952,99 +933,124 @@ export default function DashboardNew() {
                 </>
             )}
 
-            {/* Statistics Summary */}
-            <div id="rep-dashboard" className="grid grid-cols-1 md:grid-cols-3 gap-4 scroll-mt-24">
-                <div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 flex items-center justify-between">
-                    <div>
-                        <p className="text-sm text-gray-500 dark:text-gray-400 font-medium mb-1">{t.dashboard.activeOrders}</p>
-                        <h3 className="text-2xl font-bold text-gray-800 dark:text-white">{activeOrdersCount}</h3>
-                    </div>
-                    <div className="p-3 rounded-full bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400">
-                        <Package size={24} />
-                    </div>
+            {/* Mobile: Compact Single-Row 3-KPI Strip */}
+            <section id="rep-dashboard" className="sm:hidden bg-white border border-[#dce1e6] rounded-2xl shadow-sm grid grid-cols-3 divide-x divide-x-reverse divide-[#dce1e6] scroll-mt-24">
+                <div className="p-3 text-center">
+                    <p className="text-[11px] font-bold text-[#42565a]">{t.dashboard.activeOrders}</p>
+                    <p className="text-xl font-bold font-mono tabular-nums text-[#1f2e3c] mt-0.5">{activeOrdersCount}</p>
+                    <p className="text-[10px] text-[#78a0a5] mt-0.5">{activeUnitsMetrics.internalOrders} داخلي · {activeUnitsMetrics.externalOrders} خارجي</p>
                 </div>
-
-                <div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 flex items-center justify-between">
-                    <div>
-                        <p className="text-sm text-gray-500 dark:text-gray-400 font-medium mb-1">{t.dashboard.todayOrders}</p>
-                        <h3 className="text-2xl font-bold text-gray-800 dark:text-white">{ordersTodayCount}</h3>
-                    </div>
-                    <div className="p-3 rounded-full bg-green-50 dark:bg-green-900/20 text-green-600 dark:text-green-400">
-                        <PlusCircle size={24} />
-                    </div>
+                <div className="p-3 text-center">
+                    <p className="text-[11px] font-bold text-[#42565a]">{t.dashboard.todayOrders}</p>
+                    <p className="text-xl font-bold font-mono tabular-nums text-emerald-600 mt-0.5">{ordersTodayCount}</p>
+                    <p className="text-[10px] text-[#78a0a5] mt-0.5">استلام اليوم</p>
                 </div>
+                <div className="p-3 text-center">
+                    <p className="text-[11px] font-bold text-[#42565a]">الوحدات النشطة</p>
+                    <p className="text-xl font-bold font-mono tabular-nums text-[#2a70ab] mt-0.5">{activeUnitsMetrics.totalUnits}</p>
+                    <p className="text-[10px] text-[#78a0a5] mt-0.5">{activeUnitsMetrics.internalUnits} داخلي · {activeUnitsMetrics.externalUnits} خارجي</p>
+                </div>
+            </section>
 
-                <div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700">
-                    <div className="flex items-center justify-between mb-2">
-                        <div>
-                            <p className="text-sm text-gray-500 dark:text-gray-400 font-medium mb-1">{t.dashboard.readyForDelivery}</p>
-                            <h3 className="text-2xl font-bold text-gray-800 dark:text-white">{readyOrdersCount}</h3>
-                        </div>
-                        <div className="p-3 rounded-full bg-orange-50 dark:bg-orange-900/20 text-orange-600 dark:text-orange-400">
-                            <CheckCircle size={24} />
+            {/* Desktop: 3 Equal-Height KPIs */}
+            <section className="hidden sm:grid sm:grid-cols-3 gap-4 scroll-mt-24">
+                <div className="bg-white border border-[#dce1e6] hover:border-[#2a70ab]/40 transition-colors rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-3">
+                    <div className="flex items-center justify-between">
+                        <p className="text-xs font-bold text-[#42565a]">{t.dashboard.activeOrders}</p>
+                        <div className="h-9 w-9 rounded-xl bg-[#2a70ab]/10 text-[#2a70ab] flex items-center justify-center">
+                            <Layers size={16} />
                         </div>
                     </div>
-                    {readyOrdersCount > 0 && user?.role !== 'lab' && !isDesignerUser(user) && (
-                        <button
-                            onClick={() => setShowDailySummary(true)}
-                            className="w-full mt-2 flex items-center justify-center gap-2 text-sm text-blue-600 bg-blue-50 dark:bg-blue-900/20 dark:text-blue-300 py-1.5 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors"
-                        >
-                            <Printer size={14} />
-                            طباعة كشف
-                        </button>
-                    )}
-                </div>
-            </div>
-
-            {canViewDeliveryFollowUp && (overdueOrders.length > 0 || dueTodayOrders.length > 0 || dueTomorrowOrders.length > 0 || dueLaterOrders.length > 0) && (
-                <div>
-                    <h3 className="text-sm font-bold text-gray-500 mb-3 flex items-center gap-2">
-                        <Clock size={16} />
-                        {t.dashboard.deliveryFollowUp}
-                    </h3>
-                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-                        {overdueOrders.length > 0 && (
-                            <AlertCard
-                                title={t.dashboard.overdueOrders}
-                                count={overdueOrders.length}
-                                icon={AlertTriangle}
-                                colorClass="red"
-                                useModal
-                                onExpand={() => setActiveModal('delivery-overdue')}
-                            />
-                        )}
-                        {dueTodayOrders.length > 0 && (
-                            <AlertCard
-                                title={t.dashboard.dueToday}
-                                count={dueTodayOrders.length}
-                                icon={Clock}
-                                colorClass="yellow"
-                                useModal
-                                onExpand={() => setActiveModal('delivery-today')}
-                            />
-                        )}
-                        {dueTomorrowOrders.length > 0 && (
-                            <AlertCard
-                                title={t.dashboard.dueTomorrow}
-                                count={dueTomorrowOrders.length}
-                                icon={CheckCircle}
-                                colorClass="blue"
-                                useModal
-                                onExpand={() => setActiveModal('delivery-tomorrow')}
-                            />
-                        )}
-                        {dueLaterOrders.length > 0 && (
-                            <AlertCard
-                                title={t.dashboard.dueLater}
-                                count={dueLaterOrders.length}
-                                icon={Package}
-                                colorClass="green"
-                                useModal
-                                onExpand={() => setActiveModal('delivery-later')}
-                            />
-                        )}
+                    <p className="text-3xl font-bold font-mono tabular-nums text-[#1f2e3c]">{activeOrdersCount}</p>
+                    <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded-md text-xs bg-[#eef3f7] text-[#42565a]">
+                            داخلي <strong className="font-mono text-[#1f2e3c]">{activeUnitsMetrics.internalOrders}</strong>
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md text-xs bg-[#eef3f7] text-[#42565a]">
+                            خارجي <strong className="font-mono text-[#1f2e3c]">{activeUnitsMetrics.externalOrders}</strong>
+                        </span>
                     </div>
                 </div>
+
+                <div className="bg-white border border-[#dce1e6] hover:border-emerald-500/40 transition-colors rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-3">
+                    <div className="flex items-center justify-between">
+                        <p className="text-xs font-bold text-[#42565a]">{t.dashboard.todayOrders}</p>
+                        <div className="h-9 w-9 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+                            <Activity size={16} />
+                        </div>
+                    </div>
+                    <p className="text-3xl font-bold font-mono tabular-nums text-[#1f2e3c]">{ordersTodayCount}</p>
+                    <div>
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-emerald-500/10 text-emerald-600">
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+                            <span>استلام اليوم</span>
+                        </span>
+                    </div>
+                </div>
+
+                <div className="bg-white border border-[#dce1e6] hover:border-[#2a70ab]/40 transition-colors rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-3">
+                    <div className="flex items-center justify-between">
+                        <p className="text-xs font-bold text-[#42565a]">إجمالي الوحدات النشطة</p>
+                        <div className="h-9 w-9 rounded-xl bg-[#2a70ab]/10 text-[#2a70ab] flex items-center justify-center">
+                            <Grid size={16} />
+                        </div>
+                    </div>
+                    <div className="flex items-baseline gap-1.5">
+                        <p className="text-3xl font-bold font-mono tabular-nums text-[#1f2e3c]">{activeUnitsMetrics.totalUnits}</p>
+                        <span className="text-xs text-[#42565a]">وحدة</span>
+                    </div>
+                    <div className="space-y-1.5">
+                        <div className="h-1.5 w-full rounded-full bg-[#eef3f7] overflow-hidden flex gap-0.5">
+                            <div className="bg-[#2a70ab] h-full rounded-full" style={{ width: `${activeUnitsMetrics.internalPct}%` }} />
+                            <div className="bg-[#6ba9dc] h-full rounded-full" style={{ width: `${100 - activeUnitsMetrics.internalPct}%` }} />
+                        </div>
+                        <div className="flex items-center justify-between text-xs text-[#42565a]">
+                            <span>داخلي <strong className="font-mono text-[#1f2e3c]">{activeUnitsMetrics.internalUnits}</strong></span>
+                            <span>خارجي <strong className="font-mono text-[#1f2e3c]">{activeUnitsMetrics.externalUnits}</strong></span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            {/* Delivery Follow-Up: Unified Horizon Bar, NO percentages, subtle red tint on overdue */}
+            {canViewDeliveryFollowUp && deliveryTotal > 0 && (
+                <section className="bg-white border border-[#dce1e6] rounded-2xl p-4 shadow-sm space-y-3">
+                    <div className="flex items-center justify-between">
+                        <h2 className="text-sm font-bold text-[#1f2e3c] flex items-center gap-2">
+                            <Clock size={16} className="text-[#2a70ab]" />
+                            <span>{t.dashboard.deliveryFollowUp}</span>
+                        </h2>
+                        <span className="px-2 py-0.5 rounded-full text-xs font-bold font-mono bg-[#eef3f7] text-[#42565a]">
+                            {deliveryTotal} حالة
+                        </span>
+                    </div>
+                    <div className="h-2 w-full rounded-full overflow-hidden flex gap-0.5 bg-[#eef3f7]">
+                        {deliveryBuckets.map(b => (
+                            <div key={b.key} className={`${b.bar} h-full rounded-full`} style={{ width: `${(b.count / deliveryTotal) * 100}%` }} />
+                        ))}
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+                        {deliveryBuckets.map(b => (
+                            <button
+                                key={b.key}
+                                type="button"
+                                onClick={() => setActiveModal(b.modal)}
+                                className={`p-3 rounded-xl border ${b.cls} text-right cursor-pointer space-y-1.5 transition-colors hover:border-[#2a70ab]/40`}
+                            >
+                                <div className="flex items-center justify-between gap-1">
+                                    <span className="flex items-center gap-1.5 text-xs font-bold truncate text-[#1f2e3c]">
+                                        <span className={`h-2 w-2 rounded-full ${b.dot} shrink-0`} />
+                                        {b.label}
+                                    </span>
+                                </div>
+                                <div className="flex items-baseline gap-1">
+                                    <span className={`text-xl font-bold font-mono tabular-nums ${b.text}`}>{b.count}</span>
+                                    <span className="text-xs text-[#78a0a5]">حالة</span>
+                                </div>
+                            </button>
+                        ))}
+                    </div>
+                </section>
             )}
 
             {/* ALERT SECTIONS */}
@@ -1312,51 +1318,6 @@ export default function DashboardNew() {
                 </div>
             )}
 
-            {/* Contact Inquiries from Marketing Page */}
-            {contactInquiries.length > 0 && (user?.role === 'admin' || hasRepresentativeScope(user?.role)) && (
-                <div className="bg-white dark:bg-gray-800 rounded-xl border border-teal-200 dark:border-teal-800 overflow-hidden shadow-sm">
-                    <div className="p-4 border-b border-teal-100 dark:border-teal-800 bg-teal-50 dark:bg-teal-900/20 flex justify-between items-center">
-                        <h3 className="font-bold text-teal-900 dark:text-teal-100 flex items-center gap-2 text-sm">
-                            <MessageSquare size={18} className="text-teal-600" />
-                            رسائل جديدة من صفحة التسويق
-                        </h3>
-                        <span className="bg-teal-600 text-white px-2.5 py-1 rounded-full text-xs font-bold">{contactInquiries.length}</span>
-                    </div>
-                    <div className="divide-y divide-gray-100 dark:divide-gray-700">
-                        {contactInquiries.slice(0, 5).map((inq) => (
-                            <div key={inq.id} className="p-4 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-                                <div className="flex items-start justify-between gap-4">
-                                    <div className="flex-1 min-w-0">
-                                        <div className="flex items-center gap-2 mb-1">
-                                            <span className="font-bold text-sm text-gray-800 dark:text-white">{inq.doctor_name}</span>
-                                            {inq.clinic_name && <span className="text-xs text-gray-400">— {inq.clinic_name}</span>}
-                                        </div>
-                                        <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">{inq.message || 'No message'}</p>
-                                        <div className="flex items-center gap-3">
-                                            <a href={`https://wa.me/${inq.phone.replace(/[^0-9]/g, '')}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-teal-600 dark:text-teal-400 font-medium hover:underline">
-                                                <PhoneCall size={12} />
-                                                {inq.phone}
-                                            </a>
-                                            <span className="text-[10px] text-gray-400">{new Date(inq.created_at).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
-                                        </div>
-                                    </div>
-                                    <button
-                                        onClick={async () => {
-                                            if (!user?.name) return;
-                                            await contactService.markAsContacted(inq.id, user.name);
-                                            setContactInquiries(prev => prev.filter(i => i.id !== inq.id));
-                                        }}
-                                        className="shrink-0 px-3 py-1.5 bg-teal-100 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300 rounded-lg text-xs font-bold hover:bg-teal-200 dark:hover:bg-teal-800 cursor-pointer transition-colors"
-                                    >
-                                        تم التواصل ✓
-                                    </button>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            )}
-
             {/* Lab Specific */}
             {user?.role === 'lab' && (
                 <AlertCard
@@ -1460,121 +1421,104 @@ export default function DashboardNew() {
                 </div>
             )}
 
-            {/* Lab Workload Cards - Visible to All (with role-based filtering) */}
+            {/* Lab Workload Cards (No big initial-letter boxes, no emojis, no filter pills) */}
             {
                 canViewWorkloadCards && (suppliers.length > 0 || internalActiveOrders.length > 0) && (() => {
-                    const hasActiveSuppliers = suppliers.some(supplier => {
+                    const supplierCards = suppliers.map(supplier => {
                         let labOrders = orders.filter(o => o.supplierId === supplier.id && !isDashboardTerminal(o));
-                        if (user?.role === 'lab' && user.entityId !== supplier.id) return false;
+                        if (user?.role === 'lab' && user.entityId !== supplier.id) return null;
                         if (user?.role === 'designer') labOrders = labOrders.filter(o => o.designerId === user.id);
-                        return labOrders.length > 0;
-                    });
+                        if (labOrders.length === 0) return null;
+                        return { supplier, labOrders };
+                    }).filter((item): item is { supplier: Supplier; labOrders: Order[] } => item !== null);
 
                     const showInternalCard = user?.role !== 'lab' && internalActiveOrders.length > 0;
+                    if (!supplierCards.length && !showInternalCard) return null;
 
-                    if (!hasActiveSuppliers && !showInternalCard) return null;
+                    const maxLabCount = Math.max(
+                        showInternalCard ? internalActiveOrders.length : 0,
+                        ...supplierCards.map(c => c.labOrders.length),
+                        1
+                    );
 
                     return (
-                        <div className="space-y-4">
-                            <h2 className="text-lg font-bold text-gray-800 dark:text-white flex items-center gap-2">
-                                <Building2 className="text-blue-600" size={20} />
-                                {t.dashboard.labWorkload}
+                        <section className="space-y-3">
+                            <h2 className="text-sm font-bold text-[#1f2e3c] flex items-center gap-2">
+                                <Building2 className="text-[#2a70ab]" size={16} />
+                                <span>ضغط العمل بالمعامل</span>
                             </h2>
-                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                                 {showInternalCard && (
-                                    <div key="internal-lab" className="group bg-white dark:bg-gray-800 border-2 border-indigo-200 dark:border-indigo-800 rounded-xl p-4 shadow-sm hover:shadow-md transition-all duration-200">
-                                        <div className="flex items-center justify-between mb-3 pb-3 border-b border-gray-100 dark:border-gray-700">
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 flex items-center justify-center text-indigo-600 dark:text-indigo-400 font-bold text-sm">
-                                                    🏠
-                                                </div>
-                                                <h3 className="font-bold text-gray-800 dark:text-white">المعمل الداخلي</h3>
+                                    <div key="internal-lab" className="bg-white border border-[#dce1e6] rounded-2xl p-4 shadow-sm space-y-2.5">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2 min-w-0">
+                                                <span className="h-2.5 w-2.5 rounded-full bg-[#2a70ab] shrink-0" />
+                                                <h3 className="text-sm font-bold text-[#1f2e3c] truncate">المعمل الداخلي</h3>
+                                                <span className="px-2 py-0.5 rounded-full text-xs bg-[#2a70ab]/10 text-[#2a70ab] shrink-0">داخلي</span>
                                             </div>
-                                            <span className="bg-indigo-600 text-white px-3 py-1 rounded-full text-xs font-bold shadow-sm shadow-indigo-200 dark:shadow-none">
+                                            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold font-mono bg-[#2a70ab] text-white">
                                                 {internalActiveOrders.length}
                                             </span>
                                         </div>
-                                        <div className="space-y-2 max-h-[200px] overflow-y-auto pr-1">
+                                        <div className="h-1 w-full rounded-full bg-[#eef3f7] overflow-hidden">
+                                            <div className="h-full bg-[#2a70ab] rounded-full" style={{ width: `${(internalActiveOrders.length / maxLabCount) * 100}%` }} />
+                                        </div>
+                                        <div className="space-y-1 max-h-[200px] overflow-y-auto">
                                             {internalActiveOrders.map(order => (
                                                 <button
                                                     key={order.id}
                                                     type="button"
                                                     onClick={() => goToOrder(order)}
-                                                    className="flex w-full items-center justify-between text-sm gap-2 p-2 hover:bg-gray-50 dark:hover:bg-gray-700/50 rounded-lg transition-colors cursor-pointer text-right"
+                                                    className="w-full flex items-center justify-between gap-2 p-2 rounded-lg hover:bg-[#eef3f7] text-right cursor-pointer transition-colors"
                                                     title="فتح الأوردر"
                                                 >
-                                                    <div className="flex items-center gap-2 min-w-0">
-                                                        <span className="font-mono text-xs text-gray-400">#{order.caseId}</span>
-                                                        <span className="text-gray-700 dark:text-gray-300 truncate font-medium">{order.patientName}</span>
-                                                    </div>
-                                                    <div className="flex items-center gap-1 shrink-0">
-                                                        <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400">
-                                                            {getStatusText(getEffectiveOrderDisplayStatus(order) || 'غير محدد')}
-                                                        </span>
-                                                    </div>
+                                                    <span className="truncate text-xs text-[#1f2e3c]">
+                                                        <span className="font-mono text-[#78a0a5]">#{order.caseId}</span> · {order.patientName}
+                                                    </span>
+                                                    <span className={`px-2 py-0.5 rounded-full text-[11px] shrink-0 ${getStatusColor(getEffectiveOrderDisplayStatus(order) || 'غير محدد')}`}>
+                                                        {getStatusText(getEffectiveOrderDisplayStatus(order) || 'غير محدد')}
+                                                    </span>
                                                 </button>
                                             ))}
                                         </div>
                                     </div>
                                 )}
-                                {suppliers.map(supplier => {
-                                    // Filter orders based on user role
-                                    let labOrders = orders.filter(o => o.supplierId === supplier.id && !isDashboardTerminal(o));
-
-                                    // For lab users, only show their own lab's orders
-                                    if (user?.role === 'lab' && user.entityId !== supplier.id) {
-                                        return null;
-                                    }
-
-                                    // For designers, only show orders they're assigned to
-                                    if (user?.role === 'designer') {
-                                        labOrders = labOrders.filter(o => o.designerId === user.id);
-                                    }
-
-                                    if (labOrders.length === 0) return null;
-
-                                    return (
-                                        <div key={supplier.id} className="group bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-4 shadow-sm hover:shadow-md transition-all duration-200">
-                                            <div className="flex items-center justify-between mb-3 pb-3 border-b border-gray-100 dark:border-gray-700">
-                                                <div className="flex items-center gap-3">
-                                                    <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-900/30 flex items-center justify-center text-blue-600 dark:text-blue-400 font-bold text-sm">
-                                                        {supplier.name.charAt(0)}
-                                                    </div>
-                                                    <h3 className="font-bold text-gray-800 dark:text-white">{supplier.name}</h3>
-                                                </div>
-                                                <span className="bg-blue-600 text-white px-3 py-1 rounded-full text-xs font-bold shadow-sm shadow-blue-200 dark:shadow-none">
-                                                    {labOrders.length}
-                                                </span>
+                                {supplierCards.map(({ supplier, labOrders }) => (
+                                    <div key={supplier.id} className="bg-white border border-[#dce1e6] rounded-2xl p-4 shadow-sm space-y-2.5">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2 min-w-0">
+                                                <span className="h-2.5 w-2.5 rounded-full bg-[#6ba9dc] shrink-0" />
+                                                <h3 className="text-sm font-bold text-[#1f2e3c] truncate">{supplier.name}</h3>
                                             </div>
-                                            <div className="space-y-2 max-h-[200px] overflow-y-auto pr-1">
-                                                {labOrders.map(order => (
-                                                    <button
-                                                        key={order.id}
-                                                        type="button"
-                                                        onClick={() => goToOrder(order)}
-                                                        className="flex w-full items-center justify-between text-sm gap-2 p-2 hover:bg-gray-50 dark:hover:bg-gray-700/50 rounded-lg transition-colors cursor-pointer text-right"
-                                                        title="فتح الأوردر"
-                                                    >
-                                                        <div className="flex items-center gap-2 min-w-0">
-                                                            <span className="font-mono text-xs text-gray-400">#{order.caseId}</span>
-                                                            <span className="text-gray-700 dark:text-gray-300 truncate font-medium">{order.patientName}</span>
-                                                        </div>
-                                                        <div className="flex items-center gap-1 shrink-0">
-                                                            {order.workflowType === 'split' && order.designerId && (
-                                                                <span className="w-2 h-2 rounded-full bg-teal-500" title="Milling"></span>
-                                                            )}
-                                                            <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${getStatusColor(getEffectiveOrderDisplayStatus(order) || 'غير محدد')}`}>
-                                                                {getStatusText(getEffectiveOrderDisplayStatus(order) || 'غير محدد')}
-                                                            </span>
-                                                        </div>
-                                                    </button>
-                                                ))}
-                                            </div>
+                                            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold font-mono bg-[#2a70ab] text-white">
+                                                {labOrders.length}
+                                            </span>
                                         </div>
-                                    );
-                                })}
+                                        <div className="h-1 w-full rounded-full bg-[#eef3f7] overflow-hidden">
+                                            <div className="h-full bg-[#2a70ab] rounded-full" style={{ width: `${(labOrders.length / maxLabCount) * 100}%` }} />
+                                        </div>
+                                        <div className="space-y-1 max-h-[200px] overflow-y-auto">
+                                            {labOrders.map(order => (
+                                                <button
+                                                    key={order.id}
+                                                    type="button"
+                                                    onClick={() => goToOrder(order)}
+                                                    className="w-full flex items-center justify-between gap-2 p-2 rounded-lg hover:bg-[#eef3f7] text-right cursor-pointer transition-colors"
+                                                    title="فتح الأوردر"
+                                                >
+                                                    <span className="truncate text-xs text-[#1f2e3c]">
+                                                        <span className="font-mono text-[#78a0a5]">#{order.caseId}</span> · {order.patientName}
+                                                    </span>
+                                                    <span className={`px-2 py-0.5 rounded-full text-[11px] shrink-0 ${getStatusColor(getEffectiveOrderDisplayStatus(order) || 'غير محدد')}`}>
+                                                        {getStatusText(getEffectiveOrderDisplayStatus(order) || 'غير محدد')}
+                                                    </span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                ))}
                             </div>
-                        </div>
+                        </section>
                     );
                 })()
             }
@@ -2019,43 +1963,6 @@ export default function DashboardNew() {
                     </div>
                 )
             }
-
-            {/* Doctor Form Modal */}
-            {
-                showDoctorForm && (
-                    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-                        <div className="bg-white dark:bg-gray-800 rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-                            <div className="sticky top-0 bg-white dark:bg-gray-800 border-b dark:border-gray-700 p-4 flex justify-between items-center">
-                                <h2 className="text-xl font-bold">طبيب جديد</h2>
-                                <button
-                                    onClick={() => setShowDoctorForm(false)}
-                                    className="text-gray-500 hover:text-gray-700 dark:hover:text-gray-300"
-                                >
-                                    ✕
-                                </button>
-                            </div>
-                            <div className="p-6">
-                                <DoctorForm onSuccess={() => {
-                                    setShowDoctorForm(false);
-                                    window.location.reload();
-                                }} />
-                            </div>
-                        </div>
-                    </div>
-                )
-            }
-
-            {/* Daily Summary Print Modal */}
-            {showDailySummary && (
-                <div className="fixed inset-0 bg-black/50 z-50 overflow-y-auto print:p-0 print:bg-white p-4">
-                    <DailySummaryPrint
-                        orders={orders.filter(o => getEffectiveProductionStatus(o) === 'final_ready' && getEffectiveIssueState(o) === 'none')}
-                        doctors={doctorsMap}
-                        suppliers={suppliersMap}
-                        onClose={() => setShowDailySummary(false)}
-                    />
-                </div>
-            )}
 
             {/* Doctor Requests Modal */}
             <OrderListModal

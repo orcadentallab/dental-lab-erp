@@ -14,7 +14,7 @@
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
-    LayoutDashboard, ShoppingBag, Users, DollarSign, LogOut, Menu, X, Factory,
+    LayoutDashboard, ShoppingBag, Users, DollarSign, LogOut, X, Factory,
     FileText, Settings as SettingsIcon, BarChart3, Layers,
     Truck, Star, History, PanelRightClose, PanelRightOpen,
 } from 'lucide-react';
@@ -48,10 +48,23 @@ const ICONS: Record<string, LucideIcon> = {
 
 const COLLAPSE_KEY = 'nav:sidebarCollapsed';
 
-export default function Sidebar() {
+interface SidebarProps {
+    mobileOpen?: boolean;
+    onMobileClose?: () => void;
+}
+
+export default function Sidebar({ mobileOpen, onMobileClose }: SidebarProps = {}) {
     const { user, logout } = useAuth();
     const location = useLocation();
-    const [isOpen, setIsOpen] = useState(false);
+    const [internalOpen, setInternalOpen] = useState(false);
+    const isOpen = mobileOpen !== undefined ? mobileOpen : internalOpen;
+    const setIsOpen = (next: boolean) => {
+        if (mobileOpen !== undefined) {
+            if (!next) onMobileClose?.();
+        } else {
+            setInternalOpen(next);
+        }
+    };
     const [isCollapsed, setIsCollapsed] = useState(
         () => localStorage.getItem(COLLAPSE_KEY) === '1'
     );
@@ -118,28 +131,13 @@ export default function Sidebar() {
 
     return (
         <>
-            {/* Mobile Menu Button */}
-            <button
-                ref={menuButtonRef}
-                onClick={() => setIsOpen(!isOpen)}
-                className={clsx(
-                    'fixed right-4 top-[max(1rem,env(safe-area-inset-top))] grid h-11 w-11 place-items-center rounded-xl border border-cyan-500/50 bg-cyan-600/90 text-white shadow-lg backdrop-blur-md transition-colors hover:bg-cyan-700 lg:hidden print:hidden',
-                    isOpen ? 'z-[70]' : 'z-50'
-                )}
-                aria-label={isOpen ? 'إغلاق القائمة الرئيسية' : 'فتح القائمة الرئيسية'}
-                aria-expanded={isOpen}
-                aria-controls="dashboard-sidebar"
-            >
-                {isOpen ? <X size={22} /> : <Menu size={22} />}
-            </button>
-
             <AnimatePresence>
                 {isOpen && (
                     <motion.div
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
-                        className="fixed inset-0 z-40 bg-teal-900/40 backdrop-blur-sm lg:hidden print:hidden"
+                        className="fixed inset-0 z-40 bg-[#1f2e3c]/50 backdrop-blur-sm lg:hidden print:hidden"
                         onClick={() => setIsOpen(false)}
                         aria-hidden="true"
                     />
@@ -150,44 +148,55 @@ export default function Sidebar() {
                 id="dashboard-sidebar"
                 aria-label="القائمة الرئيسية"
                 className={clsx(
-                    'fixed inset-y-0 right-0 w-[min(280px,calc(100vw-3rem))] transform border-l border-teal-100 bg-gradient-to-b from-teal-50 via-white to-teal-50/50 shadow-2xl transition-all duration-300 ease-in-out lg:static lg:h-screen lg:translate-x-0 lg:shadow-xl lg:shadow-teal-100/50 print:hidden',
-                    isCollapsed ? 'lg:w-[76px]' : 'lg:w-[248px]',
+                    'fixed inset-y-0 right-0 w-[min(272px,calc(100vw-3rem))] transform overflow-hidden border-l border-[#2d3d41] bg-[#1f2e3c] text-white shadow-2xl transition-all duration-300 ease-in-out lg:static lg:h-screen lg:overflow-hidden lg:translate-x-0 lg:shadow-none print:hidden',
+                    isCollapsed ? 'lg:w-[76px]' : 'lg:w-[256px]',
                     isOpen ? 'z-[60] translate-x-0' : 'z-40 translate-x-full'
                 )}
             >
-                <div className="flex h-full flex-col">
+                <div className="flex h-full flex-col min-h-0">
 
                     {/* Header / Logo */}
-                    <div className="flex items-center gap-3 border-b border-teal-100/80 bg-white/50 px-4 pb-4 pt-[max(1.25rem,env(safe-area-inset-top))] backdrop-blur-sm">
-                        <img
-                            src="/orca-logo.png"
-                            alt="ORCA Dental Lab"
-                            className="h-10 w-10 flex-shrink-0 rounded-xl object-cover shadow-md ring-1 ring-cyan-100"
-                        />
+                    <div className="flex items-center gap-3 border-b border-white/10 px-4 py-4 shrink-0">
+                        <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-white p-1 shadow-sm">
+                            <img
+                                src="/orca-logo.png"
+                                alt="ORCA Dental Lab"
+                                className="h-full w-full rounded-lg object-cover"
+                            />
+                        </div>
                         {!isCollapsed && (
                             <div className="min-w-0 flex-1">
-                                <h1 className="truncate text-[15px] font-bold leading-tight tracking-tight text-teal-900">ORCA Lab</h1>
-                                <p className="text-[10px] font-medium uppercase tracking-wide text-cyan-600">Dental ERP v1.3</p>
+                                <h1 className="truncate text-[15px] font-bold leading-tight tracking-wide text-white">ORCA LAB</h1>
+                                <p className="text-[11px] font-medium uppercase tracking-wider text-[#78a0a5]">Dental Solutions · ERP</p>
                             </div>
+                        )}
+                        {isOpen && (
+                            <button
+                                type="button"
+                                onClick={() => setIsOpen(false)}
+                                className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-lg text-slate-300 hover:bg-white/10 lg:hidden"
+                                aria-label="إغلاق القائمة"
+                            >
+                                <X size={18} />
+                            </button>
                         )}
                         <button
                             type="button"
                             onClick={toggleCollapsed}
-                            className="hidden h-8 w-8 flex-shrink-0 place-items-center rounded-lg text-slate-400 transition-colors hover:bg-teal-50 hover:text-cyan-600 lg:grid"
+                            className="hidden h-8 w-8 flex-shrink-0 place-items-center rounded-lg text-slate-300 transition-colors hover:bg-white/10 hover:text-white lg:grid"
                             aria-label={isCollapsed ? 'توسيع القائمة' : 'طي القائمة'}
                         >
                             {isCollapsed ? <PanelRightOpen size={16} /> : <PanelRightClose size={16} />}
                         </button>
                     </div>
 
-                    {user?.role==='admin'&&!!badges.pendingDesignQc&&<Link to="/design-qc" onClick={()=>setIsOpen(false)} aria-label={`مراجعات تصميم معلقة: ${badges.pendingDesignQc}`} className="mx-3 mt-3 flex min-h-11 items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-100 focus-visible:ring-2 focus-visible:ring-amber-500">{!isCollapsed&&<span>مراجعات تصميم معلّقة</span>}<span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-red-600 px-1.5 font-bold text-white">{badges.pendingDesignQc}</span></Link>}
+                    {user?.role==='admin'&&!!badges.pendingDesignQc&&<Link to="/design-qc" onClick={()=>setIsOpen(false)} aria-label={`مراجعات تصميم معلقة: ${badges.pendingDesignQc}`} className="mx-3 mt-3 flex min-h-10 shrink-0 items-center justify-between gap-2 rounded-xl border border-amber-400/30 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-500/25 focus-visible:ring-2 focus-visible:ring-amber-400">{!isCollapsed&&<span>مراجعات تصميم معلّقة</span>}<span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-bold text-white">{badges.pendingDesignQc}</span></Link>}
 
-                    {/* Favourites -- "my work". Chips, not rows: the whole point
-                        is that they cost one line, not four. */}
+                    {/* Favourites -- "my work". */}
                     {favourites.length > 0 && !isCollapsed && (
-                        <div className="border-b border-teal-100/60 px-4 py-3">
-                            <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
-                                <Star size={11} className="fill-amber-400 text-amber-400" />
+                        <div className="shrink-0 border-b border-white/10 px-4 py-3">
+                            <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-[#78a0a5]">
+                                <Star size={12} className="fill-amber-400 text-amber-400" />
                                 شغلي
                             </p>
                             <div className="flex flex-wrap gap-1.5">
@@ -196,7 +205,7 @@ export default function Sidebar() {
                                         key={destination.id}
                                         to={destination.path}
                                         onClick={() => setIsOpen(false)}
-                                        className="inline-flex items-center gap-1 rounded-lg border border-teal-100 bg-white px-2 py-1 text-[11px] font-semibold text-teal-800 shadow-sm transition-colors hover:border-cyan-300 hover:text-cyan-700"
+                                        className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/10 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-white/15"
                                     >
                                         {destination.labelAr}
                                         <Badge count={badgeFor(destination.id, badges)} small chat={destination.id === 'directory' || destination.id === 'directory.doctorChat'} />
@@ -206,13 +215,11 @@ export default function Sidebar() {
                         </div>
                     )}
 
-                    {/* Recents. Nothing to configure -- this is what carries a
-                        user through the first week, before anyone has pinned
-                        anything. */}
+                    {/* Recents. */}
                     {recents.length > 0 && !isCollapsed && (
-                        <div className="border-b border-teal-100/60 px-4 py-2.5">
-                            <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
-                                <History size={11} />
+                        <div className="shrink-0 border-b border-white/10 px-4 py-2.5">
+                            <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-[#78a0a5]">
+                                <History size={12} className="text-[#6ba9dc]" />
                                 الأخيرة
                             </p>
                             <div className="flex flex-wrap gap-1.5">
@@ -221,7 +228,7 @@ export default function Sidebar() {
                                         key={destination.id}
                                         to={destination.path}
                                         onClick={() => setIsOpen(false)}
-                                        className="inline-flex items-center rounded-lg px-2 py-1 text-[11px] font-medium text-slate-500 transition-colors hover:bg-slate-50 hover:text-cyan-700"
+                                        className="inline-flex items-center rounded-lg px-2 py-1 text-xs font-medium text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
                                     >
                                         {destination.labelAr}
                                     </Link>
@@ -231,20 +238,17 @@ export default function Sidebar() {
                     )}
 
                     {/* Navigation */}
-                    <nav className="sidebar-scroll flex-1 space-y-3 overflow-y-auto px-3 py-3">
+                    <nav className="sidebar-scroll flex-1 min-h-0 space-y-4 overflow-y-auto p-3">
                         {sections.map((group, index) => (
                             <div key={group.section}>
-                                {/* A named section gets a heading; an unnamed one
-                                    still gets a rule, so it reads as its own group
-                                    rather than trailing off the list above it. */}
                                 {group.label && !isCollapsed ? (
-                                    <h3 className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                    <h3 className="px-3.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-[#78a0a5]">
                                         {group.label}
                                     </h3>
                                 ) : (
-                                    index > 0 && <div className="mx-3 mb-2 border-t border-teal-100/70" aria-hidden="true" />
+                                    index > 0 && <div className="mx-3 mb-2 border-t border-white/10" aria-hidden="true" />
                                 )}
-                                <div className="space-y-0.5">
+                                <div className="space-y-1">
                                     {group.items.map(entry => (
                                         <NavRow
                                             key={entry.id}
@@ -263,30 +267,27 @@ export default function Sidebar() {
                         ))}
                     </nav>
 
-                    {/* Footer */}
-                    <div className="border-t border-teal-100 bg-white/30 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-                        <div className={clsx(
-                            'mb-2 flex items-center gap-3 rounded-xl border border-teal-100 bg-white shadow-sm',
-                            isCollapsed ? 'justify-center p-2' : 'px-3 py-2.5'
-                        )}>
-                            <div className="grid h-9 w-9 flex-shrink-0 place-items-center rounded-lg bg-gradient-to-br from-cyan-500 to-teal-600 text-xs font-bold uppercase text-white ring-2 ring-white">
-                                {(user?.name || user?.username || 'U').substring(0, 2)}
-                            </div>
+                    {/* Footer (Clean, NO initials avatar circle) */}
+                    <div className="shrink-0 border-t border-white/10 bg-[#192632] px-4 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
+                        <div className="flex items-center justify-between gap-2">
                             {!isCollapsed && (
                                 <div className="min-w-0 flex-1">
-                                    <p className="truncate text-sm font-bold text-slate-800">{user?.name || user?.username}</p>
-                                    <p className="truncate text-[11px] font-medium text-slate-500">{getUserRoleDisplay(user) || 'مستخدم'}</p>
+                                    <p className="truncate text-[13px] font-bold text-white">{user?.name || user?.username}</p>
+                                    <p className="truncate text-[11px] text-[#78a0a5]">{getUserRoleDisplay(user) || 'مستخدم'}</p>
                                 </div>
                             )}
+                            <button
+                                onClick={() => logout()}
+                                className={clsx(
+                                    'flex items-center justify-center rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-white/10 hover:text-white',
+                                    isCollapsed && 'w-full'
+                                )}
+                                aria-label="تسجيل الخروج"
+                                title="تسجيل الخروج"
+                            >
+                                <LogOut size={16} />
+                            </button>
                         </div>
-                        <button
-                            onClick={() => logout()}
-                            className="group flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-transparent px-4 py-2.5 text-slate-500 transition-all duration-200 hover:border-red-100 hover:bg-red-50 hover:text-red-600"
-                            aria-label="تسجيل الخروج"
-                        >
-                            <LogOut size={16} className="transition-transform group-hover:-translate-x-1" />
-                            {!isCollapsed && <span className="text-xs font-semibold">تسجيل الخروج</span>}
-                        </button>
                     </div>
                 </div>
             </aside>
@@ -340,21 +341,18 @@ function NavRow({ entry, isActive, isCollapsed, isMuted, count, pinned, onPin, o
                 title={isCollapsed ? entry.labelAr : undefined}
                 aria-current={isActive ? 'page' : undefined}
                 className={clsx(
-                    'relative flex min-h-11 items-center rounded-lg px-3 py-2 transition-colors duration-200',
+                    'relative flex min-h-11 items-center rounded-xl px-3.5 py-2.5 transition-colors duration-200',
                     isCollapsed ? 'justify-center' : 'justify-between gap-3',
                     isActive
-                        ? 'bg-gradient-to-l from-cyan-50 to-transparent font-semibold text-cyan-900 shadow-sm ring-1 ring-inset ring-cyan-100'
+                        ? 'bg-[#2a70ab] font-bold text-white shadow-sm'
                         : isMuted
-                            ? 'text-slate-400 hover:bg-slate-50 hover:text-cyan-700'
-                            : 'text-slate-600 hover:bg-slate-50 hover:text-cyan-700'
+                            ? 'text-slate-400 hover:bg-white/5 hover:text-white'
+                            : 'font-semibold text-slate-300 hover:bg-white/5 hover:text-white'
                 )}
             >
-                {isActive && !isCollapsed && (
-                    <span className="absolute inset-y-1 right-0 w-[3px] rounded-full bg-cyan-500" aria-hidden="true" />
-                )}
                 <span className="flex min-w-0 items-center gap-3">
-                    <Icon size={17} className={clsx('flex-shrink-0', isActive ? 'text-cyan-600' : 'text-slate-400')} />
-                    {!isCollapsed && <span className="truncate text-[13px]">{entry.labelAr}</span>}
+                    <Icon size={18} className={clsx('flex-shrink-0', isActive ? 'text-white' : 'text-slate-400')} />
+                    {!isCollapsed && <span className="truncate text-[13.5px]">{entry.labelAr}</span>}
                 </span>
                 {!isCollapsed && <Badge count={count} chat={entry.badge === 'doctorChat'} />}
                 {isCollapsed && count ? (
