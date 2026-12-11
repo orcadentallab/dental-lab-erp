@@ -46,6 +46,7 @@ export default {
           'slate-lighter': '#78a0a5',
           sky: '#6ba9dc',
           blue: '#2a70ab',
+          canvas: '#eef3f7',
           offwhite: '#f2f2f2',
           'offwhite-dark': '#dce1e6',
         }

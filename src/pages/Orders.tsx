@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import OrderList from '../components/orders/OrderList';
+import { OrderInspector } from '../components/orders/OrderInspector';
 import OrderBoard from '../components/orders/OrderBoard';
 import OrderForm from '../components/orders/OrderForm';
 import DateRangeField from '../components/ui/DateRangeField';
@@ -62,6 +63,9 @@ function OrdersPage() {
     const [isLoading, setIsLoading] = useState(true);
     const [viewMode, setViewMode] = useState<'list' | 'board'>(() => searchParams.get('view') === 'board' ? 'board' : 'list');
     const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
+    const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+    const [mobileShowDetail, setMobileShowDetail] = useState(false);
+    const [listDensity, setListDensity] = useState<'comfortable' | 'compact'>('comfortable');
 
     const highlightedOrderId = searchParams.get('highlight');
 
@@ -1209,25 +1213,131 @@ function OrdersPage() {
             </div>
 
             {/* Order Content based on View Mode */}
-            {viewMode === 'list' ? (
-                <OrderList
-                    orders={orders}
-                    onStatusChange={handleStatusUpdate}
-                    userRole={user?.role}
-                    onEdit={openOrderEdit}
-                    onAddNote={openAddNote}
-                    onDoctorChat={canChatWithDoctors ? order => openAddNote(order, true) : undefined}
-                    doctorChatCounts={doctorChatCounts}
-                    onDelete={handleDeleteOrder}
-                    onUpdateDesignUrl={openDesignLinkModal}
-                    highlightedOrderId={highlightedOrderId}
-                    onAccept={openAcceptOrder}
-                    onRedo={(order) => setRedoOrder(order)}
-                    onExportInvoice={handleExportInvoice}
-                    currentUser={user || undefined}
-                    activeStages={activeStages}
-                />
-            ) : (
+            {viewMode === 'list' ? (() => {
+                const activeSelectedOrder =
+                    orders.find(o => o.id === (highlightedOrderId || selectedOrderId)) || orders[0] || null;
+                const relatedOrders = activeSelectedOrder
+                    ? orders.filter(
+                        o =>
+                            o.id !== activeSelectedOrder.id &&
+                            (o.originalOrderId === activeSelectedOrder.id || o.id === activeSelectedOrder.originalOrderId)
+                    )
+                    : [];
+
+                if (mobileShowDetail && activeSelectedOrder) {
+                    return (
+                        <div className="lg:hidden h-[calc(100dvh-5rem)] flex flex-col">
+                            <OrderInspector
+                                order={activeSelectedOrder}
+                                filteredOrders={orders}
+                                doctors={doctors}
+                                suppliers={suppliers}
+                                users={users}
+                                userRole={user?.role}
+                                unreadChatCount={doctorChatCounts[activeSelectedOrder.id] || 0}
+                                relatedOrders={relatedOrders}
+                                onSelectOrder={(id) => setSelectedOrderId(id)}
+                                onMobileBack={() => setMobileShowDetail(false)}
+                                onEdit={openOrderEdit}
+                                onDelete={handleDeleteOrder}
+                                onExportInvoice={handleExportInvoice}
+                                onStatusChange={handleStatusUpdate}
+                                onRedo={(order) => setRedoOrder(order)}
+                                onOpenDesignLink={openDesignLinkModal}
+                                onOpenAccept={openAcceptOrder}
+                                onAddComment={async (orderId, text) => {
+                                    await db.updateOrder(orderId, {
+                                        comments: [
+                                            ...(activeSelectedOrder.comments || []),
+                                            { id: crypto.randomUUID(), text, userId: user?.id || '', userName: user?.name || '', createdAt: new Date().toISOString() },
+                                        ],
+                                    });
+                                    await refreshOrders(currentPage);
+                                }}
+                            />
+                        </div>
+                    );
+                }
+
+                return (
+                    <div className="flex flex-col lg:flex-row gap-4 lg:h-[calc(100vh-13.5rem)] lg:min-h-[520px]">
+                        <div className="w-full lg:w-[410px] xl:w-[440px] shrink-0 lg:overflow-y-auto lg:pl-1 space-y-2">
+                            <div className="hidden lg:flex items-center justify-between px-1 pb-1 text-xs text-[#42565a]">
+                                <span className="font-bold">القائمة ({orders.length})</span>
+                                <div className="flex items-center gap-1 bg-white border border-[#dce1e6] rounded-lg p-0.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => setListDensity('comfortable')}
+                                        className={`px-2 py-0.5 rounded-md font-bold cursor-pointer ${listDensity === 'comfortable' ? 'bg-[#2a70ab] text-white' : 'text-[#42565a]'}`}
+                                    >
+                                        مريح
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setListDensity('compact')}
+                                        className={`px-2 py-0.5 rounded-md font-bold cursor-pointer ${listDensity === 'compact' ? 'bg-[#2a70ab] text-white' : 'text-[#42565a]'}`}
+                                    >
+                                        مكثف
+                                    </button>
+                                </div>
+                            </div>
+                            <OrderList
+                                orders={orders}
+                                onStatusChange={handleStatusUpdate}
+                                userRole={user?.role}
+                                onEdit={openOrderEdit}
+                                onAddNote={openAddNote}
+                                onDoctorChat={canChatWithDoctors ? order => openAddNote(order, true) : undefined}
+                                doctorChatCounts={doctorChatCounts}
+                                onDelete={handleDeleteOrder}
+                                onUpdateDesignUrl={openDesignLinkModal}
+                                highlightedOrderId={activeSelectedOrder?.id || highlightedOrderId}
+                                onAccept={openAcceptOrder}
+                                onRedo={(order) => setRedoOrder(order)}
+                                onExportInvoice={handleExportInvoice}
+                                currentUser={user || undefined}
+                                activeStages={activeStages}
+                                density={listDensity}
+                                onSelectOrder={(order) => {
+                                    setSelectedOrderId(order.id);
+                                    if (window.innerWidth < 1024) {
+                                        setMobileShowDetail(true);
+                                    }
+                                }}
+                            />
+                        </div>
+                        <div className="hidden lg:flex flex-1 min-w-0 h-full">
+                            <OrderInspector
+                                order={activeSelectedOrder}
+                                filteredOrders={orders}
+                                doctors={doctors}
+                                suppliers={suppliers}
+                                users={users}
+                                userRole={user?.role}
+                                unreadChatCount={activeSelectedOrder ? (doctorChatCounts[activeSelectedOrder.id] || 0) : 0}
+                                relatedOrders={relatedOrders}
+                                onSelectOrder={(id) => setSelectedOrderId(id)}
+                                onEdit={openOrderEdit}
+                                onDelete={handleDeleteOrder}
+                                onExportInvoice={handleExportInvoice}
+                                onStatusChange={handleStatusUpdate}
+                                onRedo={(order) => setRedoOrder(order)}
+                                onOpenDesignLink={openDesignLinkModal}
+                                onOpenAccept={openAcceptOrder}
+                                onAddComment={async (orderId, text) => {
+                                    await db.updateOrder(orderId, {
+                                        comments: [
+                                            ...(activeSelectedOrder.comments || []),
+                                            { id: crypto.randomUUID(), text, userId: user?.id || '', userName: user?.name || '', createdAt: new Date().toISOString() },
+                                        ],
+                                    });
+                                    await refreshOrders(currentPage);
+                                }}
+                            />
+                        </div>
+                    </div>
+                );
+            })() : (
                 <OrderBoard
                     orders={orders}
                     onStatusChange={handleStatusUpdate}

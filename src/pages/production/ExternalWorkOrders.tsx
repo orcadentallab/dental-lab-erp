@@ -1,4 +1,4 @@
-/**
+﻿/**
  * External work orders: the milling and sintering that still leave the
  * building, tracked per STAGE rather than per case.
  *
@@ -268,7 +268,7 @@ export default function ExternalWorkOrders() {
                                             }),
                                             isRepair ? 'تم تسجيل إعادة الإرسال لنفس المعمل' : 'تم إرسال الشغل للمعمل بنجاح'
                                         )}
-                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-blue text-white text-xs font-medium disabled:opacity-50"
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2a70ab] text-white text-xs font-medium disabled:opacity-50"
                                     >
                                         <Send className="w-3.5 h-3.5" /> {isRepair ? 'إعادة إرسال للمعمل' : 'ابعت'}
                                     </button>}
@@ -388,7 +388,7 @@ export default function ExternalWorkOrders() {
                             <textarea required maxLength={1000} value={priceEdit.reason} onChange={event => setPriceEdit({ ...priceEdit, reason: event.target.value })} className="mt-1 block w-full rounded-lg border p-2" />
                         </label>
                         <div className="flex gap-3">
-                            <button type="submit" disabled={busy === priceEdit.work.id} className="min-h-11 rounded-xl bg-cyan-700 px-4 font-semibold text-white disabled:opacity-50">حفظ السعر</button>
+                            <button type="submit" disabled={busy === priceEdit.work.id} className="min-h-11 rounded-xl bg-[#2a70ab] px-4 font-semibold text-white disabled:opacity-50">حفظ السعر</button>
                             <button type="button" onClick={() => setPriceEdit(null)} className="min-h-11 rounded-xl border px-4">إلغاء</button>
                         </div>
                     </form>

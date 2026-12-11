@@ -10,7 +10,7 @@ export function Card({ className, variant = 'default', children, ...props }: Car
     const baseStyles = 'rounded-2xl p-6 transition-all';
 
     const variants = {
-        default: 'bg-white shadow-sm border border-surface-100',
+        default: 'bg-white shadow-sm border border-[#dce1e6]',
         glass: 'glass-card',
         plain: 'bg-surface-50 border border-t-white/50',
     };

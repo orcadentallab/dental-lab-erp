@@ -1,4 +1,4 @@
-import ShippingAreaSelect from '../../components/finance/ShippingAreaSelect';
+﻿import ShippingAreaSelect from '../../components/finance/ShippingAreaSelect';
 import { financeService } from '../../services/financeService';
 import { db, type Doctor, type Order } from '../../services/db';
 import { supabase } from '../../lib/supabase';
@@ -517,7 +517,7 @@ export const Shipments: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void openPickup()}
-                className="rounded-xl border border-teal-300 bg-teal-50 px-4 py-2.5 font-medium text-teal-900 transition hover:bg-teal-100 dark:border-teal-800 dark:bg-teal-950 dark:text-teal-200 dark:hover:bg-teal-900"
+                className="rounded-xl border border-[#2a70ab]/40 bg-[#eef3f7] px-4 py-2.5 font-medium text-teal-900 transition hover:bg-teal-100 dark:border-teal-800 dark:bg-teal-950 dark:text-teal-200 dark:hover:bg-teal-900"
               >
                 طلب استلام من الطبيب
               </button>
@@ -561,7 +561,7 @@ export const Shipments: React.FC = () => {
 
       {/* Tabs & Filters */}
       {(focusedOrderId || focusedAttemptId) && <button type="button" onClick={() => setParams({})}
-        className="text-sm font-semibold text-cyan-700">عرض كل الشحنات والحالات</button>}
+        className="text-sm font-semibold text-[#2a70ab]">عرض كل الشحنات والحالات</button>}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-3">
         <div className="flex items-center gap-2">
           <button
@@ -711,7 +711,7 @@ export const Shipments: React.FC = () => {
                               <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                                 <span>{order.case_id}</span>
                                 {order.route_override_id === MIXED_TRY_IN_ROUTE_ID && (
-                                  <span className="rounded bg-cyan-50 px-2 py-0.5 text-xs text-cyan-900">
+                                  <span className="rounded bg-[#eef3f7] px-2 py-0.5 text-xs text-cyan-900">
                                     {order.production_status === 'try_in_ready' ? 'شحن البروفة' : 'شحن النهائي'}
                                   </span>
                                 )}
@@ -943,7 +943,7 @@ export const Shipments: React.FC = () => {
                             className="px-2 py-1 text-xs bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 rounded-md font-mono"
                           >
                             {so.order?.case_id || 'أوردر'} - {so.order?.patient_name}
-                            {so.stage?.name_override && <span className="mr-2 font-semibold text-cyan-800">· {so.stage.name_override}</span>}
+                            {so.stage?.name_override && <span className="mr-2 font-semibold text-[#2a70ab]">· {so.stage.name_override}</span>}
                           </span>
                         ))}
                       </div>

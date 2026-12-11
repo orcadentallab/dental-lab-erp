@@ -1,4 +1,4 @@
-/**
+﻿/**
  * The production board: every case on the floor, in the stage it is sitting in.
  *
  * One column per stage the lab performs. The age counter on each card is the
@@ -343,12 +343,12 @@ export default function ProductionBoard() {
                             {canRecordDoctor && (run.doctorApprovedAt ? (
                                 <div className="flex flex-wrap items-center gap-3">
                                     <span className="text-emerald-800">موافقة مسجّلة من قبل</span>
-                                    <button type="button" disabled={doctorActionBusy} onClick={() => void submitDoctorAction(run, 'approve')} className="min-h-11 rounded-lg bg-cyan-700 px-3 text-white">استكمال الموافقة السابقة</button>
+                                    <button type="button" disabled={doctorActionBusy} onClick={() => void submitDoctorAction(run, 'approve')} className="min-h-11 rounded-lg bg-[#2a70ab] px-3 text-white">استكمال الموافقة السابقة</button>
                                 </div>
                             ) : doctorActionDraft?.runId === run.id ? (
                                 <div className="space-y-2">
                                     <label className="block">{doctorActionDraft.action === 'approve' ? 'ملاحظات الطبيب (اختياري)' : 'تفاصيل طلب الطبيب'}<textarea maxLength={1000} value={doctorActionNotes} onChange={event => setDoctorActionNotes(event.target.value)} className="block w-full rounded-lg border p-2" /></label>
-                                    <button type="button" disabled={doctorActionBusy || doctorActionDraft.action !== 'approve' && !doctorActionNotes.trim()} onClick={() => void submitDoctorAction(run, doctorActionDraft.action)} className="min-h-11 rounded-lg bg-cyan-700 px-3 text-white disabled:opacity-50">{doctorActionDraft.action === 'approve' ? 'حفظ الموافقة وبدء التنفيذ النهائي' : 'تسجيل الطلب'}</button>
+                                    <button type="button" disabled={doctorActionBusy || doctorActionDraft.action !== 'approve' && !doctorActionNotes.trim()} onClick={() => void submitDoctorAction(run, doctorActionDraft.action)} className="min-h-11 rounded-lg bg-[#2a70ab] px-3 text-white disabled:opacity-50">{doctorActionDraft.action === 'approve' ? 'حفظ الموافقة وبدء التنفيذ النهائي' : 'تسجيل الطلب'}</button>
                                     <button type="button" disabled={doctorActionBusy} onClick={() => setDoctorActionDraft(null)} className="ms-2 min-h-11 rounded-lg border px-3">إلغاء</button>
                                 </div>
                             ) : <div className="flex flex-wrap gap-2">
@@ -392,12 +392,12 @@ export default function ProductionBoard() {
                         onClick={handleToggleHideEmpty}
                         className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border ${
                             hideEmpty
-                                ? 'bg-teal-50 text-teal-700 border-teal-300 shadow-sm'
+                                ? 'bg-[#eef3f7] text-[#2a70ab] border-[#2a70ab]/40 shadow-sm'
                                 : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                         }`}
                         title={hideEmpty ? 'إظهار جميع المراحل الفارغة' : 'إخفاء المراحل الفارغة من الشاشة'}
                     >
-                        {hideEmpty ? <Eye className="w-3.5 h-3.5 text-teal-600" /> : <EyeOff className="w-3.5 h-3.5 text-slate-400" />}
+                        {hideEmpty ? <Eye className="w-3.5 h-3.5 text-[#2a70ab]" /> : <EyeOff className="w-3.5 h-3.5 text-slate-400" />}
                         <span>{hideEmpty ? 'إظهار الفارغة' : 'إخفاء الفارغة'}</span>
                     </button>
 
@@ -472,7 +472,7 @@ export default function ProductionBoard() {
                         placeholder="ابحث برقم الحالة، اسم المريض، الطبيب، أو المعمل الخارجي…"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full pr-9 pl-8 py-2 text-xs md:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white transition-all text-slate-800 placeholder-slate-400"
+                        className="w-full pr-9 pl-8 py-2 text-xs md:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus-visible:ring-[#2a70ab] focus:bg-white transition-all text-slate-800 placeholder-slate-400"
                     />
                     {searchQuery && (
                         <button
@@ -550,7 +550,7 @@ export default function ProductionBoard() {
                     <p className="text-base text-slate-700 font-bold">لا توجد حالات تطابق البحث أو الفلتر المحدد</p>
                     <button
                         onClick={() => { setSearchQuery(''); setFilterChip('all'); }}
-                        className="text-xs text-teal-700 bg-teal-50 hover:bg-teal-100 font-bold px-3 py-1.5 rounded-lg border border-teal-200 transition-colors"
+                        className="text-xs text-[#2a70ab] bg-[#eef3f7] hover:bg-teal-100 font-bold px-3 py-1.5 rounded-lg border border-[#2a70ab]/40 transition-colors"
                     >
                         إعادة ضبط الفلاتر
                     </button>
@@ -600,7 +600,7 @@ export default function ProductionBoard() {
                         <h2 className="font-bold">{selectedWait.orders.case_id} · {selectedWait.orders.patient_name}</h2>
                         <p className="whitespace-pre-wrap break-words text-sm">{selectedWait.reason}</p>
                         <div className="flex flex-wrap gap-2">
-                            {canHold && <button type="button" disabled={resumingWait} onClick={() => void resumeWait(selectedWait.order_id)} className="min-h-11 rounded-lg bg-teal-700 px-3 text-sm font-bold text-white">وصل المطلوب · استئناف الحالة</button>}
+                            {canHold && <button type="button" disabled={resumingWait} onClick={() => void resumeWait(selectedWait.order_id)} className="min-h-11 rounded-lg bg-[#2a70ab] px-3 text-sm font-bold text-white">وصل المطلوب · استئناف الحالة</button>}
                             <button type="button" onClick={() => setSelectedWait(null)} className="min-h-11 rounded-lg border px-3 text-sm">إغلاق</button>
                         </div>
                     </div>
@@ -640,7 +640,7 @@ function FilterChipButton({ active, onClick, label, count, icon, badgeColor }: F
             onClick={onClick}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${
                 active
-                    ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
+                    ? 'bg-[#2a70ab] text-white border-teal-600 shadow-sm'
                     : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
             }`}
         >
@@ -784,7 +784,7 @@ function StageColumn({
 
                             {/* Patient Name: Full row, prominent and easy to read */}
                             <div className="flex items-center gap-1.5 pt-0.5">
-                                <User className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                                <User className="w-3.5 h-3.5 text-[#2a70ab] shrink-0" />
                                 <span
                                     className="font-bold text-slate-800 text-xs sm:text-[13px] leading-tight truncate"
                                     title={r.patientName && r.patientName !== '—' ? `المريض: ${r.patientName}` : undefined}
@@ -934,7 +934,7 @@ function CaseDetailsDrawer({ run, suppliers, canHold, onChanged, onClose }: Case
                             <span className="text-lg font-mono font-bold text-slate-900">
                                 #{run.caseId}
                             </span>
-                            <span className="text-xs font-bold text-teal-800 bg-teal-100 px-2 py-0.5 rounded-lg border border-teal-200">
+                            <span className="text-xs font-bold text-[#2a70ab] bg-teal-100 px-2 py-0.5 rounded-lg border border-[#2a70ab]/40">
                                 {run.stageNameAr}
                             </span>
                         </div>
@@ -957,9 +957,9 @@ function CaseDetailsDrawer({ run, suppliers, canHold, onChanged, onClose }: Case
                         {run.failedPhysicalQc && <p className="rounded-xl bg-rose-50 p-3 text-sm font-semibold text-rose-900">الحالة متوقفة بعد رسوب الفحص. افتح مهامي لاختيار الإجراء المناسب.</p>}
                         {run.doctorWait ? <div className="space-y-2 rounded-xl bg-amber-50 p-3">
                             <p className="text-sm font-semibold text-amber-950">منتظرة الطبيب · {run.doctorWait.reason}</p>
-                            {canHold && <button type="button" disabled={savingHold} onClick={() => void saveHold(false)} className="min-h-11 rounded-lg bg-cyan-700 px-3 text-sm font-semibold text-white">وصل المطلوب · استئناف الحالة</button>}
+                            {canHold && <button type="button" disabled={savingHold} onClick={() => void saveHold(false)} className="min-h-11 rounded-lg bg-[#2a70ab] px-3 text-sm font-semibold text-white">وصل المطلوب · استئناف الحالة</button>}
                         </div> : <div className="flex flex-wrap gap-2">
-                            {taskPath && <Link to={`${taskPath}?case=${encodeURIComponent(run.caseId)}`} className="flex min-h-11 items-center rounded-lg bg-cyan-700 px-3 text-sm font-semibold text-white">فتح مكان تنفيذ المرحلة</Link>}
+                            {taskPath && <Link to={`${taskPath}?case=${encodeURIComponent(run.caseId)}`} className="flex min-h-11 items-center rounded-lg bg-[#2a70ab] px-3 text-sm font-semibold text-white">فتح مكان تنفيذ المرحلة</Link>}
                             {canStartHold && <button type="button" onClick={() => setShowHoldForm(value => !value)} className="min-h-11 rounded-lg border border-amber-300 px-3 text-sm font-semibold text-amber-950">On Hold · انتظار شيء من الطبيب</button>}
                         </div>}
                         {showHoldForm && !run.doctorWait && <form className="space-y-2 rounded-xl bg-amber-50 p-3" onSubmit={event => {
@@ -1050,7 +1050,7 @@ function CaseDetailsDrawer({ run, suppliers, canHold, onChanged, onClose }: Case
                                     <div className="flex items-center gap-1.5 flex-wrap pt-1">
                                         <span className="text-xs text-slate-400">الأسنان:</span>
                                         {run.teeth.map((t, idx) => (
-                                            <span key={idx} className="text-xs font-mono font-bold bg-teal-50 text-teal-800 px-2 py-0.5 rounded border border-teal-200">
+                                            <span key={idx} className="text-xs font-mono font-bold bg-[#eef3f7] text-[#2a70ab] px-2 py-0.5 rounded border border-[#2a70ab]/40">
                                                 {t}
                                             </span>
                                         ))}
@@ -1083,10 +1083,10 @@ function CaseDetailsDrawer({ run, suppliers, canHold, onChanged, onClose }: Case
                                 {run.stlUrl && (
                                     <button
                                         onClick={() => handleOpenLink(run.stlUrl)}
-                                        className="flex items-center justify-between p-2.5 rounded-xl border border-teal-200 bg-teal-50/70 hover:bg-teal-100 text-teal-800 transition-colors text-xs font-bold"
+                                        className="flex items-center justify-between p-2.5 rounded-xl border border-[#2a70ab]/40 bg-[#eef3f7]/70 hover:bg-teal-100 text-[#2a70ab] transition-colors text-xs font-bold"
                                     >
                                         <div className="flex items-center gap-2">
-                                            <FileText className="w-4 h-4 text-teal-600" />
+                                            <FileText className="w-4 h-4 text-[#2a70ab]" />
                                             <span>ملف المسح ثلاثي الأبعاد (STL / Scan)</span>
                                         </div>
                                         <ExternalLink className="w-3.5 h-3.5 text-teal-500" />
