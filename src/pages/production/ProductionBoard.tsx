@@ -93,6 +93,7 @@ export default function ProductionBoard() {
     });
 
     // 1. View Mode (Grid vs Scroll)
+    const [mobileStageId, setMobileStageId] = useState<string>('');
     const [viewMode, setViewMode] = useState<'grid' | 'scroll'>(() => {
         const saved = localStorage.getItem('production_board_view');
         return saved === 'scroll' ? 'scroll' : 'grid';
@@ -557,7 +558,44 @@ export default function ProductionBoard() {
                 </div>
             )}
 
-            {/* Stages Columns: Grid mode (2 rows) OR Horizontal scroll mode */}
+            {/* Mobile: Horizontal Stage-Pill Switcher (No nested scroll traps) */}
+            {visibleColumns.length > 0 && (() => {
+                const activeMobileStage = visibleColumns.find(s => s.id === mobileStageId) || visibleColumns[0];
+                return (
+                    <div className="md:hidden space-y-3">
+                        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide pb-1">
+                            {visibleColumns.map(stage => {
+                                const count = filteredRuns.filter(r => r.stageId === stage.id).length;
+                                const active = stage.id === activeMobileStage.id;
+                                return (
+                                    <button
+                                        key={stage.id}
+                                        type="button"
+                                        onClick={() => setMobileStageId(stage.id)}
+                                        className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                                            active
+                                                ? 'bg-[#2a70ab] text-white shadow-xs'
+                                                : 'bg-white border border-[#dce1e6] text-[#42565a]'
+                                        }`}
+                                    >
+                                        {stage.nameAr} ({count})
+                                    </button>
+                                );
+                            })}
+                        </div>
+                        <StageColumn
+                            stage={activeMobileStage}
+                            runs={filteredRuns}
+                            suppliers={suppliers}
+                            onSelectCard={setSelectedRun}
+                            maxCardHeight="max-h-none"
+                        />
+                    </div>
+                );
+            })()}
+
+            {/* Desktop Stages Columns: Grid mode (2 rows) OR Horizontal scroll mode */}
+            <div className="hidden md:block">
             {viewMode === 'grid' ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3.5">
                     {visibleColumns.map((stage) => (
@@ -591,6 +629,7 @@ export default function ProductionBoard() {
                     {holdColumn && <div className="w-[270px] shrink-0">{holdColumn}</div>}
                 </div>
             )}
+            </div>
 
             </>}
             {/* Case Details Slide-over Drawer */}

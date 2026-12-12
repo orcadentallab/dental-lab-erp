@@ -22,6 +22,7 @@ export default function ScanVisits() {
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState('');
     const [saving, setSaving] = useState(false);
+    const [mobileShowForm, setMobileShowForm] = useState(false);
     const [requestId, setRequestId] = useState(() => crypto.randomUUID());
 
     useEffect(() => {
@@ -76,8 +77,19 @@ export default function ScanVisits() {
     if (loading || loadError) return <p className="rounded-xl bg-white p-5">{loadError || 'جاري التحميل…'}</p>;
 
     return <main dir="rtl" className="space-y-5 text-slate-800">
-        <header className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-xl bg-cyan-100 text-cyan-900"><ScanLine aria-hidden="true" size={22} /></span><h1 className="text-2xl font-bold">زيارات السكان</h1></header>
-        <form onSubmit={event => void submit(event)} className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <header className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-xl bg-[#2a70ab]/10 text-[#2a70ab]"><ScanLine aria-hidden="true" size={22} /></span><h1 className="text-2xl font-bold">زيارات السكان</h1></header>
+        <div className="md:hidden space-y-3">
+            <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="p-2.5 rounded-xl bg-white border border-[#dce1e6]"><div className="text-[10px] text-[#42565a]">الزيارات</div><div className="font-extrabold font-mono text-base">{visible.length}</div></div>
+                <div className="p-2.5 rounded-xl bg-white border border-[#dce1e6]"><div className="text-[10px] text-[#42565a]">الحالات</div><div className="font-extrabold font-mono text-base text-[#2a70ab]">{visible.reduce((sum, visit) => sum + (visit.case_count ?? 0), 0)}</div></div>
+                <div className="p-2.5 rounded-xl bg-white border border-[#dce1e6]"><div className="text-[10px] text-[#42565a]">الدقائق</div><div className="font-extrabold font-mono text-base">{visible.reduce((sum, visit) => sum + visit.visit_minutes, 0)} د</div></div>
+            </div>
+            <button type="button" onClick={() => setMobileShowForm(v => !v)} className="w-full min-h-11 rounded-xl bg-[#2a70ab] text-white font-bold text-xs flex items-center justify-center gap-1.5">
+                <Plus size={16} />
+                <span>{mobileShowForm ? 'إخفاء نموذج الزيارة' : 'تسجيل زيارة سكان'}</span>
+            </button>
+        </div>
+        <form onSubmit={event => void submit(event)} className={`rounded-2xl border border-slate-200 bg-white shadow-sm ${mobileShowForm ? 'block' : 'hidden md:block'}`}>
             <div className="flex items-center gap-2 border-b border-slate-200 px-5 py-4"><Plus size={18} aria-hidden="true" /><h2 className="font-bold">تسجيل زيارة</h2></div>
             <div className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
                 <label className="sm:col-span-2">الطبيب<select name="doctor" required value={doctorId} onChange={event => setDoctorId(event.target.value)} className={field}><option value="">اختر الطبيب</option>{doctors.map(doctor => <option key={doctor.id} value={doctor.id}>{doctor.name}</option>)}</select></label>
@@ -99,7 +111,16 @@ export default function ScanVisits() {
                 <div><h2 className="font-bold">سجل الزيارات</h2><p className="mt-1 flex items-center gap-1 text-sm text-slate-600"><Clock3 size={14} aria-hidden="true" /> {visible.length} زيارة · {visible.reduce((sum, visit) => sum + (visit.case_count ?? 0), 0)} حالة مسجّلة · {visible.reduce((sum, visit) => sum + visit.visit_minutes, 0)} دقيقة</p></div>
                 <label>تصفية بالجهاز<select value={scannerFilter} onChange={event => setScannerFilter(event.target.value)} className={field}><option value="">كل الأجهزة</option>{machines.map(machine => <option key={machine.id} value={machine.id}>{machine.name_ar}</option>)}</select></label>
             </div>
-            <div className="overflow-x-auto"><table className="w-full text-right text-sm"><thead className="bg-slate-50"><tr>{['التوقيت','الطبيب والفرع','المندوب','الجهاز','المدة التقريبية','عدد الحالات','الرسوم','ملاحظات'].map(label => <th className="p-2" key={label}>{label}</th>)}</tr></thead>
+            <div className="md:hidden space-y-2.5">
+                {visible.map(visit => (
+                    <div key={visit.id} className="p-3 rounded-2xl bg-white border border-[#dce1e6] space-y-1 text-xs">
+                        <div className="flex justify-between text-[11px]"><span className="font-mono text-[#42565a]">{new Date(visit.visited_at).toLocaleString('ar-EG')}</span><span className="px-2 py-0.5 rounded bg-[#eef3f7] text-[#2a70ab] font-bold">{scannerName(visit.scanner_id)}</span></div>
+                        <div className="font-extrabold text-sm text-[#1f2e3c]">{doctors.find(doctor => doctor.id === visit.doctor_id)?.name ?? '—'}{visit.branch ? ` · ${visit.branch}` : ''}</div>
+                        <div className="text-[#42565a] flex justify-between"><span>المندوب: {visit.representative_id === user?.id ? user.name : users.find(u => u.id === visit.representative_id)?.name ?? '—'}</span><span className="font-mono font-bold">{visit.case_count ?? 0} حالات · {visit.visit_minutes} د</span></div>
+                    </div>
+                ))}
+            </div>
+            <div className="hidden md:block overflow-x-auto"><table className="w-full text-right text-sm"><thead className="bg-slate-50"><tr>{['التوقيت','الطبيب والفرع','المندوب','الجهاز','المدة التقريبية','عدد الحالات','الرسوم','ملاحظات'].map(label => <th className="p-2" key={label}>{label}</th>)}</tr></thead>
                 <tbody>{visible.map(visit => <tr key={visit.id} className="border-t">
                     <td className="p-2">{new Date(visit.visited_at).toLocaleString('ar-EG')}</td>
                     <td className="p-2">{doctors.find(doctor => doctor.id === visit.doctor_id)?.name ?? '—'}{visit.branch && ` · ${visit.branch}`}</td>

@@ -39,6 +39,7 @@ export default function ExternalWorkOrders() {
     const [pendingAssignments, setPendingAssignments] = useState<Record<string, { supplierId?: string; agreedCost?: number }>>({});
     const [defaultQuotes, setDefaultQuotes] = useState<Record<string, number>>({});
     const [loading, setLoading] = useState(true);
+    const [mobileSegment, setMobileSegment] = useState<'ready' | 'open' | 'done'>('open');
     const [busy, setBusy] = useState<string | null>(null);
     const [priceEdit, setPriceEdit] = useState<{ work: ExternalWorkOrderRow; value: string; reason: string } | null>(null);
 
@@ -205,8 +206,49 @@ export default function ExternalWorkOrders() {
                 </button>
             </div>
 
+            {/* Mobile Summary Strip + 3-Segment Switcher */}
+            <div className="md:hidden space-y-3">
+                <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="p-2.5 rounded-xl bg-white border border-[#dce1e6]">
+                        <div className="text-[10px] text-[#42565a]">جاهز</div>
+                        <div className="font-extrabold font-mono text-base text-[#2a70ab]">{pending.length}</div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-white border border-[#dce1e6]">
+                        <div className="text-[10px] text-[#42565a]">عند المعامل</div>
+                        <div className="font-extrabold font-mono text-base text-[#1f2e3c]">{open.length}</div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-white border border-[#dce1e6]">
+                        <div className="text-[10px] text-[#42565a]">مستلم</div>
+                        <div className="font-extrabold font-mono text-base text-emerald-700">{returned.length}</div>
+                    </div>
+                </div>
+                <div className="grid grid-cols-3 bg-[#eef3f7] p-1 rounded-xl text-xs font-bold">
+                    <button
+                        type="button"
+                        onClick={() => setMobileSegment('ready')}
+                        className={`py-2 rounded-lg cursor-pointer ${mobileSegment === 'ready' ? 'bg-white text-[#2a70ab] shadow-xs' : 'text-[#42565a]'}`}
+                    >
+                        جاهز ({pending.length})
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setMobileSegment('open')}
+                        className={`py-2 rounded-lg cursor-pointer ${mobileSegment === 'open' ? 'bg-white text-[#2a70ab] shadow-xs' : 'text-[#42565a]'}`}
+                    >
+                        عند المعامل ({open.length})
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setMobileSegment('done')}
+                        className={`py-2 rounded-lg cursor-pointer ${mobileSegment === 'done' ? 'bg-white text-[#2a70ab] shadow-xs' : 'text-[#42565a]'}`}
+                    >
+                        مستلم ({returned.length})
+                    </button>
+                </div>
+            </div>
+
             {pending.length > 0 && (
-                <section className="space-y-2">
+                <section className={`space-y-2 ${mobileSegment === 'ready' ? 'block' : 'hidden md:block'}`}>
                     <h2 className="font-bold text-slate-700">جاهزة للإرسال</h2>
                     {pending.map((r) => {
                         const assignedSupplierId = pendingAssignments[r.id]?.supplierId !== undefined
