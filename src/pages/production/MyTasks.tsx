@@ -1,4 +1,4 @@
-/**
+﻿/**
  * The technician's screen. Plan section 7.
  *
  * The whole design target is TWO TAPS: start, then finish. Everything a
@@ -205,7 +205,7 @@ export default function MyTasks() {
                         {tasks.length} حالة في الطابور
                     </p>
                     {runFilter && <button type="button" onClick={() => setParams({})}
-                        className="text-sm font-semibold text-cyan-700">عرض كل المهام</button>}
+                        className="text-sm font-semibold text-[#2a70ab]">عرض كل المهام</button>}
                 </div>
                 <div className="flex items-center gap-2">
                     {(openBatches.length > 0 || sealedBatches.length > 0) && (
@@ -279,7 +279,7 @@ export default function MyTasks() {
                                 </div>
                                 <button
                                     onClick={() => handleOpenBatch(b.id)}
-                                    className="mt-2.5 w-full py-1.5 bg-brand-blue text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 hover:bg-blue-700"
+                                    className="mt-2.5 w-full py-1.5 bg-[#2a70ab] text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 hover:bg-blue-700"
                                 >
                                     <Play className="w-3 h-3" />
                                     فتح واستخدام ديسك جديد
@@ -334,7 +334,7 @@ export default function MyTasks() {
                             <div className="space-y-1">
                                 <div className="flex items-center gap-2 flex-wrap">
                                     {recommended && (
-                                        <span className="inline-flex items-center gap-1 text-xs font-bold px-2 py-1 rounded-lg bg-brand-blue text-white">
+                                        <span className="inline-flex items-center gap-1 text-xs font-bold px-2 py-1 rounded-lg bg-[#2a70ab] text-white">
                                             <Star className="w-3 h-3" /> ابدأ بيها
                                         </span>
                                     )}
@@ -349,7 +349,7 @@ export default function MyTasks() {
                                         </span>
                                     )}
                                     <span className="text-lg font-bold text-slate-800">{t.caseId}</span>
-                                    <span className="rounded-md bg-cyan-50 px-2 py-1 text-sm font-semibold text-cyan-900">{t.stageNameAr}</span>
+                                    <span className="rounded-md bg-[#eef3f7] px-2 py-1 text-sm font-semibold text-cyan-900">{t.stageNameAr}</span>
                                     {t.failedPhysicalQc && <span className="rounded-md bg-rose-50 px-2 py-1 text-sm font-semibold text-rose-800">
                                         لم يجتز الفحص · {issueCauseLabel(t.failedPhysicalQc)}
                                     </span>}
@@ -443,7 +443,7 @@ export default function MyTasks() {
                                     <button
                                         disabled={busyId === t.id}
                                         onClick={() => handleStartTask(t)}
-                                        className="flex items-center justify-center gap-2 px-5 py-4 rounded-xl bg-brand-blue text-white font-bold text-lg disabled:opacity-50"
+                                        className="flex items-center justify-center gap-2 px-5 py-4 rounded-xl bg-[#2a70ab] text-white font-bold text-lg disabled:opacity-50"
                                     >
                                         <Play className="w-5 h-5" /> ابدأ
                                     </button>
@@ -505,7 +505,7 @@ export default function MyTasks() {
                     <label className="block text-sm font-semibold">السبب
                         <textarea required maxLength={1000} value={qcAction.reason} onChange={event => setQcAction({ ...qcAction, reason: event.target.value })} className="mt-1 block w-full rounded-xl border border-slate-300 p-3" />
                     </label>
-                    <button type="submit" disabled={!qcAction.reason.trim()} className="min-h-11 rounded-xl bg-cyan-700 px-4 font-semibold text-white disabled:opacity-50">تأكيد</button>
+                    <button type="submit" disabled={!qcAction.reason.trim()} className="min-h-11 rounded-xl bg-[#2a70ab] px-4 font-semibold text-white disabled:opacity-50">تأكيد</button>
                 </form>
             </Modal>}
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, useCallback } from 'react';
+﻿import { useEffect, useState, useMemo, useCallback } from 'react';
 import { db, type Order, type User, type Doctor } from '../services/db';
 import {
   Search,
@@ -299,7 +299,7 @@ export default function DesignerStats() {
     if (isLoading) {
         return (
             <div className="flex h-96 items-center justify-center">
-                <div className="h-8 w-8 animate-spin rounded-full border-4 border-teal-500 border-t-transparent" />
+                <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#2a70ab]/40 border-t-transparent" />
             </div>
         );
     }
@@ -318,7 +318,7 @@ export default function DesignerStats() {
                     </button>
                     <div>
                         <div className="flex items-center gap-2">
-                            <BarChart3 size={22} className="text-teal-600 dark:text-teal-400" />
+                            <BarChart3 size={22} className="text-[#2a70ab] dark:text-teal-400" />
                             <h1 className="text-xl font-bold text-slate-900 dark:text-white">إنتاجية الفريق والطاقة التشغيلية</h1>
                         </div>
                         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
@@ -351,7 +351,7 @@ export default function DesignerStats() {
                         onClick={() => setActiveTeamTab(option.tab)}
                         className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
                             activeTeamTab === option.tab
-                                ? 'bg-teal-600 text-white shadow-sm'
+                                ? 'bg-[#2a70ab] text-white shadow-sm'
                                 : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
                         }`}
                     >
@@ -384,7 +384,7 @@ export default function DesignerStats() {
                     {/* Stages Capacity Table */}
                     <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden p-6 space-y-4">
                         <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                            <Activity className="w-5 h-5 text-teal-600" />
+                            <Activity className="w-5 h-5 text-[#2a70ab]" />
                             <span>مؤشرات أداء المراحل وزمن الدورة (بوقت العمل الفعلي المحسوب)</span>
                         </h3>
 
@@ -412,7 +412,7 @@ export default function DesignerStats() {
                                                 </span>
                                             </td>
                                             <td className="p-3 font-mono">{st.avg_wait_minutes} دقيقة</td>
-                                            <td className="p-3 font-mono text-teal-600 font-semibold">{st.avg_touch_minutes} دقيقة</td>
+                                            <td className="p-3 font-mono text-[#2a70ab] font-semibold">{st.avg_touch_minutes} دقيقة</td>
                                             <td className="p-3 font-mono font-bold">{st.avg_stage_minutes} دقيقة</td>
                                             <td className="p-3 font-mono text-emerald-600 font-bold">{st.first_pass_rate_pct}%</td>
                                             <td className="p-3 font-mono text-rose-500">{st.machine_downtime_hours} ساعة</td>
@@ -428,7 +428,7 @@ export default function DesignerStats() {
                     {teamReport && teamReport.team_productivity.length > 0 && (
                         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden p-6 space-y-4">
                             <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                                <Zap className="w-5 h-5 text-teal-600" />
+                                <Zap className="w-5 h-5 text-[#2a70ab]" />
                                 <span>إنتاجية الفنيين في المراحل الداخلية</span>
                             </h3>
 
@@ -453,7 +453,7 @@ export default function DesignerStats() {
                                                 <td className="p-3 font-mono font-bold text-emerald-600">{tech.total_units_passed}</td>
                                                 <td className="p-3 font-mono text-rose-500">{tech.total_units_failed}</td>
                                                 <td className="p-3 font-mono">{tech.total_touch_hours} ساعة</td>
-                                                <td className="p-3 font-mono font-bold text-teal-600">{tech.units_per_hour} وحدة/ساعة</td>
+                                                <td className="p-3 font-mono font-bold text-[#2a70ab]">{tech.units_per_hour} وحدة/ساعة</td>
                                                 <td className="p-3 font-mono">{tech.error_rate_pct}%</td>
                                             </tr>
                                         ))}
@@ -470,7 +470,7 @@ export default function DesignerStats() {
                 <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden p-6 space-y-4">
                     <div>
                         <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                            <Truck className="w-5 h-5 text-teal-600" />
+                            <Truck className="w-5 h-5 text-[#2a70ab]" />
                             <span>تحليل أزمنة استلام المعامل والموردين الخارجيين</span>
                         </h3>
                         <p className="text-xs text-slate-500 mt-1">
@@ -516,7 +516,7 @@ export default function DesignerStats() {
                                         <tr key={sup.supplier_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                                             <td className="p-3 font-semibold text-slate-900 dark:text-white">{sup.supplier_name}</td>
                                             <td className="p-3 font-mono">{sup.split_handoff.p50_days ?? '—'}</td>
-                                            <td className="p-3 font-mono font-bold text-teal-600">{sup.split_handoff.p80_days ?? '—'}</td>
+                                            <td className="p-3 font-mono font-bold text-[#2a70ab]">{sup.split_handoff.p80_days ?? '—'}</td>
                                             <td className="p-3 border-r border-slate-100 dark:border-slate-800">
                                                 <span className={`font-mono ${sup.split_handoff.is_low_sample ? 'text-amber-600' : ''}`}>
                                                     {sup.split_handoff.sample_size}
@@ -526,7 +526,7 @@ export default function DesignerStats() {
                                                 )}
                                             </td>
                                             <td className="p-3 font-mono">{sup.full_lab.p50_days ?? '—'}</td>
-                                            <td className="p-3 font-mono font-bold text-teal-600">{sup.full_lab.p80_days ?? '—'}</td>
+                                            <td className="p-3 font-mono font-bold text-[#2a70ab]">{sup.full_lab.p80_days ?? '—'}</td>
                                             <td className="p-3">
                                                 <span className={`font-mono ${sup.full_lab.is_low_sample ? 'text-amber-600' : ''}`}>
                                                     {sup.full_lab.sample_size}
@@ -549,7 +549,7 @@ export default function DesignerStats() {
                 <div className="space-y-6">
                     <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
                         <div className="flex items-center gap-3">
-                            <div className="p-3 bg-teal-50 dark:bg-teal-900/30 text-teal-600 dark:text-teal-400 rounded-xl">
+                            <div className="p-3 bg-[#eef3f7] dark:bg-teal-900/30 text-[#2a70ab] dark:text-teal-400 rounded-xl">
                                 <Calculator className="w-6 h-6" />
                             </div>
                             <div>
@@ -591,7 +591,7 @@ export default function DesignerStats() {
                                 <button
                                     type="submit"
                                     disabled={isEstimating}
-                                    className="w-full py-2.5 px-4 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-bold text-xs transition shadow-sm flex items-center justify-center gap-2"
+                                    className="w-full py-2.5 px-4 bg-[#2a70ab] hover:bg-[#2a70ab] text-white rounded-xl font-bold text-xs transition shadow-sm flex items-center justify-center gap-2"
                                 >
                                     <Clock className="w-4 h-4" />
                                     <span>{isEstimating ? 'جاري الحساب...' : 'احسب موعد التسليم'}</span>
@@ -604,15 +604,15 @@ export default function DesignerStats() {
                         <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-6">
                             {/* Prediction Headline Cards */}
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                                <div className="p-4 bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-900 rounded-xl">
-                                    <div className="text-xs text-teal-700 dark:text-teal-400 font-semibold">تاريخ التسليم المتوقع</div>
+                                <div className="p-4 bg-[#eef3f7] dark:bg-teal-950/40 border border-[#2a70ab]/40 dark:border-teal-900 rounded-xl">
+                                    <div className="text-xs text-[#2a70ab] dark:text-teal-400 font-semibold">تاريخ التسليم المتوقع</div>
                                     <div className="text-2xl font-bold text-teal-900 dark:text-teal-100 font-mono mt-1">
                                         {deliveryEstimate.estimated_delivery_date ?? '—'}
                                     </div>
                                     {/* A null date means no work calendar is configured, so the
                                         projection is not measurable. Showing today's date instead
                                         would be a promise nobody computed. */}
-                                    <div className="text-xs text-teal-600 mt-1">
+                                    <div className="text-xs text-[#2a70ab] mt-1">
                                         {deliveryEstimate.estimated_delivery_date === null
                                             ? 'مفيش تقويم عمل متظبط — الموعد مش محسوب'
                                             : `بعد حوالي ${deliveryEstimate.estimated_calendar_days} يوم`}
@@ -673,7 +673,7 @@ export default function DesignerStats() {
                                     {deliveryEstimate.stages_breakdown.map((st, idx) => (
                                         <div key={idx} className="p-3 bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 rounded-xl text-xs space-y-1">
                                             <div className="font-bold text-slate-900 dark:text-white">{st.stage_name}</div>
-                                            <div className="text-teal-600 font-mono font-semibold">{st.p80_minutes} دقيقة عمل</div>
+                                            <div className="text-[#2a70ab] font-mono font-semibold">{st.p80_minutes} دقيقة عمل</div>
                                             <div className="text-[11px] text-slate-500 font-mono">
                                                 {st.p80_minutes_per_unit} دقيقة/وحدة
                                             </div>
@@ -729,7 +729,7 @@ export default function DesignerStats() {
                             placeholder="بحث باسم الطبيب، المريض، أو رقم الكيس..."
                             value={designerStatsSearch}
                             onChange={e => setDesignerStatsSearch(e.target.value)}
-                            className="w-full pl-4 pr-10 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm"
+                            className="w-full pl-4 pr-10 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus-visible:ring-[#2a70ab] text-sm"
                         />
                     </div>
                     <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
@@ -740,7 +740,7 @@ export default function DesignerStats() {
                                     onClick={() => setDesignerStatsStatusFilter(status)}
                                     className={`px-3 py-1.5 rounded-md text-xs font-semibold transition ${
                                         designerStatsStatusFilter === status
-                                            ? 'bg-white dark:bg-gray-800 text-teal-600 dark:text-teal-400 shadow-sm'
+                                            ? 'bg-white dark:bg-gray-800 text-[#2a70ab] dark:text-teal-400 shadow-sm'
                                             : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
                                     }`}
                                 >
@@ -755,7 +755,7 @@ export default function DesignerStats() {
                                     onClick={() => setDesignerStatsTimeFilter(time)}
                                     className={`px-3 py-1.5 rounded-md text-xs font-semibold transition ${
                                         designerStatsTimeFilter === time
-                                            ? 'bg-white dark:bg-gray-800 text-teal-600 dark:text-teal-400 shadow-sm'
+                                            ? 'bg-white dark:bg-gray-800 text-[#2a70ab] dark:text-teal-400 shadow-sm'
                                             : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
                                     }`}
                                 >

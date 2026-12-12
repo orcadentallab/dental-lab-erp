@@ -73,9 +73,9 @@ export default function NotificationCenter() {
                 aria-haspopup="dialog"
                 aria-expanded={isOpen}
                 aria-label={`الإشعارات ${unreadCount > 0 ? `(${unreadCount} غير مقروء)` : ''}`}
-                className="relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-teal-200/80 bg-white/90 p-2 text-teal-800 shadow-sm transition-all hover:border-teal-300 hover:bg-teal-50/70 focus:outline-none focus:ring-2 focus:ring-teal-500/20 active:scale-95"
+                className="relative inline-flex min-h-10 min-w-10 items-center justify-center rounded-xl border border-[#dce1e6] bg-[#f9fafa] p-2 text-[#1f2e3c] transition-colors hover:border-[#2a70ab] focus:outline-none focus:ring-2 focus:ring-[#2a70ab]/20 active:scale-95"
             >
-                <Bell size={18} className="text-teal-700" />
+                <Bell size={18} className="text-[#1f2e3c]" />
                 {unreadCount > 0 && (
                     <span className="absolute -top-1 -start-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[11px] font-bold text-white shadow-sm ring-2 ring-white">
                         {unreadCount > 99 ? '99+' : unreadCount}
@@ -87,14 +87,14 @@ export default function NotificationCenter() {
                 <div
                     role="dialog"
                     aria-label="قائمة الإشعارات"
-                    className="absolute inset-x-4 top-full z-50 mt-2 rounded-2xl border border-teal-100 bg-white p-3 shadow-xl backdrop-blur-xl animate-in fade-in-0 zoom-in-95 sm:inset-x-auto sm:end-0 sm:w-96"
+                    className="absolute inset-x-4 top-full z-50 mt-2 rounded-2xl border border-[#dce1e6] bg-white p-3 shadow-2xl sm:inset-x-auto sm:end-0 sm:w-96"
                 >
                     {/* Header */}
-                    <div className="flex items-center justify-between border-b border-teal-50 pb-2.5">
+                    <div className="flex items-center justify-between border-b border-[#dce1e6] pb-2.5">
                         <div className="flex items-center gap-2">
-                            <span className="text-sm font-bold text-teal-950">الإشعارات</span>
+                            <span className="text-sm font-bold text-[#1f2e3c]">الإشعارات</span>
                             {unreadCount > 0 && (
-                                <span className="rounded-full bg-teal-100 px-2 py-0.5 text-[11px] font-semibold text-teal-800">
+                                <span className="rounded-full bg-[#2a70ab]/10 px-2 py-0.5 text-[11px] font-semibold text-[#2a70ab]">
                                     {unreadCount} جديد
                                 </span>
                             )}
@@ -103,7 +103,7 @@ export default function NotificationCenter() {
                             <button
                                 type="button"
                                 onClick={() => void markAllAsRead()}
-                                className="inline-flex items-center gap-1 text-[12px] font-medium text-cyan-700 hover:text-cyan-800 hover:underline"
+                                className="inline-flex items-center gap-1 text-[12px] font-medium text-[#2a70ab] hover:text-[#255989] hover:underline"
                             >
                                 <CheckCheck size={14} />
                                 <span>تحديد الكل كمقروء</span>
@@ -118,7 +118,7 @@ export default function NotificationCenter() {
                             onClick={() => setFilter('all')}
                             className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
                                 filter === 'all'
-                                    ? 'bg-teal-100/70 text-teal-900 font-bold'
+                                    ? 'bg-[#2a70ab]/10 text-[#2a70ab] font-bold'
                                     : 'text-gray-500 hover:bg-gray-100'
                             }`}
                         >
@@ -129,7 +129,7 @@ export default function NotificationCenter() {
                             onClick={() => setFilter('unread')}
                             className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
                                 filter === 'unread'
-                                    ? 'bg-teal-100/70 text-teal-900 font-bold'
+                                    ? 'bg-[#2a70ab]/10 text-[#2a70ab] font-bold'
                                     : 'text-gray-500 hover:bg-gray-100'
                             }`}
                         >
@@ -138,7 +138,7 @@ export default function NotificationCenter() {
                     </div>
 
                     {/* Notifications List */}
-                    <div className="mt-1 max-h-80 overflow-y-auto scrollbar-thin scrollbar-thumb-teal-100">
+                    <div className="mt-1 max-h-80 overflow-y-auto">
                         {loading && notifications.length === 0 ? (
                             <div className="flex flex-col items-center justify-center py-8 text-gray-400">
                                 <span className="text-xs">جاري التحميل...</span>
@@ -155,20 +155,20 @@ export default function NotificationCenter() {
                                         type="button"
                                         key={item.id}
                                         onClick={() => handleItemClick(item)}
-                                        className={`group flex w-full cursor-pointer items-start text-start gap-3 rounded-xl p-2.5 transition-colors hover:bg-teal-50/50 ${
-                                            !item.isRead ? 'bg-cyan-50/40' : ''
+                                        className={`group flex w-full cursor-pointer items-start text-start gap-3 rounded-xl p-2.5 transition-colors hover:bg-[#eef3f7] ${
+                                            !item.isRead ? 'bg-[#2a70ab]/[0.05]' : ''
                                         }`}
                                     >
                                         <span className="mt-1 flex shrink-0">
                                             {!item.isRead ? (
-                                                <span className="h-2 w-2 rounded-full bg-cyan-600 ring-2 ring-cyan-200" />
+                                                <span className="h-2 w-2 rounded-full bg-[#2a70ab] ring-2 ring-[#6ba9dc]/30" />
                                             ) : (
                                                 <span className="h-2 w-2 rounded-full bg-transparent" />
                                             )}
                                         </span>
                                         <span className="min-w-0 flex-1">
                                             <span className="flex items-center justify-between gap-1">
-                                                <span className="block truncate text-xs font-bold text-gray-900 group-hover:text-cyan-800">
+                                                <span className="block truncate text-xs font-bold text-[#1f2e3c] group-hover:text-[#2a70ab]">
                                                     {item.title}
                                                 </span>
                                                 <span className="shrink-0 text-[10px] text-gray-400">
@@ -178,7 +178,7 @@ export default function NotificationCenter() {
                                             <span className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-gray-600">
                                                 {item.summary}
                                             </span>
-                                            <span className="mt-1 flex items-center gap-1 text-[10px] font-semibold text-cyan-700 opacity-80 group-hover:opacity-100">
+                                            <span className="mt-1 flex items-center gap-1 text-[10px] font-semibold text-[#2a70ab] opacity-80 group-hover:opacity-100">
                                                 <span>فتح الإجراء</span>
                                                 <ExternalLink size={10} />
                                             </span>

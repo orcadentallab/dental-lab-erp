@@ -67,6 +67,9 @@ interface OrderCardProps {
         status: string;
         since: string | null;
     };
+    onSelect?: (order: Order) => void;
+    isSelected?: boolean;
+    density?: 'comfortable' | 'compact';
 
     currentUser?: any;
     claimLinks?: OrderClaimLink[];
@@ -110,6 +113,8 @@ function OrderCard({
     // onPrint removed
     onExportInvoice,
     activeStage,
+    onSelect,
+    isSelected,
 
     currentUser,
     claimLinks,
@@ -363,24 +368,24 @@ function OrderCard({
         >
             <Card
                 variant={isHighlighted ? 'glass' : 'default'}
+                onClick={() => onSelect?.(order)}
                 className={clsx(
-                    "relative transition-all duration-200 border-l-4",
-                    isHighlighted ? 'ring-2 ring-primary-500 shadow-lg scale-[1.01] z-10' : 'hover:shadow-md',
+                    "relative transition-all duration-200 border-r-4 cursor-pointer",
+                    (isHighlighted || isSelected) ? 'ring-2 ring-[#2a70ab] shadow-md z-10' : 'hover:shadow-md',
                     isDelivered
-                        ? 'bg-green-50 dark:bg-green-900/20 border-l-green-500 border-green-200 dark:border-green-800'
+                        ? 'bg-emerald-50/75 border-r-emerald-600 border-emerald-200/80'
                         : issueState === 'returned'
-                            ? 'bg-amber-50 dark:bg-amber-900/20 border-l-amber-500 border-amber-200 dark:border-amber-800'
-                            : issueState === 'doctor_rejected' || issueState === 'redo'
-                                ? 'bg-red-50 dark:bg-red-900/20 border-l-red-500 border-red-200 dark:border-red-800'
-                                : issueState === 'lab_rejected'
-                                    ? 'bg-rose-50 dark:bg-rose-900/20 border-l-rose-500 border-rose-200 dark:border-rose-800'
-                                    : issueState === 'cancelled'
-                                        ? 'bg-gray-100 dark:bg-gray-800/80 border-l-gray-500 border-gray-300 dark:border-gray-800 opacity-75'
-                                        : order.technicianStatus === 'Rejected'
-                                            ? 'bg-red-50/50 dark:bg-red-950/10 border-l-red-400 border-red-100 dark:border-red-950'
-                                            : 'bg-white dark:bg-surface-800 border-l-primary-500 border-surface-200 dark:border-surface-700'
+                            ? 'bg-amber-50/80 border-r-amber-500 border-amber-200/80'
+                            : issueState === 'doctor_rejected' || issueState === 'redo' || issueState === 'cancelled' || issueState === 'lab_rejected'
+                                ? 'bg-red-50/85 border-r-red-600 border-red-200/80'
+                                : order.intakeState === 'pending_review'
+                                    ? 'bg-teal-50/50 border-r-teal-600 border-teal-200/80'
+                                    : 'bg-white border-r-[#2a70ab] border-[#dce1e6]'
                 )}
             >
+                {isSelected && (
+                    <span className="hidden lg:block absolute -left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 rotate-45 bg-[#2a70ab] rounded-[2px]" aria-hidden="true" />
+                )}
                 {order.isArchived && (
                     <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center">
                         <span className="inline-flex items-center gap-1.5 rounded-b-lg border-x border-b border-slate-500 bg-slate-700 px-3 py-1 text-[10px] font-black tracking-wide text-white shadow-md">

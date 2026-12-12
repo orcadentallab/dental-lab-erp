@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/consistent-type-assertions */
 import { useState, useEffect, useRef } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
-import OrderList from '../components/orders/OrderList';
+import { OrderMasterListItem } from '../components/orders/OrderMasterListItem';
+import { OrderInspector } from '../components/orders/OrderInspector';
 import OrderBoard from '../components/orders/OrderBoard';
 import OrderForm from '../components/orders/OrderForm';
 import DateRangeField from '../components/ui/DateRangeField';
@@ -9,7 +10,7 @@ import DateRangeField from '../components/ui/DateRangeField';
 import { db } from '../services/db';
 import { supabase } from '../lib/supabase';
 import type { Order, Doctor, Supplier, User } from '../services/db';
-import { Plus, X, Search, Send, MessageCircle, FileSpreadsheet, Printer, Filter, User as UserIcon, ChevronDown, LayoutList, Columns } from 'lucide-react';
+import { Plus, X, Search, Send, MessageCircle, FileSpreadsheet, Printer, Filter, LayoutList, Columns } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { refreshNavBadges } from '../hooks/useNavBadges';
@@ -62,6 +63,11 @@ function OrdersPage() {
     const [isLoading, setIsLoading] = useState(true);
     const [viewMode, setViewMode] = useState<'list' | 'board'>(() => searchParams.get('view') === 'board' ? 'board' : 'list');
     const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
+    const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+    const [mobileShowDetail, setMobileShowDetail] = useState(false);
+    const [listDensity, setListDensity] = useState<'comfortable' | 'compact'>('comfortable');
+    const [hideFinancials, setHideFinancials] = useState(false);
+    const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
 
     const highlightedOrderId = searchParams.get('highlight');
 
@@ -90,7 +96,7 @@ function OrdersPage() {
     const [doctors, setDoctors] = useState<Doctor[]>([]);
     const [suppliers, setSuppliers] = useState<Supplier[]>([]);
     const [users, setUsers] = useState<User[]>([]);
-    const [activeStages, setActiveStages] = useState<Record<string, ActiveOrderStage>>({});
+    const [, setActiveStages] = useState<Record<string, ActiveOrderStage>>({});
 
     // Pagination state
     const [currentPage, setCurrentPage] = useState(() => {
@@ -642,22 +648,6 @@ function OrdersPage() {
     };
 
     const canFilterByDoctorAndSupplier = user?.role === 'admin' || auditedOrderEdit;
-    const filterSelectClass = (isActive: boolean, withLeftIcon = false) => clsx(
-        'w-full py-2 border-none rounded-lg text-xs focus:ring-2 focus:ring-primary-500/50 appearance-none cursor-pointer group-hover:bg-white transition-colors',
-        withLeftIcon ? 'pl-8 pr-8' : 'pl-2 pr-6',
-        isActive
-            ? 'bg-white ring-2 ring-primary-300 text-surface-900 font-black shadow-sm'
-            : 'bg-surface-50 ring-1 ring-surface-200 text-surface-500 font-semibold'
-    );
-    const filterIconClass = (isActive: boolean) => clsx(
-        'absolute left-2.5 top-2 h-3.5 w-3.5',
-        isActive ? 'text-primary-600' : 'text-surface-400'
-    );
-    const filterChevronClass = (isActive: boolean, withLeftIcon = false) => clsx(
-        'absolute top-2.5 h-3 w-3 pointer-events-none',
-        withLeftIcon ? 'right-2.5' : 'right-2',
-        isActive ? 'text-primary-600' : 'text-surface-300'
-    );
     const activeMobileFilterCount = [
         productionStatusFilter,
         issueStateFilter,
@@ -759,92 +749,10 @@ function OrdersPage() {
 
     return (
         <motion.div
-            initial={{ opacity: 0, y: 20 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            className="space-y-6"
+            className="space-y-3"
         >
-
-
-            {/* Header */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-primary-700 to-primary-500">{t.orders.title}</h1>
-                    <p className="text-xs sm:text-sm text-surface-500 mt-1">إدارة ومتابعة جميع الطلبات والحالات</p>
-                </div>
-                {(canRecordScannerRent || canExportOrders) && (
-                    <div className="flex flex-wrap items-center gap-2">
-                        {canRecordScannerRent && (
-                            <Button variant="outline" onClick={() => setIsScannerRentOpen(true)}>
-                                إيجار السكانر
-                            </Button>
-                        )}
-                        {canExportOrders && (
-                            <div className="flex gap-2">
-                                <Button
-                                    variant="outline"
-                                    aria-label="تصدير الأوردرات إلى Excel"
-                                    onClick={() => {
-                                        const exportData = orders.map((order: Order) => {
-                                            const doctor = doctors.find(d => d.id === order.doctorId);
-                                            const supplier = suppliers.find(s => s.id === order.supplierId);
-                                            const servicesText = (order.items || []).map(i => `${i.serviceType} (${i.teethNumbers?.length || 0})`).join(' | ');
-                                            const servicesPrices = (order.items || []).map(i => `${i.price || 0}`).join(' | ');
-                                            const issueState = getEffectiveIssueState(order);
-                                            const displayStatus = getEffectiveOrderDisplayStatus(order) || 'New Case';
-                                            const isReturned = ['returned', 'doctor_rejected', 'lab_rejected', 'cancelled'].includes(issueState);
-                                            return {
-                                                'رقم الحالة': order.caseId,
-                                                'الطبيب': doctor?.name || '-',
-                                                'المريض': order.patientName,
-                                                'الخدمات (عدد)': servicesText,
-                                                'أسعار الخدمات': servicesPrices,
-                                                'إجمالي الفاتورة': order.totalPrice,
-                                                'الخصم': order.discount || 0,
-                                                'الحالة': displayStatus,
-                                                'مرتجع': isReturned ? 'نعم' : 'لا',
-                                                'المعمل': supplier?.name || 'داخلي',
-                                                'تاريخ الاستلام': order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-GB') : '-',
-                                                'تاريخ التسليم': order.deliveryDate || '-',
-                                            };
-                                        });
-                                        const headers = {
-                                            'رقم الحالة': 'رقم الحالة', 'الطبيب': 'الطبيب', 'المريض': 'المريض',
-                                            'الخدمات (عدد)': 'الخدمات (عدد)', 'أسعار الخدمات': 'أسعار الخدمات',
-                                            'إجمالي الفاتورة': 'إجمالي الفاتورة', 'الخصم': 'الخصم',
-                                            'الحالة': 'الحالة', 'مرتجع': 'مرتجع', 'المعمل': 'المعمل',
-                                            'تاريخ الاستلام': 'تاريخ الاستلام', 'تاريخ التسليم': 'تاريخ التسليم'
-                                        };
-                                        exportToExcelWithHeaders(exportData, headers, `orders_${new Date().toISOString().split('T')[0]}`);
-                                    }}
-                                    className="text-green-600 border-green-200 hover:bg-green-50"
-                                >
-                                    <FileSpreadsheet size={18} />
-                                </Button>
-                                <Button
-                                    variant="outline"
-                                    aria-label="طباعة قائمة الأوردرات"
-                                    onClick={() => {
-                                        generateOrdersListPDF(
-                                            orders.map((order: Order) => ({
-                                                caseId: order.caseId,
-                                                doctor: doctors.find(d => d.id === order.doctorId)?.name || '-',
-                                                patient: order.patientName,
-                                                status: getEffectiveOrderDisplayStatus(order) || 'New Case',
-                                                price: order.totalPrice,
-                                                date: order.deliveryDate
-                                            })),
-                                            DEFAULT_LAB_INFO
-                                        );
-                                    }}
-                                    className="text-surface-600 border-surface-200 hover:bg-surface-50"
-                                >
-                                    <Printer size={18} />
-                                </Button>
-                            </div>
-                        )}
-                    </div>
-                )}
-            </div>
 
             {/* Mobile compact toolbar */}
             <div className="sticky top-2 z-20 mb-4 lg:hidden">
@@ -860,7 +768,16 @@ function OrdersPage() {
                             </Button>
                         )}
 
-                        <div className="flex h-11 shrink-0 rounded-xl border border-surface-200 bg-surface-100 p-0.5">
+                        {canRecordScannerRent && (
+                            <button
+                                type="button"
+                                onClick={() => setIsScannerRentOpen(true)}
+                                className="h-10 shrink-0 rounded-xl border border-[#dce1e6] bg-[#f8fafc] px-2.5 text-xs font-bold text-[#1f2e3c]"
+                            >
+                                إيجار السكانر
+                            </button>
+                        )}
+                        <div className="flex h-10 shrink-0 rounded-xl border border-[#dce1e6] bg-[#eef3f7] p-0.5">
                             <button
                                 onClick={() => setViewMode('list')}
                                 aria-label="عرض القائمة"
@@ -996,238 +913,451 @@ function OrdersPage() {
                 )}
             </AnimatePresence>
 
-            {/* Desktop header & filters */}
-            {/* z-20: above the cards (a highlighted one takes z-10) and below
-                the header, so the global search results are not covered. */}
-            <div className="hidden lg:block sticky top-4 z-20 mb-6 space-y-4">
-                <Card className="p-3 border-none shadow-sm bg-white/95 backdrop-blur-md ring-1 ring-surface-950/5">
-                    <div className="flex flex-col gap-2">
-                        {/* Row 1: Search, Date, Actions, Checkbox 1 */}
-                        <div className="flex flex-col lg:flex-row gap-3 items-center">
-                            {/* Actions & Search */}
-                            <div className="flex flex-1 items-center gap-3 w-full">
-                                {/* New Order Button */}
-                                {(user?.role === 'admin' || auditedOrderEdit) && !isAccountant && (
-                                    <Button onClick={openNewOrder} className="gap-2 shadow-sm shadow-primary-500/20 bg-primary-600 hover:bg-primary-700 text-white border-0 ring-0 h-9 px-4 rounded-xl whitespace-nowrap">
-                                        <Plus size={16} />
-                                        <span className="font-bold text-sm hidden xl:inline">{t.orders.newOrder}</span>
-                                        <span className="font-bold text-sm xl:hidden">{t.common.add}</span>
-                                    </Button>
-                                )}
+            {/* Desktop Compact ORCA Toolbar */}
+            <div className="hidden lg:block z-20">
+                <div className="bg-white border border-[#dce1e6] rounded-2xl p-2.5 lg:p-3 shadow-xs space-y-2.5">
+                    {/* Row 1 */}
+                    <div className="flex items-center gap-2 flex-wrap">
+                        {(user?.role === 'admin' || auditedOrderEdit) && !isAccountant && (
+                            <button
+                                type="button"
+                                onClick={openNewOrder}
+                                className="px-3 py-1.5 rounded-xl bg-[#2a70ab] hover:bg-[#255989] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                            >
+                                <Plus size={15} />
+                                <span>أوردر جديد</span>
+                            </button>
+                        )}
+                        {canRecordScannerRent && (
+                            <button
+                                type="button"
+                                onClick={() => setIsScannerRentOpen(true)}
+                                className="px-3 py-1.5 rounded-xl border border-[#dce1e6] bg-[#f8fafc] hover:bg-[#eef3f7] text-[#1f2e3c] text-xs font-bold cursor-pointer shrink-0 transition-colors"
+                            >
+                                إيجار السكانر
+                            </button>
+                        )}
 
-                                {/* View Mode Toggle */}
-                                <div className="flex bg-surface-100 dark:bg-surface-800 p-0.5 rounded-xl border border-surface-200 dark:border-surface-700 h-9 shrink-0">
-                                    <button
-                                        onClick={() => setViewMode('list')}
-                                        className={`px-2.5 rounded-lg text-xs font-bold flex items-center justify-center transition-all ${viewMode === 'list' ? 'bg-white dark:bg-surface-700 shadow-sm text-primary-700 dark:text-primary-400' : 'text-surface-500 dark:text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-200/50 dark:hover:bg-surface-700/50'}`}
-                                        title="قائمة (List)"
-                                    >
-                                        <LayoutList size={16} />
-                                    </button>
-                                    <button
-                                        onClick={() => setViewMode('board')}
-                                        className={`px-2.5 rounded-lg text-xs font-bold flex items-center justify-center transition-all ${viewMode === 'board' ? 'bg-white dark:bg-surface-700 shadow-sm text-primary-700 dark:text-primary-400' : 'text-surface-500 dark:text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-200/50 dark:hover:bg-surface-700/50'}`}
-                                        title="لوحة (Board)"
-                                    >
-                                        <Columns size={16} />
-                                    </button>
-                                </div>
-
-                                {/* Search Input */}
-                                <div className="relative flex-1 group min-w-[200px]">
-                                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                                        <Search className="h-4 w-4 text-surface-400 group-focus-within:text-primary-500 transition-colors" />
-                                    </div>
-                                    <input
-                                        type="text"
-                                        placeholder={t.common.search}
-                                        className="block w-full pl-10 pr-16 py-2 bg-surface-50 border-none ring-1 ring-surface-200 rounded-xl text-sm focus:ring-2 focus:ring-primary-500/50 transition-all shadow-sm group-hover:ring-surface-300"
-                                        value={searchQuery}
-                                        onChange={(e) => setSearchQuery(e.target.value)}
-                                        onKeyDown={handleKeyDown}
-                                    />
-                                    <div className="absolute inset-y-0 right-0 flex items-center pr-2">
-                                        <Button size="sm" variant="ghost" className="h-7 text-xs text-surface-400 hover:text-primary-600 p-1" onClick={handleSearch}>
-                                            ENTER
-                                        </Button>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* Date Range (Moved to Top) */}
-                            <DateRangeField
-                                start={startDate}
-                                end={endDate}
-                                onChange={({ start, end }) => { setStartDate(start); setEndDate(end); }}
-                                size="sm"
-                                className="w-full flex-shrink-0 sm:w-auto"
+                        {/* Search Input */}
+                        <div className="relative flex-1 min-w-[200px]">
+                            <Search className="h-4 w-4 text-[#78a0a5] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                                type="text"
+                                placeholder="ابحث برقم الحالة، المريض، الطبيب..."
+                                className="w-full pr-9 pl-8 py-1.5 bg-[#f8fafc] border border-[#dce1e6] rounded-xl text-xs text-[#1f2e3c] focus:outline-none focus:border-[#2a70ab] focus:bg-white transition-colors"
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                onKeyDown={handleKeyDown}
                             />
-
-                            {/* Checkbox 1 (Top Left) */}
-                            <div className="hidden lg:flex items-center min-w-[110px] justify-end">
-                                <label className="flex items-center gap-1.5 cursor-pointer group select-none">
-                                    <input type="checkbox" checked={hideDelivered} onChange={(e) => setHideDelivered(e.target.checked)} className="hidden" />
-                                    <div className={`w-3.5 h-3.5 rounded border flex items-center justify-center transition-all ${hideDelivered ? 'bg-primary-600 border-primary-600' : 'border-surface-300 bg-white group-hover:border-primary-500'}`}>
-                                        {hideDelivered && <svg className="w-2.5 h-2.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M5 13l4 4L19 7"></path></svg>}
-                                    </div>
-                                    <span className={`text-[10px] uppercase font-bold tracking-wider ${hideDelivered ? 'text-primary-700' : 'text-surface-400 group-hover:text-primary-600 ml-auto'}`}>إخفاء المنتهية</span>
-                                </label>
-                            </div>
+                            {searchQuery && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSearchQuery('')}
+                                    aria-label="مسح البحث"
+                                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#1f2e3c] cursor-pointer"
+                                >
+                                    <X size={14} />
+                                </button>
+                            )}
                         </div>
 
-                        {/* Row 2: All Filters & Checkbox 2 */}
-                        <div className="flex flex-col lg:flex-row gap-2">
-                            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2 flex-1">
-                                {/* Production Status Filter (WF-4) */}
-                                <div className="col-span-1 relative group">
-                                    <select
-                                        title="Production Status Filter"
-                                        aria-label="Filter by Production Status"
-                                        value={productionStatusFilter}
-                                        onChange={(e) => setProductionStatusFilter(e.target.value)}
-                                        className={filterSelectClass(Boolean(productionStatusFilter), true)}
-                                    >
-                                        <option value="">حالة سير العمل</option>
-                                        {PRODUCTION_STATUSES.map(s => (
-                                            <option key={s} value={s}>{PRODUCTION_STATUS_LABELS_AR[s]}</option>
-                                        ))}
-                                    </select>
-                                    <Filter className={filterIconClass(Boolean(productionStatusFilter))} />
-                                    <ChevronDown className={filterChevronClass(Boolean(productionStatusFilter), true)} />
-                                </div>
+                        {/* إخفاء المنتهية (checked by default, NO count beside it) */}
+                        <label className="flex items-center gap-1.5 cursor-pointer select-none px-2 py-1 rounded-xl hover:bg-[#f8fafc]">
+                            <input
+                                type="checkbox"
+                                checked={hideDelivered}
+                                onChange={(e) => setHideDelivered(e.target.checked)}
+                                className="h-3.5 w-3.5 rounded accent-[#2a70ab]"
+                            />
+                            <span className={`text-xs font-bold ${hideDelivered ? 'text-[#2a70ab]' : 'text-[#42565a]'}`}>
+                                إخفاء المنتهية
+                            </span>
+                        </label>
 
-                                {/* Issue State Filter (WF-4) */}
-                                <div className="col-span-1 relative group">
-                                    <select
-                                        title="Issue State Filter"
-                                        aria-label="Filter by Issue State"
-                                        value={issueStateFilter}
-                                        onChange={(e) => setIssueStateFilter(e.target.value)}
-                                        className={filterSelectClass(Boolean(issueStateFilter), true)}
-                                    >
-                                        <option value="">حالة المشكلة</option>
-                                        {ACTIVE_ISSUE_STATES.filter(s => s !== 'none').map(s => (
-                                            <option key={s} value={s}>{ISSUE_STATE_LABELS_AR[s]}</option>
-                                        ))}
-                                    </select>
-                                    <Filter className={filterIconClass(Boolean(issueStateFilter))} />
-                                    <ChevronDown className={filterChevronClass(Boolean(issueStateFilter), true)} />
-                                </div>
+                        {/* عرض المؤرشفة */}
+                        <label className="flex items-center gap-1.5 cursor-pointer select-none px-2 py-1 rounded-xl hover:bg-[#f8fafc]">
+                            <input
+                                type="checkbox"
+                                checked={showArchived}
+                                onChange={(e) => setShowArchived(e.target.checked)}
+                                className="h-3.5 w-3.5 rounded accent-amber-500"
+                            />
+                            <span className={`text-xs font-bold ${showArchived ? 'text-amber-700' : 'text-[#42565a]'}`}>
+                                عرض المؤرشفة
+                            </span>
+                        </label>
 
-                                {canFilterByDoctorAndSupplier && (
-                                    <>
-                                        {/* Doctor */}
-                                        <div className="col-span-1 relative group">
-                                            <select
-                                                title="Doctor Filter"
-                                                aria-label="Filter by Doctor"
-                                                value={doctorFilter}
-                                                onChange={(e) => setDoctorFilter(e.target.value)}
-                                                className={filterSelectClass(Boolean(doctorFilter), true)}
-                                            >
-                                                <option value="">كل الأطباء</option>
-                                                {doctors.map(doc => <option key={doc.id} value={doc.id}>{doc.name}</option>)}
-                                            </select>
-                                            <UserIcon className={filterIconClass(Boolean(doctorFilter))} />
-                                            <ChevronDown className={filterChevronClass(Boolean(doctorFilter), true)} />
-                                        </div>
+                        {/* فلاتر متقدمة */}
+                        {(() => {
+                            const advCount = [
+                                Boolean(startDate || endDate),
+                                Boolean(productionStatusFilter),
+                                Boolean(issueStateFilter),
+                                Boolean(doctorFilter),
+                                Boolean(supplierFilter),
+                                Boolean(designerFilter),
+                                Boolean(representativeFilter),
+                            ].filter(Boolean).length;
+                            return (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowAdvancedFilters(v => !v)}
+                                    className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
+                                        showAdvancedFilters || advCount > 0
+                                            ? 'bg-[#eef3f7] border-[#2a70ab] text-[#2a70ab]'
+                                            : 'bg-white border-[#dce1e6] text-[#42565a] hover:text-[#1f2e3c]'
+                                    }`}
+                                >
+                                    <Filter size={13} />
+                                    <span>فلاتر متقدمة</span>
+                                    {advCount > 0 && (
+                                        <span className="px-1.5 py-0.2 rounded-full bg-[#2a70ab] text-white text-[10px] font-mono">
+                                            {advCount}
+                                        </span>
+                                    )}
+                                </button>
+                            );
+                        })()}
 
-                                        {/* Supplier */}
-                                        <div className="col-span-1 relative group">
-                                            <select
-                                                title="Supplier Filter"
-                                                aria-label="Filter by Supplier"
-                                                value={supplierFilter}
-                                                onChange={(e) => setSupplierFilter(e.target.value)}
-                                                className={filterSelectClass(Boolean(supplierFilter))}
-                                            >
-                                                <option value="">كل المعامل</option>
-                                                <option value="internal">{t.orders.internalLab}</option>
-                                                {suppliers.map(sup => <option key={sup.id} value={sup.id}>{sup.name}</option>)}
-                                            </select>
-                                            <ChevronDown className={filterChevronClass(Boolean(supplierFilter))} />
-                                        </div>
-
-                                        {/* Designer */}
-                                        <div className="col-span-1 relative group">
-                                            <select
-                                                title="Designer Filter"
-                                                aria-label="Filter by Designer"
-                                                value={designerFilter}
-                                                onChange={(e) => setDesignerFilter(e.target.value)}
-                                                className={filterSelectClass(Boolean(designerFilter))}
-                                            >
-                                                <option value="">كل المصممين</option>
-                                                {users.filter(u => isDesignerUser(u)).map(des => <option key={des.id} value={des.id}>{des.name}</option>)}
-                                            </select>
-                                            <ChevronDown className={filterChevronClass(Boolean(designerFilter))} />
-                                        </div>
-
-                                        {/* Representative */}
-                                        <div className="col-span-1 relative group">
-                                            <select
-                                                title="Representative Filter"
-                                                aria-label="Filter by Representative"
-                                                value={representativeFilter}
-                                                onChange={(e) => setRepresentativeFilter(e.target.value)}
-                                                className={filterSelectClass(Boolean(representativeFilter))}
-                                            >
-                                                <option value="">كل المناديب</option>
-                                                {users.filter(u => canBeOrderRepresentative(u)).map(rep => <option key={rep.id} value={rep.id}>{rep.name}</option>)}
-                                            </select>
-                                            <ChevronDown className={filterChevronClass(Boolean(representativeFilter))} />
-                                        </div>
-                                    </>
-                                )}
+                        {/* Compact Export Icons */}
+                        {canExportOrders && (
+                            <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                    type="button"
+                                    title="تصدير Excel"
+                                    aria-label="تصدير الأوردرات إلى Excel"
+                                    onClick={() => {
+                                        const exportData = orders.map((order: Order) => {
+                                            const doctor = doctors.find(d => d.id === order.doctorId);
+                                            const supplier = suppliers.find(s => s.id === order.supplierId);
+                                            const servicesText = (order.items || []).map(i => `${i.serviceType} (${i.teethNumbers?.length || 0})`).join(' | ');
+                                            const servicesPrices = (order.items || []).map(i => `${i.price || 0}`).join(' | ');
+                                            const issueState = getEffectiveIssueState(order);
+                                            const displayStatus = getEffectiveOrderDisplayStatus(order) || 'New Case';
+                                            const isReturned = ['returned', 'doctor_rejected', 'lab_rejected', 'cancelled'].includes(issueState);
+                                            return {
+                                                'رقم الحالة': order.caseId,
+                                                'الطبيب': doctor?.name || '-',
+                                                'المريض': order.patientName,
+                                                'الخدمات (عدد)': servicesText,
+                                                'أسعار الخدمات': servicesPrices,
+                                                'إجمالي الفاتورة': order.totalPrice,
+                                                'الخصم': order.discount || 0,
+                                                'الحالة': displayStatus,
+                                                'مرتجع': isReturned ? 'نعم' : 'لا',
+                                                'المعمل': supplier?.name || 'داخلي',
+                                                'تاريخ الاستلام': order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-GB') : '-',
+                                                'تاريخ التسليم': order.deliveryDate || '-',
+                                            };
+                                        });
+                                        const headers = {
+                                            'رقم الحالة': 'رقم الحالة', 'الطبيب': 'الطبيب', 'المريض': 'المريض',
+                                            'الخدمات (عدد)': 'الخدمات (عدد)', 'أسعار الخدمات': 'أسعار الخدمات',
+                                            'إجمالي الفاتورة': 'إجمالي الفاتورة', 'الخصم': 'الخصم',
+                                            'الحالة': 'الحالة', 'مرتجع': 'مرتجع', 'المعمل': 'المعمل',
+                                            'تاريخ الاستلام': 'تاريخ الاستلام', 'تاريخ التسليم': 'تاريخ التسليم'
+                                        };
+                                        exportToExcelWithHeaders(exportData, headers, `orders_${new Date().toISOString().split('T')[0]}`);
+                                    }}
+                                    className="p-1.5 rounded-xl border border-[#dce1e6] bg-white hover:bg-emerald-50 text-emerald-700 cursor-pointer"
+                                >
+                                    <FileSpreadsheet size={16} />
+                                </button>
+                                <button
+                                    type="button"
+                                    title="طباعة قائمة الأوردرات"
+                                    aria-label="طباعة قائمة الأوردرات"
+                                    onClick={() => {
+                                        generateOrdersListPDF(
+                                            orders.map((order: Order) => ({
+                                                caseId: order.caseId,
+                                                doctor: doctors.find(d => d.id === order.doctorId)?.name || '-',
+                                                patient: order.patientName,
+                                                status: getEffectiveOrderDisplayStatus(order) || 'New Case',
+                                                price: order.totalPrice,
+                                                date: order.deliveryDate
+                                            })),
+                                            DEFAULT_LAB_INFO
+                                        );
+                                    }}
+                                    className="p-1.5 rounded-xl border border-[#dce1e6] bg-white hover:bg-slate-50 text-[#42565a] cursor-pointer"
+                                >
+                                    <Printer size={16} />
+                                </button>
                             </div>
+                        )}
 
-                            {/* Checkbox 2 (Bottom Left) */}
-                            <div className="hidden lg:flex items-center min-w-[110px] justify-end">
-                                <label className="flex items-center gap-1.5 cursor-pointer group select-none">
-                                    <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} className="hidden" />
-                                    <div className={`w-3.5 h-3.5 rounded border flex items-center justify-center transition-all ${showArchived ? 'bg-amber-500 border-amber-500' : 'border-surface-300 bg-white group-hover:border-amber-500'}`}>
-                                        {showArchived && <svg className="w-2.5 h-2.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M5 13l4 4L19 7"></path></svg>}
-                                    </div>
-                                    <span className={`text-[10px] uppercase font-bold tracking-wider ${showArchived ? 'text-amber-700' : 'text-surface-400 group-hover:text-amber-600 ml-auto'}`}>عرض المؤرشفة</span>
-                                </label>
-                            </div>
-
-                            {/* Mobile Checkboxes (Visible only on small screens) */}
-                            <div className="flex lg:hidden gap-4 mt-2">
-                                <label className="flex items-center gap-2 text-xs">
-                                    <input type="checkbox" checked={hideDelivered} onChange={(e) => setHideDelivered(e.target.checked)} />
-                                    إخفاء المنتهية
-                                </label>
-                                <label className="flex items-center gap-2 text-xs">
-                                    <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
-                                    عرض المؤرشفة
-                                </label>
-                            </div>
+                        {/* View Mode Toggle */}
+                        <div className="flex bg-[#eef3f7] p-0.5 rounded-xl border border-[#dce1e6] shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => setViewMode('list')}
+                                className={`p-1.5 rounded-lg cursor-pointer transition-all ${viewMode === 'list' ? 'bg-white shadow-xs text-[#2a70ab]' : 'text-[#42565a] hover:text-[#1f2e3c]'}`}
+                                title="قائمة (List)"
+                            >
+                                <LayoutList size={15} />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setViewMode('board')}
+                                className={`p-1.5 rounded-lg cursor-pointer transition-all ${viewMode === 'board' ? 'bg-white shadow-xs text-[#2a70ab]' : 'text-[#42565a] hover:text-[#1f2e3c]'}`}
+                                title="لوحة (Board)"
+                            >
+                                <Columns size={15} />
+                            </button>
                         </div>
                     </div>
-                </Card>
+
+                    {/* Collapsible Advanced Filters Panel */}
+                    {showAdvancedFilters && (
+                        <div className="pt-2 border-t border-[#dce1e6] grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-2 items-center text-xs">
+                            <div className="col-span-2">
+                                <DateRangeField
+                                    start={startDate}
+                                    end={endDate}
+                                    onChange={({ start, end }) => { setStartDate(start); setEndDate(end); }}
+                                    size="sm"
+                                    className="w-full"
+                                />
+                            </div>
+                            <select
+                                aria-label="حالة سير العمل"
+                                value={productionStatusFilter}
+                                onChange={(e) => setProductionStatusFilter(e.target.value)}
+                                className="rounded-xl border border-[#dce1e6] bg-[#f8fafc] px-2.5 py-1.5 text-xs font-semibold text-[#1f2e3c]"
+                            >
+                                <option value="">حالة سير العمل</option>
+                                {PRODUCTION_STATUSES.map(s => (
+                                    <option key={s} value={s}>{PRODUCTION_STATUS_LABELS_AR[s]}</option>
+                                ))}
+                            </select>
+                            <select
+                                aria-label="حالة المشكلة"
+                                value={issueStateFilter}
+                                onChange={(e) => setIssueStateFilter(e.target.value)}
+                                className="rounded-xl border border-[#dce1e6] bg-[#f8fafc] px-2.5 py-1.5 text-xs font-semibold text-[#1f2e3c]"
+                            >
+                                <option value="">حالة المشكلة</option>
+                                {ACTIVE_ISSUE_STATES.filter(s => s !== 'none').map(s => (
+                                    <option key={s} value={s}>{ISSUE_STATE_LABELS_AR[s]}</option>
+                                ))}
+                            </select>
+                            {canFilterByDoctorAndSupplier && (
+                                <>
+                                    <select
+                                        aria-label="الطبيب"
+                                        value={doctorFilter}
+                                        onChange={(e) => setDoctorFilter(e.target.value)}
+                                        className="rounded-xl border border-[#dce1e6] bg-[#f8fafc] px-2.5 py-1.5 text-xs font-semibold text-[#1f2e3c]"
+                                    >
+                                        <option value="">كل الأطباء</option>
+                                        {doctors.map(doc => <option key={doc.id} value={doc.id}>{doc.name}</option>)}
+                                    </select>
+                                    <select
+                                        aria-label="المعمل"
+                                        value={supplierFilter}
+                                        onChange={(e) => setSupplierFilter(e.target.value)}
+                                        className="rounded-xl border border-[#dce1e6] bg-[#f8fafc] px-2.5 py-1.5 text-xs font-semibold text-[#1f2e3c]"
+                                    >
+                                        <option value="">كل المعامل</option>
+                                        <option value="internal">{t.orders.internalLab}</option>
+                                        {suppliers.map(sup => <option key={sup.id} value={sup.id}>{sup.name}</option>)}
+                                    </select>
+                                    <div className="flex items-center gap-1.5">
+                                        <select
+                                            aria-label="المصمم"
+                                            value={designerFilter}
+                                            onChange={(e) => setDesignerFilter(e.target.value)}
+                                            className="flex-1 min-w-0 rounded-xl border border-[#dce1e6] bg-[#f8fafc] px-2 py-1.5 text-xs font-semibold text-[#1f2e3c]"
+                                        >
+                                            <option value="">كل المصممين</option>
+                                            {users.filter(u => isDesignerUser(u)).map(des => <option key={des.id} value={des.id}>{des.name}</option>)}
+                                        </select>
+                                        <select
+                                            aria-label="المندوب"
+                                            value={representativeFilter}
+                                            onChange={(e) => setRepresentativeFilter(e.target.value)}
+                                            className="flex-1 min-w-0 rounded-xl border border-[#dce1e6] bg-[#f8fafc] px-2 py-1.5 text-xs font-semibold text-[#1f2e3c]"
+                                        >
+                                            <option value="">كل المناديب</option>
+                                            {users.filter(u => canBeOrderRepresentative(u)).map(rep => <option key={rep.id} value={rep.id}>{rep.name}</option>)}
+                                        </select>
+                                        <button
+                                            type="button"
+                                            onClick={resetMobileFilters}
+                                            className="px-2.5 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-[#1f2e3c] font-bold cursor-pointer shrink-0"
+                                        >
+                                            ضبط
+                                        </button>
+                                    </div>
+                                </>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Quick Status Pills Strip */}
+                    <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide pt-0.5">
+                        {[
+                            { key: 'all', label: 'الكل', active: !productionStatusFilter && !issueStateFilter, onClick: () => { setProductionStatusFilter(''); setIssueStateFilter(''); } },
+                            { key: 'designing', label: 'قيد التصميم', active: productionStatusFilter === 'designing', onClick: () => { setIssueStateFilter(''); setProductionStatusFilter('designing'); } },
+                            { key: 'in_production', label: 'قيد التنفيذ', active: productionStatusFilter === 'in_production', onClick: () => { setIssueStateFilter(''); setProductionStatusFilter('in_production'); } },
+                            { key: 'waiting_doctor', label: 'بانتظار الطبيب', active: productionStatusFilter === 'waiting_doctor', onClick: () => { setIssueStateFilter(''); setProductionStatusFilter('waiting_doctor'); } },
+                            { key: 'final_ready', label: 'جاهز نهائي', active: productionStatusFilter === 'final_ready', onClick: () => { setIssueStateFilter(''); setProductionStatusFilter('final_ready'); } },
+                            { key: 'final_delivered', label: 'تم التسليم', active: productionStatusFilter === 'final_delivered', onClick: () => { setIssueStateFilter(''); setProductionStatusFilter('final_delivered'); setHideDelivered(false); } },
+                            { key: 'returned', label: 'مشاكل', active: issueStateFilter === 'returned', onClick: () => { setProductionStatusFilter(''); setIssueStateFilter('returned'); } },
+                        ].map(pill => (
+                            <button
+                                key={pill.key}
+                                type="button"
+                                onClick={pill.onClick}
+                                className={`shrink-0 px-2.5 py-1 rounded-full text-[11.5px] font-bold transition cursor-pointer ${
+                                    pill.active
+                                        ? 'bg-[#1f2e3c] text-white'
+                                        : 'bg-[#eef3f7] text-[#42565a] hover:bg-[#dce1e6]'
+                                }`}
+                            >
+                                {pill.label}
+                            </button>
+                        ))}
+                    </div>
+                </div>
             </div>
 
             {/* Order Content based on View Mode */}
-            {viewMode === 'list' ? (
-                <OrderList
-                    orders={orders}
-                    onStatusChange={handleStatusUpdate}
-                    userRole={user?.role}
-                    onEdit={openOrderEdit}
-                    onAddNote={openAddNote}
-                    onDoctorChat={canChatWithDoctors ? order => openAddNote(order, true) : undefined}
-                    doctorChatCounts={doctorChatCounts}
-                    onDelete={handleDeleteOrder}
-                    onUpdateDesignUrl={openDesignLinkModal}
-                    highlightedOrderId={highlightedOrderId}
-                    onAccept={openAcceptOrder}
-                    onRedo={(order) => setRedoOrder(order)}
-                    onExportInvoice={handleExportInvoice}
-                    currentUser={user || undefined}
-                    activeStages={activeStages}
-                />
-            ) : (
+            {viewMode === 'list' ? (() => {
+                const activeSelectedOrder =
+                    orders.find(o => o.id === (highlightedOrderId || selectedOrderId)) || orders[0] || null;
+                const relatedOrders = activeSelectedOrder
+                    ? orders.filter(
+                        o =>
+                            o.id !== activeSelectedOrder.id &&
+                            (o.originalOrderId === activeSelectedOrder.id || o.id === activeSelectedOrder.originalOrderId)
+                    )
+                    : [];
+
+                if (mobileShowDetail && activeSelectedOrder) {
+                    return (
+                        <div className="lg:hidden h-[calc(100dvh-5rem)] flex flex-col">
+                            <OrderInspector
+                                order={activeSelectedOrder}
+                                filteredOrders={orders}
+                                doctors={doctors}
+                                suppliers={suppliers}
+                                users={users}
+                                userRole={user?.role}
+                                unreadChatCount={doctorChatCounts[activeSelectedOrder.id] || 0}
+                                relatedOrders={relatedOrders}
+                                onSelectOrder={(id) => setSelectedOrderId(id)}
+                                onMobileBack={() => setMobileShowDetail(false)}
+                                onEdit={openOrderEdit}
+                                onDelete={handleDeleteOrder}
+                                onExportInvoice={handleExportInvoice}
+                                onStatusChange={handleStatusUpdate}
+                                onRedo={(order) => setRedoOrder(order)}
+                                onOpenDesignLink={openDesignLinkModal}
+                                onOpenAccept={openAcceptOrder}
+                                onAddComment={async (orderId, text) => {
+                                    await db.updateOrder(orderId, {
+                                        comments: [
+                                            ...(activeSelectedOrder.comments || []),
+                                            { id: crypto.randomUUID(), text, userId: user?.id || '', userName: user?.name || '', createdAt: new Date().toISOString() },
+                                        ],
+                                    });
+                                    await refreshOrders(currentPage);
+                                }}
+                            />
+                        </div>
+                    );
+                }
+
+                return (
+                    <div className="flex flex-col lg:flex-row gap-4 lg:h-[calc(100vh-10.25rem)] lg:min-h-[520px]">
+                        <div className="w-full lg:w-[400px] xl:w-[430px] shrink-0 lg:overflow-y-auto lg:pl-3 space-y-2.5">
+                            <div className="hidden lg:flex items-center justify-between px-1 pb-1 text-xs text-[#42565a]">
+                                <span className="font-bold">القائمة ({orders.length})</span>
+                                <div className="flex items-center gap-1 bg-white border border-[#dce1e6] rounded-lg p-0.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => setListDensity('comfortable')}
+                                        className={`px-2 py-0.5 rounded-md font-bold cursor-pointer ${listDensity === 'comfortable' ? 'bg-[#2a70ab] text-white' : 'text-[#42565a]'}`}
+                                    >
+                                        مريح
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setListDensity('compact')}
+                                        className={`px-2 py-0.5 rounded-md font-bold cursor-pointer ${listDensity === 'compact' ? 'bg-[#2a70ab] text-white' : 'text-[#42565a]'}`}
+                                    >
+                                        مكثف
+                                    </button>
+                                </div>
+                            </div>
+                            {orders.length === 0 ? (
+                                <div className="p-8 text-center bg-white rounded-2xl border border-[#dce1e6] text-xs text-[#78a0a5]">
+                                    لا توجد أوردرات مطابقة للفلاتر الحالية
+                                </div>
+                            ) : (
+                                orders.map(order => (
+                                    <OrderMasterListItem
+                                        key={order.id}
+                                        order={order}
+                                        doctors={doctors}
+                                        suppliers={suppliers}
+                                        users={users}
+                                        isSelected={activeSelectedOrder?.id === order.id}
+                                        density={listDensity}
+                                        isAdmin={user?.role === 'admin'}
+                                        hideFinancials={hideFinancials}
+                                        unreadChatCount={doctorChatCounts[order.id] || 0}
+                                        userRole={user?.role}
+                                        onSelect={selected => {
+                                            setSelectedOrderId(selected.id);
+                                            if (window.innerWidth < 1024) {
+                                                setMobileShowDetail(true);
+                                            }
+                                        }}
+                                        onQuickForward={(ord) => {
+                                            setSelectedOrderId(ord.id);
+                                            setMobileShowDetail(true);
+                                        }}
+                                    />
+                                ))
+                            )}
+                        </div>
+                        <div className="hidden lg:flex flex-1 min-w-0 h-full">
+                            <OrderInspector
+                                order={activeSelectedOrder}
+                                filteredOrders={orders}
+                                doctors={doctors}
+                                suppliers={suppliers}
+                                users={users}
+                                userRole={user?.role}
+                                unreadChatCount={activeSelectedOrder ? (doctorChatCounts[activeSelectedOrder.id] || 0) : 0}
+                                relatedOrders={relatedOrders}
+                                onSelectOrder={(id) => setSelectedOrderId(id)}
+                                onEdit={openOrderEdit}
+                                onDelete={handleDeleteOrder}
+                                onExportInvoice={handleExportInvoice}
+                                onStatusChange={handleStatusUpdate}
+                                onRedo={(order) => setRedoOrder(order)}
+                                onOpenDesignLink={openDesignLinkModal}
+                                onOpenAccept={openAcceptOrder}
+                                hideFinancials={hideFinancials}
+                                onToggleHideFinancials={() => setHideFinancials(v => !v)}
+                                onAddComment={async (orderId, text) => {
+                                    await db.updateOrder(orderId, {
+                                        comments: [
+                                            ...(activeSelectedOrder.comments || []),
+                                            { id: crypto.randomUUID(), text, userId: user?.id || '', userName: user?.name || '', createdAt: new Date().toISOString() },
+                                        ],
+                                    });
+                                    await refreshOrders(currentPage);
+                                }}
+                            />
+                        </div>
+                    </div>
+                );
+            })() : (
                 <OrderBoard
                     orders={orders}
                     onStatusChange={handleStatusUpdate}
