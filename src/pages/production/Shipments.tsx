@@ -562,40 +562,40 @@ export const Shipments: React.FC = () => {
       {/* Tabs & Filters */}
       {(focusedOrderId || focusedAttemptId) && <button type="button" onClick={() => setParams({})}
         className="text-sm font-semibold text-[#2a70ab]">عرض كل الشحنات والحالات</button>}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-3">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 border-b border-[#dce1e6] pb-3">
+        <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide">
           <button
             onClick={() => setActiveTab('ready')}
-            className={`px-4 py-2 rounded-xl text-sm font-medium transition ${
+            className={`shrink-0 px-4 py-2 rounded-xl text-sm font-medium transition ${
               activeTab === 'ready'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                ? 'bg-[#1f2e3c] text-white shadow-sm'
+                : 'text-[#42565a] hover:bg-[#eef3f7]'
             }`}
           >
             جاهز لتجهيز الشحن ({readyForPacking.length} حالة)
           </button>
           <button
             onClick={() => setActiveTab('active')}
-            className={`px-4 py-2 rounded-xl text-sm font-medium transition ${
+            className={`shrink-0 px-4 py-2 rounded-xl text-sm font-medium transition ${
               activeTab === 'active'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                ? 'bg-[#1f2e3c] text-white shadow-sm'
+                : 'text-[#42565a] hover:bg-[#eef3f7]'
             }`}
           >
             الشحنات النشطة ({shipmentCaseCount(activeShipments)} حالة)
           </button>
           <button
             onClick={() => setActiveTab('delivered')}
-            className={`px-4 py-2 rounded-xl text-sm font-medium transition ${
+            className={`shrink-0 px-4 py-2 rounded-xl text-sm font-medium transition ${
               activeTab === 'delivered'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                ? 'bg-[#1f2e3c] text-white shadow-sm'
+                : 'text-[#42565a] hover:bg-[#eef3f7]'
             }`}
           >
             سجل التسليمات ({shipmentCaseCount(deliveredShipments)} حالة)
           </button>
           <button type="button" onClick={() => setActiveTab('attempts')}
-            className={`rounded-xl px-4 py-2 text-sm font-medium ${activeTab === 'attempts' ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-slate-300'}`}>
+            className={`shrink-0 rounded-xl px-4 py-2 text-sm font-medium ${activeTab === 'attempts' ? 'bg-[#1f2e3c] text-white' : 'text-[#42565a] hover:bg-[#eef3f7]'}`}>
             المحاولات المقفولة ({closedAttempts.length})
           </button>
         </div>

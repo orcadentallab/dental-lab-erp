@@ -1056,163 +1056,229 @@ export default function DashboardNew() {
             {/* ALERT SECTIONS */}
             <div className="space-y-6">
 
-                {/* 1. URGENT / ATTENTION (Red/Orange) */}
-                {(rejectedOrders.length > 0 || returnedOrders.length > 0 || needsAttentionOrders.length > 0 || doctorRequests.length > 0 || designerFeedbackOrders.length > 0) && (
-                    <div>
-                        <h3 className="text-sm font-bold text-gray-500 mb-3 flex items-center gap-2">
-                            <AlertTriangle size={16} />
-                            {t.dashboard.importantAlerts}
-                        </h3>
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                            {doctorRequests.length > 0 && (
-                                <AlertCard
-                                    title="طلبات دكاترة جديدة"
-                                    count={doctorRequests.length}
-                                    icon={UserPlus}
-                                    colorClass="emerald"
-                                    useModal
-                                    onExpand={() => setActiveModal('doctor-requests')}
-                                />
-                            )}
-                            {rejectedOrders.length > 0 && (
-                                <AlertCard
-                                    title="حالات مرتجعة"
-                                    count={rejectedOrders.length}
-                                    icon={AlertTriangle}
-                                    colorClass="red"
-                                    breakdown={rejectedBreakdownItems}
-                                    useModal
-                                    onExpand={() => setActiveModal('rejected-doctor')}
-                                />
-                            )}
-                            {/* Returned orders — active, need rework */}
-                            {returnedOrders.length > 0 && (
-                                <AlertCard
-                                    title="مرتجع للتعديل"
-                                    count={returnedOrders.length}
-                                    icon={Clock}
-                                    colorClass="yellow"
-                                    useModal
-                                    onExpand={() => setActiveModal('returned')}
-                                />
-                            )}
-                            {labRejections.length > 0 && (
-                                <AlertCard
-                                    title="مرفوض (معمل)"
-                                    count={labRejections.length}
-                                    icon={AlertTriangle}
-                                    colorClass="red"
-                                    useModal
-                                    onExpand={() => setActiveModal('rejected-lab')}
-                                />
-                            )}
-                            {needsAttentionOrders.length > 0 && (
-                                <AlertCard
-                                    title={t.dashboard.needsAttention}
-                                    count={needsAttentionOrders.length}
-                                    icon={AlertTriangle}
-                                    colorClass="yellow"
-                                    useModal
-                                    onExpand={() => setActiveModal('needs-attention')}
-                                />
-                            )}
-                            {designerFeedbackOrders.length > 0 && (
-                                <AlertCard
-                                    title="ملاحظات المصممين"
-                                    count={designerFeedbackOrders.length}
-                                    icon={AlertTriangle}
-                                    colorClass="yellow"
-                                    useModal
-                                    onExpand={() => setActiveModal('designer-feedback')}
-                                />
-                            )}
-                        </div>
-                    </div>
-                )}
+                {/* 1. URGENT / ATTENTION */}
+                {(() => {
+                    const urgentItems = [
+                        doctorRequests.length > 0 && {
+                            key: 'doctor-requests',
+                            title: 'طلبات دكاترة جديدة',
+                            count: doctorRequests.length,
+                            icon: UserPlus,
+                            cardCls: 'border-emerald-500/25 hover:border-emerald-500/50',
+                            iconCls: 'bg-emerald-500/15 text-emerald-600',
+                            badgeCls: 'bg-emerald-600 text-white',
+                            modal: 'doctor-requests',
+                        },
+                        rejectedOrders.length > 0 && {
+                            key: 'rejected-doctor',
+                            title: 'حالات مرتجعة',
+                            count: rejectedOrders.length,
+                            icon: AlertTriangle,
+                            cardCls: 'border-red-500/25 hover:border-red-500/50',
+                            iconCls: 'bg-red-500/15 text-red-600',
+                            badgeCls: 'bg-red-600 text-white',
+                            breakdown: rejectedBreakdownItems,
+                            modal: 'rejected-doctor',
+                        },
+                        returnedOrders.length > 0 && {
+                            key: 'returned',
+                            title: 'مرتجع للتعديل',
+                            count: returnedOrders.length,
+                            icon: Clock,
+                            cardCls: 'border-amber-500/25 hover:border-amber-500/50',
+                            iconCls: 'bg-amber-500/15 text-amber-600',
+                            badgeCls: 'bg-amber-600 text-white',
+                            modal: 'returned',
+                        },
+                        labRejections.length > 0 && {
+                            key: 'rejected-lab',
+                            title: 'مرفوض (معمل)',
+                            count: labRejections.length,
+                            icon: AlertTriangle,
+                            cardCls: 'border-red-500/25 hover:border-red-500/50',
+                            iconCls: 'bg-red-500/15 text-red-600',
+                            badgeCls: 'bg-red-600 text-white',
+                            modal: 'rejected-lab',
+                        },
+                        needsAttentionOrders.length > 0 && {
+                            key: 'needs-attention',
+                            title: t.dashboard.needsAttention,
+                            count: needsAttentionOrders.length,
+                            icon: AlertTriangle,
+                            cardCls: 'border-amber-500/25 hover:border-amber-500/50',
+                            iconCls: 'bg-amber-500/15 text-amber-600',
+                            badgeCls: 'bg-amber-600 text-white',
+                            modal: 'needs-attention',
+                        },
+                        designerFeedbackOrders.length > 0 && {
+                            key: 'designer-feedback',
+                            title: 'ملاحظات المصممين',
+                            count: designerFeedbackOrders.length,
+                            icon: MessageSquare,
+                            cardCls: 'border-amber-500/25 hover:border-amber-500/50',
+                            iconCls: 'bg-amber-500/15 text-amber-600',
+                            badgeCls: 'bg-amber-600 text-white',
+                            modal: 'designer-feedback',
+                        },
+                    ].filter((item): item is Exclude<typeof item, false> => Boolean(item));
 
-                {/* 2. WORKFLOW / TRACKING (Blue/teal) */}
-                {(unassignedLabOrders.length > 0 || pendingApprovalOrders.length > 0 || designPhaseOrders.length > 0 || tryInOrders.length > 0) && (
-                    <div>
-                        <h3 className="text-sm font-bold text-gray-500 mb-3 flex items-center gap-2">
-                            <Clock size={16} />
-                            {t.dashboard.workflowTracking}
-                        </h3>
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                            {unassignedLabOrders.length > 0 && (
-                                <AlertCard
-                                    title={t.dashboard.unassignedLab}
-                                    count={unassignedLabOrders.length}
-                                    icon={HelpCircle}
-                                    colorClass="yellow"
-                                    useModal
-                                    onExpand={() => setActiveModal('unassigned-lab')}
-                                />
-                            )}
-                            {pendingApprovalOrders.length > 0 && (
-                                <AlertCard
-                                    title={t.dashboard.pendingApproval}
-                                    count={pendingApprovalOrders.length}
-                                    icon={UserCheck}
-                                    colorClass="emerald"
-                                    useModal
-                                    onExpand={() => setActiveModal('pending')}
-                                />
-                            )}
-                            {designPhaseOrders.length > 0 && (
-                                <AlertCard
-                                    title={t.dashboard.designPhase}
-                                    count={designPhaseOrders.length}
-                                    icon={Package}
-                                    colorClass="blue"
-                                    useModal
-                                    onExpand={() => setActiveModal('design')}
-                                />
-                            )}
-                            {tryInOrders.length > 0 && (
-                                <AlertCard
-                                    title={t.dashboard.tryInWaiting}
-                                    count={tryInOrders.length}
-                                    icon={Clock}
-                                    colorClass="yellow"
-                                    useModal
-                                    onExpand={() => setActiveModal('tryin')}
-                                />
-                            )}
-                        </div>
-                    </div>
-                )}
+                    if (urgentItems.length === 0) return null;
+                    const urgentTotal = urgentItems.reduce((sum, i) => sum + i.count, 0);
 
-                {/* 3. COMMENTS & EDITS ALERT (Blue/Orange) */}
-                {((canViewCommentAlerts && unresolvedCommentItems.length > 0) ||
-                  (user?.role === 'admin' && (pendingProposals.length > 0 || unreviewedAppliedEdits.length > 0))) && (
-                    <div>
-                        <h3 className="text-sm font-bold text-gray-500 mb-3 flex items-center gap-2">
-                            <MessageSquare size={16} />
-                            تعليقات وتعديلات تحتاج مراجعة
-                        </h3>
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                            {canViewCommentAlerts && (unresolvedCommentItems.length > 0 || unreviewedAppliedEdits.length > 0) && (
-                                <AlertCard
-                                    title="التعليقات وسجل التعديلات"
-                                    count={unresolvedCommentItems.length + unreviewedAppliedEdits.length}
-                                    icon={MessageSquare}
-                                    colorClass="blue"
-                                    useModal
-                                    onExpand={() => setActiveModal('review-center')}
-                                />
-                            )}
+                    return (
+                        <section className="space-y-2.5">
+                            <div className="flex items-center gap-2">
+                                <h2 className="text-sm font-bold text-[#1f2e3c] flex items-center gap-2">
+                                    <AlertTriangle size={16} className="text-red-600" />
+                                    <span>{t.dashboard.importantAlerts}</span>
+                                </h2>
+                                <span className="px-2 py-0.5 rounded-full text-xs font-bold font-mono bg-red-500/10 text-red-600">
+                                    {urgentTotal}
+                                </span>
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                                {urgentItems.map(c => {
+                                    const Icon = c.icon;
+                                    return (
+                                        <button
+                                            key={c.key}
+                                            type="button"
+                                            onClick={() => setActiveModal(c.modal)}
+                                            className={`flex items-center justify-between gap-2 p-3 rounded-xl border bg-white ${c.cardCls} text-right cursor-pointer hover:shadow-xs transition-shadow`}
+                                        >
+                                            <div className="flex items-center gap-2 min-w-0">
+                                                <span className={`h-8 w-8 rounded-lg ${c.iconCls} flex items-center justify-center shrink-0`}>
+                                                    <Icon size={16} />
+                                                </span>
+                                                <span className="text-xs font-bold text-[#1f2e3c] truncate">{c.title}</span>
+                                            </div>
+                                            <div className="flex items-center flex-wrap justify-end gap-1 shrink-0">
+                                                {c.breakdown?.map(b => (
+                                                    <span key={b.label} className="px-1.5 py-0.5 rounded-full text-[11px] bg-white border border-[#dce1e6] text-[#42565a]">
+                                                        {b.label}: {b.count}
+                                                    </span>
+                                                ))}
+                                                <span className={`px-2 py-0.5 rounded-full text-xs font-bold font-mono ${c.badgeCls}`}>
+                                                    {c.count}
+                                                </span>
+                                            </div>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </section>
+                    );
+                })()}
+
+                {/* 2. WORKFLOW / TRACKING */}
+                {(() => {
+                    const workflowItems = [
+                        unassignedLabOrders.length > 0 && {
+                            key: 'unassigned-lab',
+                            title: t.dashboard.unassignedLab,
+                            count: unassignedLabOrders.length,
+                            icon: HelpCircle,
+                            iconCls: 'bg-amber-500/10 text-amber-600',
+                            text: 'text-amber-600',
+                            modal: 'unassigned-lab',
+                        },
+                        pendingApprovalOrders.length > 0 && {
+                            key: 'pending',
+                            title: t.dashboard.pendingApproval,
+                            count: pendingApprovalOrders.length,
+                            icon: UserCheck,
+                            iconCls: 'bg-emerald-500/10 text-emerald-600',
+                            text: 'text-emerald-600',
+                            modal: 'pending',
+                        },
+                        designPhaseOrders.length > 0 && {
+                            key: 'design',
+                            title: t.dashboard.designPhase,
+                            count: designPhaseOrders.length,
+                            icon: Layers,
+                            iconCls: 'bg-[#2a70ab]/10 text-[#2a70ab]',
+                            text: 'text-[#2a70ab]',
+                            modal: 'design',
+                        },
+                        tryInOrders.length > 0 && {
+                            key: 'tryin',
+                            title: t.dashboard.tryInWaiting,
+                            count: tryInOrders.length,
+                            icon: Clock,
+                            iconCls: 'bg-amber-500/10 text-amber-600',
+                            text: 'text-amber-600',
+                            modal: 'tryin',
+                        },
+                    ].filter((item): item is Exclude<typeof item, false> => Boolean(item));
+
+                    if (workflowItems.length === 0) return null;
+
+                    return (
+                        <section className="space-y-2.5">
+                            <h2 className="text-sm font-bold text-[#1f2e3c] flex items-center gap-2">
+                                <Activity size={16} className="text-[#2a70ab]" />
+                                <span>{t.dashboard.workflowTracking}</span>
+                            </h2>
+                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+                                {workflowItems.map(s => {
+                                    const Icon = s.icon;
+                                    return (
+                                        <button
+                                            key={s.key}
+                                            type="button"
+                                            onClick={() => setActiveModal(s.modal)}
+                                            className="flex items-center justify-between p-3 rounded-xl bg-white border border-[#dce1e6] hover:border-[#2a70ab]/40 text-right cursor-pointer gap-2 transition-colors"
+                                        >
+                                            <div className="flex items-center gap-2 min-w-0">
+                                                <span className={`h-7 w-7 rounded-lg ${s.iconCls} flex items-center justify-center shrink-0`}>
+                                                    <Icon size={14} />
+                                                </span>
+                                                <span className="text-xs font-bold text-[#1f2e3c] truncate">{s.title}</span>
+                                            </div>
+                                            <span className={`text-sm font-bold font-mono tabular-nums ${s.text}`}>{s.count}</span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </section>
+                    );
+                })()}
+
+                {/* 3. COMMENTS & EDITS ALERT */}
+                {((canViewCommentAlerts && (unresolvedCommentItems.length > 0 || unreviewedAppliedEdits.length > 0)) ||
+                  (user?.role === 'admin' && pendingProposals.length > 0)) && (
+                    <section className="space-y-2.5">
+                        <h2 className="text-sm font-bold text-[#1f2e3c] flex items-center gap-2">
+                            <MessageSquare size={16} className="text-[#2a70ab]" />
+                            <span>تعليقات وتعديلات تحتاج مراجعة</span>
+                        </h2>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             {user?.role === 'admin' && pendingProposals.length > 0 && (
-                                <AlertCard
-                                    title="طلبات تعديل معلقة لموافقة الأدمن"
-                                    count={pendingProposals.length}
-                                    icon={AlertTriangle}
-                                    colorClass="red"
-                                    useModal
-                                    onExpand={() => setActiveModal('pending-proposals')}
-                                />
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveModal('pending-proposals')}
+                                    className="flex items-center justify-between p-3 rounded-xl bg-white border border-red-500/25 hover:border-red-500/50 text-right cursor-pointer"
+                                >
+                                    <span className="text-xs font-bold text-[#1f2e3c]">طلبات تعديل معلقة لموافقة الأدمن</span>
+                                    <span className="px-2 py-0.5 rounded-full text-xs font-bold font-mono bg-red-600 text-white">
+                                        {pendingProposals.length}
+                                    </span>
+                                </button>
+                            )}
+                            {canViewCommentAlerts && (unresolvedCommentItems.length > 0 || unreviewedAppliedEdits.length > 0) && (
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveModal('review-center')}
+                                    className="flex items-center justify-between p-3 rounded-xl bg-white border border-[#2a70ab]/25 hover:border-[#2a70ab]/50 text-right cursor-pointer"
+                                >
+                                    <span className="text-xs font-bold text-[#1f2e3c]">التعليقات وسجل التعديلات</span>
+                                    <span className="px-2 py-0.5 rounded-full text-xs font-bold font-mono bg-[#2a70ab] text-white">
+                                        {unresolvedCommentItems.length + unreviewedAppliedEdits.length}
+                                    </span>
+                                </button>
                             )}
                         </div>
-                    </div>
+                    </section>
                 )}
 
             </div>
@@ -1331,94 +1397,68 @@ export default function DashboardNew() {
             )}
 
 
-            {/* Internal Lab Floor Board (4 Core Numbers) */}
+            {/* Internal Lab Floor Board (Crisp White ORCA Card) */}
             {canViewFloorBoard && internalActiveOrders.length > 0 && (
-                <div className="bg-gradient-to-l from-slate-900 via-indigo-950 to-slate-900 rounded-2xl p-6 text-white shadow-lg border border-indigo-800/40 space-y-4">
-                    <div className="flex items-center justify-between flex-wrap gap-3">
-                        <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-400">
-                                <Building2 size={22} />
+                <section className="bg-white border border-[#dce1e6] rounded-2xl overflow-hidden shadow-sm">
+                    <div className="px-4 py-3 bg-[#1f2e3c]/[0.04] border-b border-[#dce1e6] flex items-center justify-between flex-wrap gap-2">
+                        <div className="flex items-center gap-2.5">
+                            <div className="h-8 w-8 rounded-xl bg-[#1f2e3c] text-white flex items-center justify-center">
+                                <Building2 size={16} />
                             </div>
-                            <div>
-                                <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                                    لوحة أرضية المعمل الداخلي
-                                </h2>
-                                <p className="text-xs text-indigo-200/70">
-                                    حالة التشغيل اللحظية ومؤشرات سير العمل اليومي
-                                </p>
+                            <div className="flex items-center gap-1.5">
+                                <h2 className="text-xs font-bold text-[#1f2e3c]">لوحة أرضية المعمل الداخلي</h2>
+                                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-[#2a70ab]/10 text-[#2a70ab]">
+                                    لحظي
+                                </span>
                             </div>
                         </div>
                         <button
                             type="button"
                             onClick={() => navigate('/production/board')}
-                            className="text-xs bg-indigo-600/60 hover:bg-indigo-600 text-indigo-100 px-3.5 py-1.5 rounded-lg font-semibold transition-colors border border-indigo-400/30 flex items-center gap-1.5"
+                            className="px-2.5 py-1 rounded-lg text-xs font-bold bg-[#2a70ab] hover:bg-[#255989] text-white cursor-pointer transition-colors"
                         >
-                            فتح لوحة المراحل ←
+                            لوحة المراحل
                         </button>
                     </div>
-
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                        {/* 1. في المعمل الآن */}
+                    <div className="p-3 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
                         <button
                             type="button"
                             onClick={() => setActiveModal('internal-in-lab')}
-                            className="bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl p-4 text-right transition-all group cursor-pointer"
+                            className="p-2.5 rounded-xl bg-[#f9fafa] border border-[#dce1e6] hover:border-[#2a70ab]/40 text-right cursor-pointer transition-colors"
                         >
-                            <span className="text-xs text-slate-400 font-medium block mb-1">في المعمل الآن</span>
-                            <div className="flex items-baseline justify-between">
-                                <span className="text-2xl font-bold font-mono text-white group-hover:text-indigo-300 transition-colors">
-                                    {internalInLabNow.length}
-                                </span>
-                                <span className="text-[10px] text-slate-400">حالة</span>
-                            </div>
+                            <span className="text-[11px] text-[#42565a] block">في المعمل</span>
+                            <span className="text-lg font-bold font-mono tabular-nums text-[#1f2e3c]">{internalInLabNow.length}</span>
                         </button>
-
-                        {/* 2. متأخر عن الميعاد */}
                         <button
                             type="button"
                             onClick={() => setActiveModal('internal-overdue')}
-                            className="bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl p-4 text-right transition-all group cursor-pointer"
+                            className="p-2.5 rounded-xl bg-[#f9fafa] border border-[#dce1e6] hover:border-red-300 text-right cursor-pointer transition-colors"
                         >
-                            <span className="text-xs text-red-300 font-medium block mb-1">متأخر عن الميعاد</span>
-                            <div className="flex items-baseline justify-between">
-                                <span className={`text-2xl font-bold font-mono ${internalOverdue.length > 0 ? 'text-red-400' : 'text-slate-300'} group-hover:text-red-300 transition-colors`}>
-                                    {internalOverdue.length}
-                                </span>
-                                <span className="text-[10px] text-slate-400">حالة</span>
-                            </div>
+                            <span className="text-[11px] text-[#42565a] block">متأخر</span>
+                            <span className={`text-lg font-bold font-mono tabular-nums ${internalOverdue.length > 0 ? 'text-red-600' : 'text-[#1f2e3c]'}`}>
+                                {internalOverdue.length}
+                            </span>
                         </button>
-
-                        {/* 3. متوقف (blocked) */}
                         <button
                             type="button"
                             onClick={() => setActiveModal('internal-blocked')}
-                            className="bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl p-4 text-right transition-all group cursor-pointer"
+                            className="p-2.5 rounded-xl bg-[#f9fafa] border border-[#dce1e6] hover:border-amber-300 text-right cursor-pointer transition-colors"
                         >
-                            <span className="text-xs text-amber-300 font-medium block mb-1">متوقف (Blocked)</span>
-                            <div className="flex items-baseline justify-between">
-                                <span className={`text-2xl font-bold font-mono ${internalBlocked.length > 0 ? 'text-amber-400' : 'text-slate-300'} group-hover:text-amber-300 transition-colors`}>
-                                    {internalBlocked.length}
-                                </span>
-                                <span className="text-[10px] text-slate-400">حالة</span>
-                            </div>
+                            <span className="text-[11px] text-[#42565a] block">متوقف</span>
+                            <span className={`text-lg font-bold font-mono tabular-nums ${internalBlocked.length > 0 ? 'text-amber-600' : 'text-[#1f2e3c]'}`}>
+                                {internalBlocked.length}
+                            </span>
                         </button>
-
-                        {/* 4. الاختناق اليوم */}
-                        <div className="bg-white/5 border border-white/10 rounded-xl p-4 text-right">
-                            <span className="text-xs text-indigo-300 font-medium block mb-1">الاختناق اليوم</span>
-                            <div className="flex items-baseline justify-between">
-                                <span className="text-base font-bold text-white truncate">
-                                    {bottleneckStage || 'لا يوجد'}
-                                </span>
-                                {bottleneckStage && (
-                                    <span className="text-[10px] bg-red-500/20 text-red-300 px-1.5 py-0.5 rounded border border-red-500/30">
-                                        عنق زجاجة
-                                    </span>
-                                )}
-                            </div>
+                        <div className="p-2.5 rounded-xl bg-[#f9fafa] border border-[#dce1e6] text-right">
+                            <span className="text-[11px] text-[#42565a] block">الاختناق</span>
+                            {bottleneckStage ? (
+                                <span className="text-[11px] font-bold text-red-600 truncate block">{bottleneckStage}</span>
+                            ) : (
+                                <span className="text-[11px] font-bold text-emerald-600">طبيعي</span>
+                            )}
                         </div>
                     </div>
-                </div>
+                </section>
             )}
 
             {/* Lab Workload Cards (No big initial-letter boxes, no emojis, no filter pills) */}

@@ -768,7 +768,16 @@ function OrdersPage() {
                             </Button>
                         )}
 
-                        <div className="flex h-11 shrink-0 rounded-xl border border-surface-200 bg-surface-100 p-0.5">
+                        {canRecordScannerRent && (
+                            <button
+                                type="button"
+                                onClick={() => setIsScannerRentOpen(true)}
+                                className="h-10 shrink-0 rounded-xl border border-[#dce1e6] bg-[#f8fafc] px-2.5 text-xs font-bold text-[#1f2e3c]"
+                            >
+                                إيجار السكانر
+                            </button>
+                        )}
+                        <div className="flex h-10 shrink-0 rounded-xl border border-[#dce1e6] bg-[#eef3f7] p-0.5">
                             <button
                                 onClick={() => setViewMode('list')}
                                 aria-label="عرض القائمة"

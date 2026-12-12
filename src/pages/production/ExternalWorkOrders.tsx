@@ -321,7 +321,7 @@ export default function ExternalWorkOrders() {
                 </section>
             )}
 
-            <section className="space-y-2">
+            <section className={`space-y-2 ${mobileSegment === 'open' ? 'block' : 'hidden md:block'}`}>
                 <h2 className="font-bold text-slate-700">برّه دلوقتي</h2>
 
                 {open.length === 0 && (
@@ -370,7 +370,7 @@ export default function ExternalWorkOrders() {
             </section>
 
             {returned.length > 0 && (
-                <section className="space-y-2">
+                <section className={`space-y-2 ${mobileSegment === 'done' ? 'block' : 'hidden md:block'}`}>
                     <h2 className="font-bold text-slate-700">المستلمة مؤخراً (متابعة الجودة والتسويات)</h2>
                     <div className="space-y-2">
                         {returned.slice(0, 20).map((wo) => (

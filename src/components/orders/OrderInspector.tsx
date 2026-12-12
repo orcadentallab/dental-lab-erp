@@ -402,11 +402,21 @@ export function OrderInspector({
                             <div className="text-sm font-extrabold font-mono mt-0.5">{formatMoney(order.totalPrice)}</div>
                         </div>
                         <div className="p-2.5 rounded-xl bg-[#f8fafc] border border-[#dce1e6]">
-                            <div className="text-[10.5px] text-[#42565a]">تكلفة المعمل</div>
+                            <div className="text-[10.5px] text-[#42565a] flex items-center gap-1">
+                                <span>تكلفة المعمل</span>
+                                {order.manualCost && (
+                                    <span className="px-1 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">يدوي</span>
+                                )}
+                            </div>
                             <div className="text-sm font-extrabold font-mono mt-0.5">{formatMoney(order.labCost ?? order.cost)}</div>
                         </div>
                         <div className="p-2.5 rounded-xl bg-[#f8fafc] border border-[#dce1e6]">
-                            <div className="text-[10.5px] text-[#42565a]">تكلفة المصمم</div>
+                            <div className="text-[10.5px] text-[#42565a] flex items-center gap-1">
+                                <span>تكلفة المصمم</span>
+                                {order.manualDesignPrice && (
+                                    <span className="px-1 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">يدوي</span>
+                                )}
+                            </div>
                             <div className="text-sm font-extrabold font-mono mt-0.5">{formatMoney(order.designerCost ?? order.designPrice)}</div>
                         </div>
                         <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
@@ -770,7 +780,7 @@ export function OrderInspector({
             </div>
 
             {/* Smart Contextual Alert Banner */}
-            {(order.intakeState === 'pending_review' || unreadChatCount > 0 || isLate) && (
+            {(order.intakeState === 'pending_review' || unreadChatCount > 0 || (isAdmin && order.rejectionFinancialReviewStatus === 'pending') || isLate) && (
                 <div className="shrink-0">
                     {order.intakeState === 'pending_review' && onOpenAccept && (
                         <div className="px-4 py-2 bg-teal-50 border-b border-teal-200 flex items-center justify-between gap-2 text-xs text-teal-900">
@@ -794,6 +804,11 @@ export function OrderInspector({
                             >
                                 الرد في الشات
                             </button>
+                        </div>
+                    )}
+                    {isAdmin && order.rejectionFinancialReviewStatus === 'pending' && (
+                        <div className="px-4 py-2 bg-red-50 border-b border-red-200 flex items-center justify-between gap-2 text-xs text-red-900">
+                            <span className="font-bold">بانتظار المراجعة المالية للمرتجع</span>
                         </div>
                     )}
                     {isLate && (
