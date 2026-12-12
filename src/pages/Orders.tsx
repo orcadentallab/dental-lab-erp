@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/consistent-type-assertions */
 import { useState, useEffect, useRef } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
-import OrderList from '../components/orders/OrderList';
+import { OrderMasterListItem } from '../components/orders/OrderMasterListItem';
 import { OrderInspector } from '../components/orders/OrderInspector';
 import OrderBoard from '../components/orders/OrderBoard';
 import OrderForm from '../components/orders/OrderForm';
@@ -66,6 +66,7 @@ function OrdersPage() {
     const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
     const [mobileShowDetail, setMobileShowDetail] = useState(false);
     const [listDensity, setListDensity] = useState<'comfortable' | 'compact'>('comfortable');
+    const [hideFinancials, setHideFinancials] = useState(false);
 
     const highlightedOrderId = searchParams.get('highlight');
 
@@ -94,7 +95,7 @@ function OrdersPage() {
     const [doctors, setDoctors] = useState<Doctor[]>([]);
     const [suppliers, setSuppliers] = useState<Supplier[]>([]);
     const [users, setUsers] = useState<User[]>([]);
-    const [activeStages, setActiveStages] = useState<Record<string, ActiveOrderStage>>({});
+    const [, setActiveStages] = useState<Record<string, ActiveOrderStage>>({});
 
     // Pagination state
     const [currentPage, setCurrentPage] = useState(() => {
@@ -1260,8 +1261,8 @@ function OrdersPage() {
                 }
 
                 return (
-                    <div className="flex flex-col lg:flex-row gap-4 lg:h-[calc(100vh-13.5rem)] lg:min-h-[520px]">
-                        <div className="w-full lg:w-[410px] xl:w-[440px] shrink-0 lg:overflow-y-auto lg:pl-1 space-y-2">
+                    <div className="flex flex-col lg:flex-row gap-4 lg:h-[calc(100vh-11.5rem)] lg:min-h-[520px]">
+                        <div className="w-full lg:w-[400px] xl:w-[430px] shrink-0 lg:overflow-y-auto lg:pl-3 space-y-2.5">
                             <div className="hidden lg:flex items-center justify-between px-1 pb-1 text-xs text-[#42565a]">
                                 <span className="font-bold">القائمة ({orders.length})</span>
                                 <div className="flex items-center gap-1 bg-white border border-[#dce1e6] rounded-lg p-0.5">
@@ -1281,30 +1282,37 @@ function OrdersPage() {
                                     </button>
                                 </div>
                             </div>
-                            <OrderList
-                                orders={orders}
-                                onStatusChange={handleStatusUpdate}
-                                userRole={user?.role}
-                                onEdit={openOrderEdit}
-                                onAddNote={openAddNote}
-                                onDoctorChat={canChatWithDoctors ? order => openAddNote(order, true) : undefined}
-                                doctorChatCounts={doctorChatCounts}
-                                onDelete={handleDeleteOrder}
-                                onUpdateDesignUrl={openDesignLinkModal}
-                                highlightedOrderId={activeSelectedOrder?.id || highlightedOrderId}
-                                onAccept={openAcceptOrder}
-                                onRedo={(order) => setRedoOrder(order)}
-                                onExportInvoice={handleExportInvoice}
-                                currentUser={user || undefined}
-                                activeStages={activeStages}
-                                density={listDensity}
-                                onSelectOrder={(order) => {
-                                    setSelectedOrderId(order.id);
-                                    if (window.innerWidth < 1024) {
-                                        setMobileShowDetail(true);
-                                    }
-                                }}
-                            />
+                            {orders.length === 0 ? (
+                                <div className="p-8 text-center bg-white rounded-2xl border border-[#dce1e6] text-xs text-[#78a0a5]">
+                                    لا توجد أوردرات مطابقة للفلاتر الحالية
+                                </div>
+                            ) : (
+                                orders.map(order => (
+                                    <OrderMasterListItem
+                                        key={order.id}
+                                        order={order}
+                                        doctors={doctors}
+                                        suppliers={suppliers}
+                                        users={users}
+                                        isSelected={activeSelectedOrder?.id === order.id}
+                                        density={listDensity}
+                                        isAdmin={user?.role === 'admin'}
+                                        hideFinancials={hideFinancials}
+                                        unreadChatCount={doctorChatCounts[order.id] || 0}
+                                        userRole={user?.role}
+                                        onSelect={selected => {
+                                            setSelectedOrderId(selected.id);
+                                            if (window.innerWidth < 1024) {
+                                                setMobileShowDetail(true);
+                                            }
+                                        }}
+                                        onQuickForward={(ord) => {
+                                            setSelectedOrderId(ord.id);
+                                            setMobileShowDetail(true);
+                                        }}
+                                    />
+                                ))
+                            )}
                         </div>
                         <div className="hidden lg:flex flex-1 min-w-0 h-full">
                             <OrderInspector
@@ -1324,6 +1332,8 @@ function OrdersPage() {
                                 onRedo={(order) => setRedoOrder(order)}
                                 onOpenDesignLink={openDesignLinkModal}
                                 onOpenAccept={openAcceptOrder}
+                                hideFinancials={hideFinancials}
+                                onToggleHideFinancials={() => setHideFinancials(v => !v)}
                                 onAddComment={async (orderId, text) => {
                                     await db.updateOrder(orderId, {
                                         comments: [

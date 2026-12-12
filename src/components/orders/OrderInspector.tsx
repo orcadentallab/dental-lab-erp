@@ -40,6 +40,8 @@ export interface OrderInspectorProps {
     onAddComment?: (orderId: string, text: string) => Promise<void>;
     onArchiveToggle?: (order: Order) => Promise<void>;
     onAdminJump?: (order: Order) => void;
+    hideFinancials?: boolean;
+    onToggleHideFinancials?: () => void;
 }
 
 type DesktopTab = 'details' | 'comments' | 'chat' | 'history';
@@ -73,11 +75,15 @@ export function OrderInspector({
     onAddComment,
     onArchiveToggle,
     onAdminJump,
+    hideFinancials: controlledHideFinancials,
+    onToggleHideFinancials,
 }: OrderInspectorProps) {
     const { showToast } = useToast();
     const [desktopTab, setDesktopTab] = useState<DesktopTab>('details');
     const [mobileTab, setMobileTab] = useState<MobileTab>('summary');
-    const [hideFinancials, setHideFinancials] = useState(false);
+    const [internalHideFinancials, setInternalHideFinancials] = useState(false);
+    const hideFinancials = controlledHideFinancials ?? internalHideFinancials;
+    const toggleHideFinancials = onToggleHideFinancials ?? (() => setInternalHideFinancials(v => !v));
     const [whatsAppPreview, setWhatsAppPreview] = useState<string | null>(null);
     const [commentText, setCommentText] = useState('');
     const [submittingComment, setSubmittingComment] = useState(false);
@@ -383,7 +389,7 @@ export function OrderInspector({
                         <span className="font-extrabold text-[#1f2e3c]">التفاصيل المالية (الأدمن)</span>
                         <button
                             type="button"
-                            onClick={() => setHideFinancials(v => !v)}
+                            onClick={toggleHideFinancials}
                             className="px-2.5 py-1 rounded-lg border border-[#dce1e6] bg-[#f8fafc] hover:bg-slate-100 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
                         >
                             {hideFinancials ? <Eye size={14} /> : <EyeOff size={14} />}
@@ -758,6 +764,7 @@ export function OrderInspector({
                         userRole={userRole}
                         onStatusChange={onStatusChange}
                         onRedo={onRedo}
+                        hero
                     />
                 </div>
             </div>
