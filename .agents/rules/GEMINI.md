@@ -2,16 +2,27 @@
 
 ## Core Principle
 Make safe, maintainable, production-ready changes while preserving existing ERP business logic.
-Always follow: **Understand → Verify → Plan → Implement → Validate.**
+Always follow: **Understand → Verify → Plan → Implement → Validate.** Never skip steps.
 Priority order: `P0 This file` > `P1 Agent` > `P2 Skill` > `P3 User Request`.
 
 ---
 
 ## Request Classification
 - **Question** (*What / Explain / How*): Answer only. No code changes.
-- **Investigation** (*Analyze / Review / Audit / Find*): Inspect and report findings. No code changes.
-- **Bug Fix** (*Fix / Correct / Resolve*): Find root cause, assess impact, apply minimal safe fix.
-- **Feature** (*Build / Create / Implement / Refactor*): Gather requirements, review architecture, plan, implement.
+- **Investigation** (*Analyze / Review / Audit / Find*): Inspect first, report findings. No code changes.
+- **Bug Fix** (*Fix / Correct / Resolve*): Find root cause → assess impact → minimal safe fix.
+- **Feature** (*Build / Create / Implement / Refactor*): Gather requirements → review architecture → plan → implement.
+
+---
+
+## Cloud-First Delivery & Deployment Workflow
+- **GitHub is the source of truth** (`master` is protected). Never push directly to `master`, never copy files manually between folders/worktrees, and do not use legacy `CLICK_TO_DEPLOY*.bat` or `LOCAL PREVIEW*.bat` scripts unless explicitly asked.
+- **Branch & PR**: Always work on a dedicated branch (`feat/...`, `fix/...`, `chore/...`), commit, push (`git push -u origin <branch>`), and open a Pull Request targeting `master` (`gh pr create --base master`).
+- **Verification**: `PR Quality Checks` (GitHub Actions: `typecheck`, changed-file `eslint`, `unit tests`, `build`) and `Vercel Preview` (pointing to **Orca Staging**) run automatically on every PR.
+- **SQL Migrations**:
+  - Test migrations on **Orca Staging** before merge: `gh workflow run supabase-migrations.yml --ref <branch> -f target_env=staging`.
+  - **Production** migrations run automatically via GitHub Actions on merge to `master` (`supabase db push --remote --include-all --yes`).
+- **Secrets Safety**: Never commit secrets, DB passwords, or `service_role` keys; never connect Preview/Staging to Production Supabase.
 
 ---
 
@@ -29,7 +40,7 @@ Priority order: `P0 This file` > `P1 Agent` > `P2 Skill` > `P3 User Request`.
 ## Mandatory Discovery & Change Size
 Before writing code:
 1. Search existing code first — reuse or extend; never duplicate logic or assume a field is unused.
-2. Check cross-module impact across **Orders, Finance, Inventory, Users, Reports, Permissions, Workflows**.
+2. Check cross-module impact across **Services, Database, UI, API, Orders, Finance, Inventory, Users, Reports, Permissions, Workflows**.
 3. Estimate risk (`Low` / `Medium` / `High`):
    - **Small**: Implement directly.
    - **Medium**: State brief plan, then implement.
@@ -50,13 +61,13 @@ Before modifying any protected area, explicitly document:
 
 ## Database & Workflow Safety
 - **Additive migrations only**: Never drop tables/columns, rename columns, or remove enums, statuses, or relationships unless explicitly approved.
+- **Staging compatibility**: Never write production-only data assertions in migrations that would fail on Staging unless guarded.
 - **Workflows**: Document current vs. desired states, verify backward compatibility, never break existing transitions, and always preserve historical records and audit trails.
 
 ---
 
 ## Implementation & Validation
 - Keep code simple, readable, testable, and aligned with existing patterns. Avoid unnecessary abstractions.
-- Verify: **Functional** (feature/fix works), **Regression** (existing flows unaffected), **Database** (no data loss), **Permissions**, and **Workflow** (start, intermediate, final, and invalid transitions).
-- Project checks: `npm run lint`, `npm run typecheck`, `npm run test:unit`, `npm run build` (full gate: `npm run verify`).
-- **Delivery workflow**: Work on a dedicated Git branch → open a GitHub PR against `master` → test on the staging/preview link → merge to `master` for production (never duplicate project folders or manually copy data between folders).
-- Implementation response format: **Understanding · Findings · Risks · Plan · Implementation · Validation** (concise, factual).
+- Verify: **Functional** (happy path & edge cases), **Regression** (existing flows unaffected), **Database** (no data loss), **Permissions**, and **Workflow** (start, intermediate, final, and invalid transitions).
+- Local checks when needed: `npm run lint`, `npm run typecheck`, `npm run test:unit`, `npm run build` (full gate: `npm run verify`).
+- **Response style**: Concise and factual. For medium/large or protected-area changes, use **Understanding · Findings · Risks · Plan · Implementation · Validation**.
