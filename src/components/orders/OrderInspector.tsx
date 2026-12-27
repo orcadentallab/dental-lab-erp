@@ -8,6 +8,7 @@ import { db, type Doctor, type Order, type OrderEvent, type OrderHistoryEntry, t
 import { ensureAbsoluteUrl } from '../../lib/urlUtils';
 import { getEffectiveIssueState, getEffectiveOrderDisplayStatus, getEffectiveProductionStatus } from '../../constants/orderLifecycle';
 import { ISSUE_STATE_LABELS_AR } from '../../constants/workflow';
+import { ORDER_EDIT_REASON_LABELS_AR } from '../../constants/orderEditReasons';
 import { checkIsLate, getStatusText } from '../../utils/orderUtils';
 import { filterVisibleOrderComments } from '../../utils/orderDisplay';
 import { buildExternalLabMessage } from '../../utils/externalLabWhatsApp';
@@ -72,6 +73,36 @@ const EVENT_LABELS: Record<string, string> = {
     stage_completed: 'اكتمال مرحلة إنتاج',
     stage_failed: 'رسوب في مرحلة إنتاج',
     stage_blocked: 'تعطّل مرحلة إنتاج',
+    delivery_type_changed: 'تم تغيير نوع التسليم',
+    delivery_date_changed: 'تم تغيير تاريخ التسليم',
+    delivery_reverted: 'تم التراجع عن التسليم',
+    order_edit_applied: 'تم تطبيق تعديل على الأوردر',
+    order_edit_proposed: 'تم اقتراح تعديل على الأوردر',
+    order_edit_approved: 'تمت الموافقة على التعديل',
+    order_edit_rejected: 'تم رفض التعديل المقترح',
+    waiting_on_doctor_started: 'بانتظار رد الطبيب',
+    waiting_on_doctor_ended: 'تم استلام رد الطبيب',
+    new_scan_requested: 'تم طلب سكان جديد',
+    new_scan_received: 'تم استلام السكان الجديد',
+    try_in_sent: 'تم إرسال البروفة (Try-In)',
+    try_in_ready: 'البروفة جاهزة (Try-In)',
+    final_ready: 'الحالة جاهزة نهائياً',
+    final_delivered: 'تم التسليم النهائي',
+    finalization_started: 'بدأت مرحلة التجهيز النهائي',
+    patient_name_changed: 'تم تعديل اسم المريض',
+    stl_url_changed: 'تم تحديث رابط STL',
+    images_url_changed: 'تم تحديث رابط الصور',
+    urgency_changed: 'تم تغيير حالة الاستعجال',
+    priority_changed: 'تم تغيير الأولوية',
+    supplier_changed: 'تم تغيير المعمل الخارجي',
+    designer_changed: 'تم تغيير المصمم',
+    issue_state_changed: 'تم تغيير حالة المشكلة',
+    case_returned: 'تم إرجاع الحالة',
+    case_rejected: 'تم رفض الحالة',
+    case_cancelled: 'تم إلغاء الحالة',
+    case_held: 'تم تعليق الحالة',
+    case_resumed: 'تم استئناف الحالة',
+    order_field_changed: 'تم تعديل بيانات الأوردر',
 };
 
 const ROLE_LABELS: Record<string, string> = {
@@ -103,7 +134,39 @@ const FIELD_LABELS: Record<string, string> = {
     supplier_id: 'المورد / المعمل الخارجي',
     designer_id: 'المصمم',
     is_redo: 'طلب إعادة العمل',
+    instructions: 'التعليمات',
+    shade: 'اللون (Shade)',
+    stl_url: 'رابط STL',
+    images_url: 'الصور السريرية',
+    branch_name: 'الفرع',
+    representative_id: 'المندوب',
+    production_status: 'مرحلة الإنتاج',
+    issue_state: 'حالة المشكلة',
+    lab_cost: 'تكلفة المعمل',
+    designer_cost: 'تكلفة المصمم',
 };
+
+const HISTORY_ACTION_LABELS: Record<string, string> = {
+    CREATE: 'تم إنشاء الأوردر',
+    UPDATE: 'تعديل بيانات الأوردر',
+    DELETE: 'حذف الأوردر',
+    STATUS_CHANGE: 'تغيير حالة الأوردر',
+};
+
+const REASON_LABEL_ENTRIES: Record<string, string> = ORDER_EDIT_REASON_LABELS_AR;
+
+function formatLogValue(val?: string | null): string {
+    if (!val) return '';
+    if (Object.prototype.hasOwnProperty.call(REASON_LABEL_ENTRIES, val)) {
+        return REASON_LABEL_ENTRIES[val];
+    }
+    if (val === 'Final') return 'نهائي';
+    if (val === 'TryIn') return 'بروفة (Try-In)';
+    if (val === 'Urgent') return 'طارئ';
+    if (val === 'Normal') return 'عادي';
+    const mapped = getStatusText(val);
+    return mapped && mapped !== val ? mapped : val;
+}
 
 function formatDateTime(iso?: string | null): string {
     if (!iso) return '—';
@@ -818,9 +881,12 @@ export function OrderInspector({
 
         const eventItems: UnifiedLogItem[] = timelineEvents.map(ev => {
             const label = EVENT_LABELS[ev.eventType] || ev.eventType;
-            const transition = ev.oldValue && ev.newValue
-                ? `${ev.oldValue} ← ${ev.newValue}`
-                : (ev.newValue || ev.reason || ev.notes || '');
+            const oldVal = formatLogValue(ev.oldValue);
+            const newVal = formatLogValue(ev.newValue);
+            const reasonVal = formatLogValue(ev.reason);
+            const transition = oldVal && newVal
+                ? `${oldVal} ← ${newVal}`
+                : (newVal || reasonVal || ev.notes || '');
             return {
                 id: `ev-${ev.id}`,
                 title: label,
@@ -831,18 +897,28 @@ export function OrderInspector({
             };
         });
 
-        const historyItems: UnifiedLogItem[] = historyEntries.map(h => {
-            const changedFields = h.changes
-                ? Object.keys(h.changes).map(k => FIELD_LABELS[k] || k).join('، ')
-                : '';
-            return {
-                id: `hist-${h.id}`,
-                title: h.action_type || 'تعديل على الأوردر',
-                detail: [h.details, changedFields ? `الحقول: ${changedFields}` : ''].filter(Boolean).join(' · '),
-                actor: h.user_name || resolveUserName(h.user_id),
-                timestamp: h.created_at,
-            };
-        });
+        const hasOrderCreatedEvent = timelineEvents.some(ev => ev.eventType === 'order_created');
+        const historyItems: UnifiedLogItem[] = historyEntries
+            .filter(h => !(h.action_type === 'CREATE' && hasOrderCreatedEvent))
+            .map(h => {
+                const actionTitle = HISTORY_ACTION_LABELS[h.action_type] || h.action_type || 'تعديل على الأوردر';
+                const changedFields = h.action_type === 'CREATE' || !h.changes
+                    ? ''
+                    : Object.keys(h.changes)
+                        .filter(k => k in FIELD_LABELS)
+                        .map(k => FIELD_LABELS[k])
+                        .join('، ');
+                const actorName = h.user_name && h.user_name !== 'System/Unknown'
+                    ? h.user_name
+                    : resolveUserName(h.user_id);
+                return {
+                    id: `hist-${h.id}`,
+                    title: actionTitle,
+                    detail: changedFields ? `الحقول المعدلة: ${changedFields}` : undefined,
+                    actor: actorName,
+                    timestamp: h.created_at,
+                };
+            });
 
         const combined = [...eventItems, ...historyItems].sort(
             (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
