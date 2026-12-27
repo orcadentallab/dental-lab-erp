@@ -537,16 +537,16 @@ function OrdersPage() {
 
             await db.updateOrderStatus(designLinkOrder.id, designLinkTargetStatus, {
                 designUrl: absoluteUrl,
-                designSubmittedAt: new Date().toISOString(),
                 comment,
                 userId: user?.id || 'system',
                 userName: user?.name || 'System',
                 actorRole: user?.role
             });
 
-            if (isUnderProduction) {
-                await db.updateOrder(designLinkOrder.id, { technicianStatus: 'Pending' });
-            }
+            await db.updateOrder(designLinkOrder.id, {
+                designSubmittedAt: new Date().toISOString(),
+                ...(isUnderProduction ? { technicianStatus: 'Pending' } : {}),
+            });
 
             setDesignLinkOrder(null);
             clearOpenOrderParams();

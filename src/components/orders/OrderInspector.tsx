@@ -708,7 +708,7 @@ export function OrderInspector({
             : [];
 
         return (
-            <div className={`space-y-3 ${mentionCandidates.length > 0 ? 'pb-40' : ''}`}>
+            <div className="space-y-3">
                 {/* Pinned Standing Doctor Instructions & Order Instructions */}
                 {standingDoctorInstructions && (
                     <div className="p-3.5 rounded-xl bg-amber-50/90 border border-amber-200 space-y-1">
@@ -737,7 +737,7 @@ export function OrderInspector({
                                 <span className="font-bold text-[#1f2e3c]">{c.userName}</span>
                                 <span className="text-slate-400 font-mono">{formatDateTime(c.createdAt)}</span>
                             </div>
-                            <p className="text-[#42565a] whitespace-pre-wrap leading-relaxed">{renderCommentText(c.text)}</p>
+                            <p className="text-[#42565a] whitespace-pre-wrap leading-relaxed">{c.text}</p>
                         </div>
                     ))
                 ) : (
@@ -864,7 +864,7 @@ export function OrderInspector({
         }
 
         return (
-            <div className={`space-y-3 ${mentionCandidates.length > 0 ? 'pb-40' : ''}`}>
+            <div className="space-y-3">
                 <DoctorCaseChat orderId={order.id} lab doctorName={doctorDisplayName} inboxLink />
             </div>
         );
@@ -1150,7 +1150,7 @@ export function OrderInspector({
                     detail: 'تاريخ الرفع غير مسجل في قاعدة البيانات',
                     actor: designer?.name || 'المصمم',
                     role: 'مصمم',
-                    timestamp: order.updatedAt || order.createdAt,
+                    timestamp: order.createdAt,
                 });
             }
         }
