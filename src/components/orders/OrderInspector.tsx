@@ -832,13 +832,15 @@ export function OrderInspector({
         });
 
         const historyItems: UnifiedLogItem[] = historyEntries.map(h => {
-            const fieldLabel = FIELD_LABELS[h.fieldName] || h.fieldName;
+            const changedFields = h.changes
+                ? Object.keys(h.changes).map(k => FIELD_LABELS[k] || k).join('، ')
+                : '';
             return {
                 id: `hist-${h.id}`,
-                title: `تعديل ${fieldLabel}`,
-                detail: `${h.oldValue || '—'} ← ${h.newValue || '—'}`,
-                actor: resolveUserName(h.changedBy),
-                timestamp: h.changedAt,
+                title: h.action_type || 'تعديل على الأوردر',
+                detail: [h.details, changedFields ? `الحقول: ${changedFields}` : ''].filter(Boolean).join(' · '),
+                actor: h.user_name || resolveUserName(h.user_id),
+                timestamp: h.created_at,
             };
         });
 
