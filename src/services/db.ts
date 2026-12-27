@@ -1477,7 +1477,7 @@ class MockDB {
         const { supabase } = await import('../lib/supabase');
         const { data, error } = await supabase
             .from('design_revisions')
-            .select('id, order_id, revision_no, submitted_by, submitted_at, created_at')
+            .select('id, order_id, revision_no, submitted_by, submitted_at')
             .eq('order_id', orderId)
             .order('revision_no', { ascending: true });
         if (error || !data) return [];
@@ -1487,7 +1487,7 @@ class MockDB {
             revisionNo: Number(row.revision_no || 1),
             submittedBy: row.submitted_by ? String(row.submitted_by) : null,
             submittedAt: row.submitted_at ? String(row.submitted_at) : null,
-            createdAt: String(row.created_at),
+            createdAt: String(row.submitted_at || ''),
         }));
     }
 
