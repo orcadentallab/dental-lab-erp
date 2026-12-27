@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import {
-    AlertTriangle, Archive, ArrowRight, ChevronDown, ChevronUp, Copy, Download,
-    Edit3, Eye, EyeOff, FileText, History, Image as ImageIcon, Link2, Lock,
-    MessageCircle, MoreHorizontal, Package, Send, Trash2, Upload, X,
+    AlertTriangle, Archive, ArrowRight, AtSign, Bookmark, ChevronDown, ChevronUp, Copy,
+    Edit3, ExternalLink, Eye, EyeOff, FileText, History, Image as ImageIcon, Link2, Lock,
+    MessageCircle, MoreHorizontal, Package, Send, Stethoscope, Trash2, Upload, X,
 } from 'lucide-react';
-import type { Doctor, Order, Supplier, User } from '../../services/db';
+import { db, type Doctor, type Order, type OrderEvent, type OrderHistoryEntry, type OrderIssue, type Supplier, type User } from '../../services/db';
+import { ensureAbsoluteUrl } from '../../lib/urlUtils';
 import { getEffectiveIssueState, getEffectiveOrderDisplayStatus, getEffectiveProductionStatus } from '../../constants/orderLifecycle';
 import { ISSUE_STATE_LABELS_AR } from '../../constants/workflow';
 import { checkIsLate, getStatusText } from '../../utils/orderUtils';
@@ -37,11 +38,80 @@ export interface OrderInspectorProps {
     onRedo?: (order: Order) => void;
     onOpenDesignLink?: (order: Order) => void;
     onOpenAccept?: (order: Order) => void;
-    onAddComment?: (orderId: string, text: string) => Promise<void>;
+    onAddComment?: (orderId: string, text: string, mentionedUserIds?: string[]) => Promise<void>;
     onArchiveToggle?: (order: Order) => Promise<void>;
     onAdminJump?: (order: Order) => void;
     hideFinancials?: boolean;
     onToggleHideFinancials?: () => void;
+    initialTab?: DesktopTab;
+}
+
+const EVENT_LABELS: Record<string, string> = {
+    mistaken_order_voided: 'تم إبطال أوردر أُنشئ بالغلط',
+    order_created: 'تم إنشاء الأوردر',
+    production_status_changed: 'تم تغيير حالة الأوردر',
+    try_in_started: 'بدأت مرحلة Try-In',
+    try_in_approved: 'تمت الموافقة على Try-In',
+    try_in_adjustment_requested: 'تم طلب تعديل Try-In',
+    order_ready: 'الأوردر جاهز',
+    order_delivered: 'تم تسليم الأوردر',
+    delivery_route_changed: 'تم تغيير مسار التسليم',
+    converted_to_external_lab: 'تم التحويل إلى معمل خارجي',
+    issue_reported: 'تم تسجيل مشكلة',
+    remake_requested: 'تم طلب إعادة',
+    rejection_requested: 'تم تسجيل رفض',
+    financial_adjustment_requested: 'تم طلب تسوية مالية',
+    financial_adjustment_approved: 'تم اعتماد تسوية مالية',
+    payment_allocated: 'تم توزيع دفعة',
+    manual_allocation_override: 'تعديل يدوي في توزيع الدفع',
+    order_closed: 'تم إغلاق الأوردر',
+    order_reopened: 'تم إعادة فتح الأوردر',
+    issue_state_corrected: 'تم تصحيح حالة المشكلة',
+    delivery_date_repaired: 'تم تصحيح تاريخ التسليم',
+    stage_started: 'بدء مرحلة إنتاج',
+    stage_completed: 'اكتمال مرحلة إنتاج',
+    stage_failed: 'رسوب في مرحلة إنتاج',
+    stage_blocked: 'تعطّل مرحلة إنتاج',
+};
+
+const ROLE_LABELS: Record<string, string> = {
+    admin: 'مدير',
+    accountant: 'محاسب',
+    representative: 'مندوب',
+    designer: 'مصمم',
+    lab: 'معمل خارجي',
+    doctor: 'طبيب',
+    technician: 'فني معمل',
+    production_manager: 'مدير إنتاج',
+    coordinator: 'منسق عام',
+};
+
+const FIELD_LABELS: Record<string, string> = {
+    status: 'الحالة العامة',
+    technician_status: 'حالة الفني',
+    design_status: 'حالة التصميم',
+    design_url: 'رابط التصميم',
+    patient_name: 'اسم المريض',
+    cost: 'تكلفة المعمل',
+    total_price: 'إجمالي السعر',
+    design_price: 'تكلفة التصميم',
+    discount: 'الخصم',
+    delivery_date: 'تاريخ التسليم',
+    priority: 'الأولوية',
+    delivery_type: 'نوع التسليم',
+    doctor_id: 'الطبيب المعالج',
+    supplier_id: 'المورد / المعمل الخارجي',
+    designer_id: 'المصمم',
+    is_redo: 'طلب إعادة العمل',
+};
+
+function formatDateTime(iso?: string | null): string {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso.slice(0, 16);
+    const datePart = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+    const timePart = d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    return `${datePart} · ${timePart}`;
 }
 
 type DesktopTab = 'details' | 'comments' | 'chat' | 'history';
@@ -77,15 +147,18 @@ export function OrderInspector({
     onAdminJump,
     hideFinancials: controlledHideFinancials,
     onToggleHideFinancials,
+    initialTab,
 }: OrderInspectorProps) {
     const { showToast } = useToast();
-    const [desktopTab, setDesktopTab] = useState<DesktopTab>('details');
-    const [mobileTab, setMobileTab] = useState<MobileTab>('summary');
+    const [desktopTab, setDesktopTab] = useState<DesktopTab>(initialTab || 'details');
+    const [mobileTab, setMobileTab] = useState<MobileTab>(initialTab === 'comments' ? 'comms' : 'summary');
     const [internalHideFinancials, setInternalHideFinancials] = useState(false);
     const hideFinancials = controlledHideFinancials ?? internalHideFinancials;
     const toggleHideFinancials = onToggleHideFinancials ?? (() => setInternalHideFinancials(v => !v));
     const [whatsAppPreview, setWhatsAppPreview] = useState<string | null>(null);
     const [commentText, setCommentText] = useState('');
+    const [mentionedUserIds, setMentionedUserIds] = useState<string[]>([]);
+    const [mentionQuery, setMentionQuery] = useState<string | null>(null);
     const [submittingComment, setSubmittingComment] = useState(false);
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
     const [deleteReason, setDeleteReason] = useState('');
@@ -94,15 +167,47 @@ export function OrderInspector({
     const [hasPortalAccount, setHasPortalAccount] = useState<boolean | null>(null);
     const [inviteUrl, setInviteUrl] = useState<string | null>(null);
     const [creatingInvite, setCreatingInvite] = useState(false);
+    const [timelineEvents, setTimelineEvents] = useState<OrderEvent[]>([]);
+    const [historyEntries, setHistoryEntries] = useState<OrderHistoryEntry[]>([]);
+    const [orderIssues, setOrderIssues] = useState<OrderIssue[]>([]);
+    const [historyLoading, setHistoryLoading] = useState(false);
 
     const isAdmin = userRole === 'admin';
     const isDesigner = userRole === 'designer';
+
+    useEffect(() => {
+        if (initialTab) {
+            setDesktopTab(initialTab);
+            if (initialTab === 'comments') setMobileTab('comms');
+        }
+    }, [initialTab]);
 
     useEffect(() => {
         setWhatsAppPreview(null);
         setShowAdminMenu(false);
         setInviteUrl(null);
         setHasPortalAccount(null);
+        setMentionQuery(null);
+        setMentionedUserIds([]);
+    }, [order?.id]);
+
+    useEffect(() => {
+        if (!order?.id) return;
+        let active = true;
+        setHistoryLoading(true);
+        Promise.all([
+            db.getOrderTimeline(order.id).catch(() => []),
+            db.getOrderHistory(order.id).catch(() => []),
+            db.getOrderIssuesByOrder(order.id).catch(() => []),
+        ]).then(([events, hist, issues]) => {
+            if (!active) return;
+            setTimelineEvents(events);
+            setHistoryEntries(hist);
+            setOrderIssues(issues);
+        }).finally(() => {
+            if (active) setHistoryLoading(false);
+        });
+        return () => { active = false; };
     }, [order?.id]);
 
     useEffect(() => {
@@ -232,20 +337,110 @@ export function OrderInspector({
         if (!commentText.trim() || !onAddComment) return;
         setSubmittingComment(true);
         try {
-            await onAddComment(order.id, commentText.trim());
+            await onAddComment(order.id, commentText.trim(), mentionedUserIds);
             setCommentText('');
+            setMentionedUserIds([]);
+            setMentionQuery(null);
         } finally {
             setSubmittingComment(false);
         }
     };
+
+    const handleCommentInputChange = (val: string) => {
+        setCommentText(val);
+        const match = val.match(/(?:^|\s)@([^\s@]*)$/);
+        if (match) {
+            setMentionQuery(match[1].toLowerCase());
+        } else {
+            setMentionQuery(null);
+        }
+    };
+
+    const insertMention = (u: User) => {
+        const replaced = commentText.replace(/(?:^|\s)@([^\s@]*)$/, (full) => {
+            const prefix = full.startsWith(' ') ? ' ' : '';
+            return `${prefix}@${u.name} `;
+        });
+        setCommentText(replaced);
+        setMentionedUserIds(prev => (prev.includes(u.id) ? prev : [...prev, u.id]));
+        setMentionQuery(null);
+    };
+
+    const standingDoctorInstructions =
+        parentDoctor?.labInstructions?.trim() || resolvedDoctor?.labInstructions?.trim() || '';
+
+    const totalUnits = (order.items || []).reduce((sum, it) => {
+        const count = Array.isArray(it.teethNumbers) && it.teethNumbers.length > 0 ? it.teethNumbers.length : 1;
+        return sum + count;
+    }, 0);
 
     const formatMoney = (val?: number | null) =>
         hideFinancials ? '•••• ج' : `${Number(val || 0).toLocaleString()} ج`;
 
     const renderDetailsSection = () => (
         <div className="space-y-4">
-            {/* Compact 1-Row Files Ribbon (NO dark CAD box) */}
+            {/* Key-Facts Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="p-2.5 rounded-xl border border-[#dce1e6] bg-[#f8fafc]">
+                    <div className="text-[10.5px] text-[#42565a]">المرحلة الحالية</div>
+                    <div className="text-xs font-extrabold text-[#1f2e3c] mt-0.5 truncate">{statusLabel}</div>
+                    <div className="text-[10px] text-[#42565a] truncate mt-0.5">{labName}</div>
+                </div>
+                <div className={`p-2.5 rounded-xl border ${isLate ? 'border-red-200 bg-red-50/70' : 'border-[#dce1e6] bg-[#f8fafc]'}`}>
+                    <div className="text-[10.5px] text-[#42565a]">موعد التسليم</div>
+                    <div className={`text-xs font-extrabold font-mono mt-0.5 ${isLate ? 'text-red-700' : 'text-[#1f2e3c]'}`}>
+                        {formatShortDate(order.deliveryDate)}
+                    </div>
+                    <div className="text-[10px] text-[#42565a] mt-0.5">{isLate ? 'متأخر عن الموعد' : 'في الموعد'}</div>
+                </div>
+                <div className="p-2.5 rounded-xl border border-[#dce1e6] bg-[#f8fafc]">
+                    <div className="text-[10.5px] text-[#42565a]">الأصناف والوحدات</div>
+                    <div className="text-xs font-extrabold font-mono text-[#1f2e3c] mt-0.5">
+                        {totalUnits} وحدة
+                    </div>
+                    <div className="text-[10px] text-[#42565a] mt-0.5">{(order.items || []).length} أصناف</div>
+                </div>
+                <div className="p-2.5 rounded-xl border border-[#dce1e6] bg-[#f8fafc]">
+                    <div className="text-[10.5px] text-[#42565a]">{isAdmin ? 'المبلغ المستحق' : 'رقم الحالة'}</div>
+                    <div className="text-xs font-extrabold font-mono text-[#2a70ab] mt-0.5">
+                        {isAdmin ? formatMoney(order.totalPrice) : `#${order.caseId}`}
+                    </div>
+                    <div className="text-[10px] text-[#42565a] mt-0.5">{order.shade ? `Shade ${order.shade}` : 'بدون لون'}</div>
+                </div>
+            </div>
+
+            {/* Direct Clickable Files Ribbon (STL, Design, Clinical Images) */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="p-2.5 rounded-xl border border-[#dce1e6] bg-[#f8fafc] flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 font-bold text-[#1f2e3c]">
+                        <Package size={14} className="text-[#2a70ab]" />
+                        <span>ملف STL</span>
+                    </span>
+                    {order.stlUrl ? (
+                        <div className="flex items-center gap-1 shrink-0">
+                            <a
+                                href={ensureAbsoluteUrl(order.stlUrl)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-2.5 py-1 rounded-lg bg-[#2a70ab] hover:bg-[#255989] text-white font-bold text-[10.5px] inline-flex items-center gap-1"
+                            >
+                                <span>فتح الملف</span>
+                                <ExternalLink size={11} />
+                            </a>
+                            <button
+                                type="button"
+                                onClick={() => copyText(order.stlUrl!, 'رابط STL')}
+                                className="p-1 rounded-lg bg-white border border-[#dce1e6] hover:bg-slate-100 text-[#42565a] cursor-pointer"
+                                title="نسخ الرابط"
+                            >
+                                <Copy size={12} />
+                            </button>
+                        </div>
+                    ) : (
+                        <span className="text-slate-400 text-[10.5px]">غير مرفق</span>
+                    )}
+                </div>
+
                 <div className="p-2.5 rounded-xl border border-[#dce1e6] bg-[#f8fafc] flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
                         <Link2 size={14} className="text-[#2a70ab] shrink-0" />
@@ -254,22 +449,23 @@ export function OrderInspector({
                     <div className="flex items-center gap-1 shrink-0">
                         {order.designUrl ? (
                             <>
+                                <a
+                                    href={ensureAbsoluteUrl(order.designUrl)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="px-2 py-1 rounded-lg bg-[#2a70ab] hover:bg-[#255989] text-white font-bold text-[10.5px] inline-flex items-center gap-1"
+                                >
+                                    <span>فتح</span>
+                                    <ExternalLink size={11} />
+                                </a>
                                 <button
                                     type="button"
                                     onClick={() => copyText(order.designUrl!, 'رابط التصميم')}
-                                    className="px-2 py-1 rounded-lg bg-[#2a70ab] text-white font-bold text-[10.5px] cursor-pointer"
+                                    className="p-1 rounded-lg bg-white border border-[#dce1e6] hover:bg-slate-100 text-[#42565a] cursor-pointer"
+                                    title="نسخ الرابط"
                                 >
-                                    نسخ
+                                    <Copy size={12} />
                                 </button>
-                                <a
-                                    href={order.designUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="p-1 rounded-lg bg-white border border-[#dce1e6] hover:bg-slate-100"
-                                    title="فتح / تحميل"
-                                >
-                                    <Download size={13} />
-                                </a>
                             </>
                         ) : (
                             <span className="text-slate-400 text-[10.5px]">لم يُرفع</span>
@@ -289,35 +485,29 @@ export function OrderInspector({
 
                 <div className="p-2.5 rounded-xl border border-[#dce1e6] bg-[#f8fafc] flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 font-bold">
-                        <Package size={14} className="text-[#2a70ab]" />
-                        <span>ملف STL</span>
-                    </span>
-                    {order.stlUrl ? (
-                        <button
-                            type="button"
-                            onClick={() => copyText(order.stlUrl!, 'رابط STL')}
-                            className="px-2 py-1 rounded-lg bg-white border border-[#dce1e6] text-[#2a70ab] font-bold text-[10.5px] cursor-pointer"
-                        >
-                            نسخ
-                        </button>
-                    ) : (
-                        <span className="text-slate-400 text-[10.5px]">غير مرفق</span>
-                    )}
-                </div>
-
-                <div className="p-2.5 rounded-xl border border-[#dce1e6] bg-[#f8fafc] flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 font-bold">
                         <ImageIcon size={14} className="text-[#2a70ab]" />
                         <span>الصور السريرية</span>
                     </span>
                     {order.imagesUrl ? (
-                        <button
-                            type="button"
-                            onClick={() => copyText(order.imagesUrl!, 'رابط الصور')}
-                            className="px-2 py-1 rounded-lg bg-white border border-[#dce1e6] text-[#2a70ab] font-bold text-[10.5px] cursor-pointer"
-                        >
-                            نسخ
-                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                            <a
+                                href={ensureAbsoluteUrl(order.imagesUrl)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-2 py-1 rounded-lg bg-[#2a70ab] hover:bg-[#255989] text-white font-bold text-[10.5px] inline-flex items-center gap-1"
+                            >
+                                <span>فتح</span>
+                                <ExternalLink size={11} />
+                            </a>
+                            <button
+                                type="button"
+                                onClick={() => copyText(order.imagesUrl!, 'رابط الصور')}
+                                className="p-1 rounded-lg bg-white border border-[#dce1e6] hover:bg-slate-100 text-[#42565a] cursor-pointer"
+                                title="نسخ الرابط"
+                            >
+                                <Copy size={12} />
+                            </button>
+                        </div>
                     ) : (
                         <span className="text-slate-400 text-[10.5px]">غير مرفقة</span>
                     )}
@@ -344,27 +534,33 @@ export function OrderInspector({
                     )}
                 </div>
                 <MiniFdiChart items={order.items || []} />
-                <div className="space-y-2">
+                <div className="space-y-1.5">
                     {(order.items || []).map((it, idx) => {
                         const teeth = Array.isArray(it.teethNumbers) ? it.teethNumbers : [];
                         const count = teeth.length > 0 ? teeth.length : 1;
+                        const teethLabel = teeth.length > 0 ? teeth.join(', ') : '—';
                         return (
-                            <div key={idx} className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-[#f8fafc] border border-[#dce1e6]">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="font-bold text-[#1f2e3c]">{it.serviceType}</span>
-                                    <span className="px-2 py-0.5 rounded-md bg-[#2a70ab]/10 text-[#2a70ab] font-mono font-bold">
+                            <div key={idx} className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-[#f8fafc] border border-[#dce1e6] text-xs">
+                                <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
+                                    <span className="font-bold text-[#1f2e3c] truncate">{it.serviceType}</span>
+                                    <span className="text-[#dce1e6]">|</span>
+                                    <span className="font-mono text-[11px] text-[#42565a] truncate" title={teethLabel}>
+                                        الأسنان: {teethLabel}
+                                    </span>
+                                    {order.shade && (
+                                        <>
+                                            <span className="text-[#dce1e6]">|</span>
+                                            <span className="font-mono text-[11px] font-bold text-[#2a70ab] shrink-0">
+                                                {order.shade}
+                                            </span>
+                                        </>
+                                    )}
+                                    <span className="px-2 py-0.5 rounded-md bg-[#2a70ab]/10 text-[#2a70ab] font-mono font-bold shrink-0">
                                         ×{count}
                                     </span>
-                                    <div className="flex items-center gap-1 flex-wrap">
-                                        {teeth.map(t => (
-                                            <span key={t} className="px-1.5 py-0.5 rounded bg-white border border-[#dce1e6] font-mono text-[10.5px]">
-                                                {t}
-                                            </span>
-                                        ))}
-                                    </div>
                                 </div>
                                 {isAdmin && (
-                                    <span className="font-mono font-bold text-[#1f2e3c]">
+                                    <span className="font-mono font-bold text-[#1f2e3c] shrink-0">
                                         {formatMoney((it.price || 0) * count)}
                                     </span>
                                 )}
@@ -431,43 +627,93 @@ export function OrderInspector({
         </div>
     );
 
-    const renderCommentsSection = () => (
-        <div className="space-y-3">
-            {visibleComments.length > 0 ? (
-                visibleComments.map(c => (
-                    <div key={c.id} className="p-3 rounded-xl bg-[#f8fafc] border border-[#dce1e6]">
-                        <div className="flex items-center justify-between text-[11px] mb-1">
-                            <span className="font-bold text-[#1f2e3c]">{c.userName}</span>
-                            <span className="text-slate-400 font-mono">{formatShortDate(c.createdAt)}</span>
+    const renderCommentsSection = () => {
+        const mentionCandidates = mentionQuery !== null
+            ? users
+                .filter(u => u.isActive !== false && u.role !== 'doctor' && u.name.toLowerCase().includes(mentionQuery))
+                .slice(0, 6)
+            : [];
+
+        return (
+            <div className="space-y-3">
+                {/* Pinned Standing Doctor Instructions & Order Instructions */}
+                {standingDoctorInstructions && (
+                    <div className="p-3.5 rounded-xl bg-amber-50/90 border border-amber-200 space-y-1">
+                        <div className="flex items-center gap-1.5 text-[11.5px] font-extrabold text-amber-900">
+                            <Bookmark size={14} className="text-amber-700 shrink-0" />
+                            <span>تعليمات دائمة للطبيب (د. {doctorDisplayName})</span>
                         </div>
-                        <p className="text-[#42565a] whitespace-pre-wrap">{c.text}</p>
+                        <p className="text-xs text-amber-950 leading-relaxed whitespace-pre-wrap">{standingDoctorInstructions}</p>
                     </div>
-                ))
-            ) : (
-                <div className="text-center py-6 text-slate-400">لا توجد تعليقات داخلية بعد.</div>
-            )}
-            {onAddComment && (
-                <div className="flex gap-2 pt-2">
-                    <input
-                        value={commentText}
-                        onChange={e => setCommentText(e.target.value)}
-                        onKeyDown={e => { if (e.key === 'Enter') void handleSendComment(); }}
-                        placeholder="أضف تعليقاً داخلياً للفريق..."
-                        className="flex-1 rounded-xl border border-[#dce1e6] px-3 py-2 text-xs focus:outline-none focus:border-[#2a70ab]"
-                    />
-                    <button
-                        type="button"
-                        disabled={submittingComment || !commentText.trim()}
-                        onClick={() => void handleSendComment()}
-                        className="px-4 py-2 rounded-xl bg-[#2a70ab] text-white font-bold cursor-pointer disabled:opacity-50 flex items-center gap-1"
-                    >
-                        <Send size={13} />
-                        <span>إرسال</span>
-                    </button>
-                </div>
-            )}
-        </div>
-    );
+                )}
+
+                {order.instructions && (
+                    <div className="p-3.5 rounded-xl bg-[#eef3f7] border border-[#2a70ab]/25 space-y-1">
+                        <div className="flex items-center gap-1.5 text-[11.5px] font-extrabold text-[#1f2e3c]">
+                            <FileText size={14} className="text-[#2a70ab] shrink-0" />
+                            <span>تعليمات الأوردر</span>
+                        </div>
+                        <p className="text-xs text-[#42565a] leading-relaxed whitespace-pre-wrap">{order.instructions}</p>
+                    </div>
+                )}
+
+                {visibleComments.length > 0 ? (
+                    visibleComments.map(c => (
+                        <div key={c.id} className="p-3 rounded-xl bg-[#f8fafc] border border-[#dce1e6]">
+                            <div className="flex items-center justify-between text-[11px] mb-1">
+                                <span className="font-bold text-[#1f2e3c]">{c.userName}</span>
+                                <span className="text-slate-400 font-mono">{formatDateTime(c.createdAt)}</span>
+                            </div>
+                            <p className="text-[#42565a] whitespace-pre-wrap leading-relaxed">{c.text}</p>
+                        </div>
+                    ))
+                ) : (
+                    <div className="text-center py-6 text-slate-400">لا توجد تعليقات داخلية بعد.</div>
+                )}
+
+                {onAddComment && (
+                    <div className="relative pt-2">
+                        {mentionCandidates.length > 0 && (
+                            <div className="absolute bottom-full right-0 left-0 mb-1.5 z-20 rounded-xl border border-[#dce1e6] bg-white shadow-lg p-1.5 space-y-0.5 max-h-48 overflow-y-auto">
+                                {mentionCandidates.map(u => (
+                                    <button
+                                        key={u.id}
+                                        type="button"
+                                        onClick={() => insertMention(u)}
+                                        className="w-full text-right px-2.5 py-1.5 rounded-lg hover:bg-[#eef3f7] flex items-center justify-between gap-2 text-xs cursor-pointer"
+                                    >
+                                        <span className="font-bold text-[#1f2e3c] flex items-center gap-1.5">
+                                            <AtSign size={12} className="text-[#2a70ab]" />
+                                            <span>{u.name}</span>
+                                        </span>
+                                        <span className="text-[10.5px] text-[#42565a]">{ROLE_LABELS[u.role] || u.role}</span>
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                        <div className="flex gap-2">
+                            <input
+                                value={commentText}
+                                onChange={e => handleCommentInputChange(e.target.value)}
+                                onKeyDown={e => { if (e.key === 'Enter') void handleSendComment(); }}
+                                placeholder="أضف تعليقاً داخلياً... اكتب @ للإشارة إلى زميل"
+                                className="flex-1 rounded-xl border border-[#dce1e6] px-3 py-2 text-xs focus:outline-none focus:border-[#2a70ab]"
+                            />
+                            <button
+                                type="button"
+                                disabled={submittingComment || !commentText.trim()}
+                                onClick={() => void handleSendComment()}
+                                className="px-4 py-2 rounded-xl bg-[#2a70ab] text-white font-bold cursor-pointer disabled:opacity-50 flex items-center gap-1"
+                            >
+                                <Send size={13} />
+                                <span>إرسال</span>
+                            </button>
+                        </div>
+                    </div>
+                )}
+            </div>
+        );
+    };
 
     const renderChatSection = () => {
         if (hasPortalAccount === false) {
@@ -551,38 +797,128 @@ export function OrderInspector({
         );
     };
 
-    const renderHistorySection = () => (
-        <div className="space-y-4">
-            {issueState !== 'none' && (
-                <div className="p-4 rounded-2xl bg-red-50 border border-red-200 space-y-2">
-                    <div className="flex items-center justify-between">
-                        <span className="font-extrabold text-red-800 flex items-center gap-1.5">
-                            <AlertTriangle size={15} />
-                            <span>حالة المشكلة: {ISSUE_STATE_LABELS_AR[issueState]}</span>
-                        </span>
-                    </div>
-                </div>
-            )}
-            <div className="space-y-2">
-                <div className="font-extrabold text-[#1f2e3c]">السجل الزمني للحالة</div>
-                {(order.statusHistory || []).length > 0 ? (
-                    [...(order.statusHistory || [])].reverse().map((h, i) => (
-                        <div key={i} className="flex items-start gap-2.5 p-2.5 rounded-xl bg-[#f8fafc] border border-[#dce1e6]">
-                            <History size={14} className="mt-0.5 text-[#2a70ab] shrink-0" />
-                            <div className="flex-1 min-w-0">
+    const renderHistorySection = () => {
+        const resolveUserName = (uid?: string | null, fallbackRole?: string | null) => {
+            if (uid) {
+                const found = users.find(u => u.id === uid);
+                if (found?.name) return found.name;
+            }
+            if (fallbackRole) return ROLE_LABELS[fallbackRole] || fallbackRole;
+            return 'النظام';
+        };
+
+        type UnifiedLogItem = {
+            id: string;
+            title: string;
+            detail?: string;
+            actor: string;
+            role?: string;
+            timestamp: string;
+        };
+
+        const eventItems: UnifiedLogItem[] = timelineEvents.map(ev => {
+            const label = EVENT_LABELS[ev.eventType] || ev.eventType;
+            const transition = ev.oldValue && ev.newValue
+                ? `${ev.oldValue} ← ${ev.newValue}`
+                : (ev.newValue || ev.reason || ev.notes || '');
+            return {
+                id: `ev-${ev.id}`,
+                title: label,
+                detail: transition || undefined,
+                actor: resolveUserName(ev.changedBy, ev.actorRole),
+                role: ev.actorRole ? (ROLE_LABELS[ev.actorRole] || ev.actorRole) : undefined,
+                timestamp: ev.changedAt,
+            };
+        });
+
+        const historyItems: UnifiedLogItem[] = historyEntries.map(h => {
+            const fieldLabel = FIELD_LABELS[h.fieldName] || h.fieldName;
+            return {
+                id: `hist-${h.id}`,
+                title: `تعديل ${fieldLabel}`,
+                detail: `${h.oldValue || '—'} ← ${h.newValue || '—'}`,
+                actor: resolveUserName(h.changedBy),
+                timestamp: h.changedAt,
+            };
+        });
+
+        const combined = [...eventItems, ...historyItems].sort(
+            (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+        );
+
+        if (combined.length === 0 && order.createdAt) {
+            combined.push({
+                id: 'created-fallback',
+                title: 'تم إنشاء الأوردر',
+                detail: `حالة #${order.caseId}`,
+                actor: rep?.name || 'النظام',
+                timestamp: order.createdAt,
+            });
+        }
+
+        return (
+            <div className="space-y-4">
+                {(issueState !== 'none' || orderIssues.length > 0) && (
+                    <div className="p-4 rounded-2xl bg-red-50 border border-red-200 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                            <span className="font-extrabold text-red-800 flex items-center gap-1.5">
+                                <AlertTriangle size={15} />
+                                <span>
+                                    {issueState !== 'none'
+                                        ? `حالة المشكلة الحالية: ${ISSUE_STATE_LABELS_AR[issueState]}`
+                                        : `سجل المشاكل (${orderIssues.length})`}
+                                </span>
+                            </span>
+                        </div>
+                        {orderIssues.map(issue => (
+                            <div key={issue.id} className="p-2.5 rounded-xl bg-white border border-red-100 text-xs space-y-1">
                                 <div className="flex items-center justify-between gap-2">
-                                    <span className="font-bold text-[#1f2e3c] truncate">{getStatusText(h.status)}</span>
-                                    <span className="font-mono text-[10.5px] text-slate-400 shrink-0">{formatShortDate(h.enteredAt)}</span>
+                                    <span className="font-bold text-red-800">
+                                        {issue.issueType} · {issue.causeCategory}
+                                    </span>
+                                    <span className="font-mono text-[10.5px] text-slate-400">
+                                        {formatDateTime(issue.createdAt)}
+                                    </span>
+                                </div>
+                                {issue.notes && <p className="text-[#42565a]">{issue.notes}</p>}
+                                <div className="flex items-center justify-between text-[10.5px] text-slate-500">
+                                    <span>المسجل: {issue.reporterName || resolveUserName(issue.reporterId)}</span>
+                                    {issue.resolvedAt && <span className="text-emerald-700 font-bold">تم الحل</span>}
                                 </div>
                             </div>
-                        </div>
-                    ))
-                ) : (
-                    <div className="text-center py-4 text-slate-400">لا يوجد سجل تغييرات مسجل.</div>
+                        ))}
+                    </div>
                 )}
+
+                <div className="space-y-2">
+                    <div className="font-extrabold text-[#1f2e3c]">السجل الزمني للأحداث والتعديلات</div>
+                    {historyLoading ? (
+                        <div className="text-center py-4 text-slate-400">جاري تحميل السجل...</div>
+                    ) : (
+                        combined.map(item => (
+                            <div key={item.id} className="flex items-start gap-2.5 p-2.5 rounded-xl bg-[#f8fafc] border border-[#dce1e6]">
+                                <History size={14} className="mt-0.5 text-[#2a70ab] shrink-0" />
+                                <div className="flex-1 min-w-0">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="font-bold text-[#1f2e3c] truncate">{item.title}</span>
+                                        <span className="font-mono text-[10.5px] text-slate-400 shrink-0">
+                                            {formatDateTime(item.timestamp)}
+                                        </span>
+                                    </div>
+                                    {item.detail && (
+                                        <p className="text-[11px] text-[#42565a] mt-0.5 break-words">{item.detail}</p>
+                                    )}
+                                    <div className="text-[10.5px] text-[#2a70ab] font-semibold mt-0.5">
+                                        بواسطة: {item.actor}{item.role ? ` (${item.role})` : ''}
+                                    </div>
+                                </div>
+                            </div>
+                        ))
+                    )}
+                </div>
             </div>
-        </div>
-    );
+        );
+    };
 
     const desktopTabs: { key: DesktopTab; label: string; badge?: number; urgent?: boolean; dot?: boolean }[] = [
         { key: 'details', label: 'التفاصيل والملفات' },
@@ -615,14 +951,17 @@ export function OrderInspector({
                 <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                         <div className="flex items-center gap-2 flex-wrap">
-                            <h2 className="text-lg font-extrabold text-[#1f2e3c]">{order.patientName}</h2>
+                            <h2 className="text-xl font-extrabold text-[#1f2e3c] flex items-center gap-1.5">
+                                <Stethoscope size={18} className="text-[#2a70ab] shrink-0" />
+                                <span>د. {doctorDisplayName}</span>
+                            </h2>
                             <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-lg bg-white border border-[#dce1e6] text-[#42565a]">
                                 #{order.caseId}
                             </span>
                             <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${badgeCls}`}>{statusLabel}</span>
                         </div>
-                        <div className="text-xs font-bold text-[#2a70ab] mt-1 flex items-center gap-1.5 flex-wrap">
-                            <span>د. {doctorDisplayName}</span>
+                        <div className="text-xs font-bold text-[#42565a] mt-1 flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[#1f2e3c]">المريض: {order.patientName}</span>
                             {order.branchName && (
                                 <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10.5px] font-bold">
                                     {order.branchName}
@@ -632,6 +971,16 @@ export function OrderInspector({
                                 <span className="px-2 py-0.5 rounded bg-purple-50 border border-purple-200 text-purple-800 text-[10.5px] font-bold">
                                     الطبيب المنفذ: د. {performingDoctorName}
                                 </span>
+                            )}
+                            {standingDoctorInstructions && (
+                                <button
+                                    type="button"
+                                    onClick={() => { setDesktopTab('comments'); setMobileTab('comms'); }}
+                                    className="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10.5px] font-bold hover:bg-amber-100 cursor-pointer inline-flex items-center gap-1"
+                                >
+                                    <Bookmark size={11} />
+                                    <span>تعليمات دائمة للطبيب</span>
+                                </button>
                             )}
                             {rep && <span className="text-[#42565a] font-normal">· المندوب: {rep.name}</span>}
                         </div>

@@ -303,6 +303,7 @@ export interface Order {
         userId: string;
         userName: string;
         createdAt: string;
+        mentionedUserIds?: string[];
     }[];
     representativeId?: string; // Linked Representative
     isRegistered?: boolean; // Flag for Accountant (Bibocad)
@@ -1457,6 +1458,57 @@ class MockDB {
     async getOrderIssues(filters?: { issueType?: string; startDate?: string; endDate?: string }): Promise<OrderIssue[]> {
         const { getOrderIssues } = await import('./supabase/orders');
         return getOrderIssues(filters);
+    }
+
+    async getOrderIssuesByOrder(orderId: string): Promise<OrderIssue[]> {
+        const { getOrderIssuesByOrder } = await import('./supabase/orders');
+        return getOrderIssuesByOrder(orderId);
+    }
+
+    async addOrderComment(
+        orderId: string,
+        text: string,
+        mentionedUserIds: string[] = []
+    ): Promise<{
+        id: string;
+        text: string;
+        userId: string;
+        userName: string;
+        createdAt: string;
+        mentionedUserIds?: string[];
+    }> {
+        const { supabase } = await import('../lib/supabase');
+        const { data, error } = await supabase.rpc('add_order_comment', {
+            p_order_id: orderId,
+            p_text: text,
+            p_mentioned_user_ids: mentionedUserIds,
+        });
+        if (!error && data && typeof data === 'object' && 'id' in data) {
+            return {
+                id: String(data.id),
+                text: 'text' in data ? String(data.text) : text.trim(),
+                userId: 'userId' in data ? String(data.userId) : 'unknown',
+                userName: 'userName' in data ? String(data.userName) : 'مستخدم',
+                createdAt: 'createdAt' in data ? String(data.createdAt) : new Date().toISOString(),
+                mentionedUserIds: 'mentionedUserIds' in data && Array.isArray(data.mentionedUserIds)
+                    ? data.mentionedUserIds.map(String)
+                    : mentionedUserIds,
+            };
+        }
+        // Fallback if RPC is not yet deployed in unit test / local mock
+        const existing = await this.getOrder(orderId);
+        const comment = {
+            id: crypto.randomUUID(),
+            text: text.trim(),
+            userId: 'unknown',
+            userName: 'مستخدم',
+            createdAt: new Date().toISOString(),
+            mentionedUserIds,
+        };
+        await this.updateOrder(orderId, {
+            comments: [...(existing?.comments || []), comment],
+        });
+        return comment;
     }
 
     async getPendingOrderEditProposals(): Promise<OrderEvent[]> {

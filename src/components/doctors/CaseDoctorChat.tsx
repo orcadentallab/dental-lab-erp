@@ -2,7 +2,7 @@ import { useRef, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Eye, Lock, MessageCircle, X } from 'lucide-react';
 import { doctorPortal } from '../../translations/doctorPortal';
-import { useDoctorChat, refreshDoctorChat } from '../../hooks/useDoctorChat';
+import { useDoctorChat, refreshDoctorChat, broadcastDoctorChatUpdate } from '../../hooks/useDoctorChat';
 import { doctorPortalService, type LabCaseChatRecipient } from '../../services/doctorPortalService';
 import DoctorChatThread, { ChatUnread, DoctorChatComposer } from './DoctorChatThread';
 
@@ -88,6 +88,7 @@ export function DoctorCaseChat({ orderId, threadId, lab, rtl = true, doctorName,
                     setSelected(id);
                     await refresh();
                     refreshDoctorChat();
+                    void broadcastDoctorChatUpdate({ threadId: id, orderId, doctorId: recipient?.id });
                 }} />
         </>}
     </div>;

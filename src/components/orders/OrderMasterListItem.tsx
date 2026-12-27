@@ -1,3 +1,4 @@
+import { AtSign } from 'lucide-react';
 import type { Doctor, Order, Supplier, User } from '../../services/db';
 import { getEffectiveIssueState, getEffectiveOrderDisplayStatus, getEffectiveProductionStatus } from '../../constants/orderLifecycle';
 import { ISSUE_STATE_LABELS_AR } from '../../constants/workflow';
@@ -15,6 +16,8 @@ export interface OrderMasterListItemProps {
     hideFinancials: boolean;
     unreadChatCount?: number;
     userRole?: string;
+    currentUserId?: string;
+    currentUserName?: string;
     onSelect: (order: Order) => void;
     onQuickForward?: (order: Order, action: WorkflowAction) => void;
 }
@@ -36,6 +39,8 @@ export function OrderMasterListItem({
     isAdmin,
     hideFinancials,
     unreadChatCount = 0,
+    currentUserId,
+    currentUserName,
     onSelect,
     onQuickForward,
 }: OrderMasterListItemProps) {
@@ -51,6 +56,14 @@ export function OrderMasterListItem({
     const prodStatus = getEffectiveProductionStatus(order);
     const issueState = getEffectiveIssueState(order);
     const isLate = checkIsLate(order);
+    const isMentioned = Boolean(
+        currentUserId &&
+        (order.comments || []).some(
+            c =>
+                (Array.isArray(c.mentionedUserIds) && c.mentionedUserIds.includes(currentUserId)) ||
+                (currentUserName && c.text?.includes(`@${currentUserName}`))
+        )
+    );
 
     const statusLabel =
         issueState !== 'none'
@@ -139,6 +152,12 @@ export function OrderMasterListItem({
                     <div className="flex items-center gap-1.5 min-w-0">
                         <span className="font-mono text-[10.5px] font-bold text-[#42565a] shrink-0">#{order.caseId}</span>
                         <span className="text-[13.5px] font-extrabold text-[#1f2e3c] truncate">{order.patientName}</span>
+                        {isMentioned && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-sky-100 text-[#2a70ab] border border-sky-200 text-[9.5px] font-bold inline-flex items-center gap-0.5 shrink-0">
+                                <AtSign size={10} />
+                                <span>إشارة</span>
+                            </span>
+                        )}
                     </div>
                     <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${theme.badge}`}>
                         {statusLabel}
@@ -175,6 +194,12 @@ export function OrderMasterListItem({
                     </span>
                 </div>
                 <div className="flex items-center gap-1.5">
+                    {isMentioned && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-sky-100 text-[#2a70ab] border border-sky-200 text-[10px] font-bold inline-flex items-center gap-0.5">
+                            <AtSign size={10} />
+                            <span>إشارة إليك</span>
+                        </span>
+                    )}
                     {isLate && (
                         <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold">متأخر</span>
                     )}

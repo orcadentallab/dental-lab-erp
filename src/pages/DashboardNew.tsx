@@ -5,7 +5,8 @@ import { differenceInCalendarDays } from 'date-fns';
 import { useAuth } from '../context/AuthContext';
 import { db, type Order, type Supplier, type User, type Doctor, type OrderEvent, type DashboardReviewItemType } from '../services/db';
 import { ORDER_EDIT_REASON_LABELS_AR, type OrderEditReasonCode } from '../constants/orderEditReasons';
-import { AlertTriangle, Clock, UserCheck, UserPlus, Package, Building2, PlusCircle, HelpCircle, MessageSquare, CheckSquare, X, Layers, Activity, Grid, Calendar } from 'lucide-react';
+import { AlertTriangle, AtSign, Clock, UserCheck, UserPlus, Package, Building2, PlusCircle, HelpCircle, MessageSquare, CheckSquare, X, Layers, Activity, Grid, Calendar } from 'lucide-react';
+import { useInAppNotifications } from '../hooks/useInAppNotifications';
 import AlertCard from '../components/dashboard/AlertCard';
 import OrderForm from '../components/orders/OrderForm';
 import OrderListModal from '../components/dashboard/OrderListModal';
@@ -71,6 +72,11 @@ const normalizeDeliveryDate = (date: string) => {
 
 export default function DashboardNew() {
     const { user } = useAuth();
+    const { notifications: inAppNotifications } = useInAppNotifications();
+    const unreadMentions = useMemo(
+        () => inAppNotifications.filter(n => n.eventType === 'order_mention' && !n.isRead),
+        [inAppNotifications]
+    );
     const navigate = useNavigate();
     const toast = useToast();
 
@@ -913,6 +919,37 @@ export default function DashboardNew() {
                     <span>{formattedToday}</span>
                 </span>
             </div>
+
+            {unreadMentions.length > 0 && (
+                <div className="rounded-2xl border border-[#2a70ab]/30 bg-white p-3.5 shadow-xs space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs font-extrabold text-[#1f2e3c]">
+                            <AtSign size={15} className="text-[#2a70ab]" />
+                            <span>إشارات لك في التعليقات ({unreadMentions.length})</span>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => navigate('/orders')}
+                            className="text-[11px] font-bold text-[#2a70ab] hover:underline cursor-pointer"
+                        >
+                            عرض الأوردرات
+                        </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                        {unreadMentions.slice(0, 6).map(m => (
+                            <button
+                                key={m.id}
+                                type="button"
+                                onClick={() => navigate(m.actionUrl || `/orders?highlight=${m.entityId}&tab=comments`)}
+                                className="text-right p-2.5 rounded-xl bg-[#eef3f7] hover:bg-[#dce1e6]/70 border border-[#dce1e6] transition cursor-pointer"
+                            >
+                                <div className="text-xs font-bold text-[#1f2e3c] truncate">{m.title}</div>
+                                <div className="text-[11px] text-[#42565a] truncate mt-0.5">{m.summary}</div>
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            )}
 
             {canViewDesignerWorkspace && (
                 <>

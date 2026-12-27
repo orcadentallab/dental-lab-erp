@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { supabase } from '../lib/supabase';
 import {
     notificationService,
     type InAppNotification,
@@ -62,13 +63,27 @@ export function useInAppNotifications() {
         window.addEventListener('focus', onVisibility);
         document.addEventListener('visibilitychange', onVisibility);
 
-        const timer = window.setInterval(onVisibility, 30000);
+        const channel = supabase
+            .channel(`in-app-notifs-${user.id}`)
+            .on(
+                'postgres_changes',
+                {
+                    event: '*',
+                    schema: 'public',
+                    table: 'in_app_notifications',
+                    filter: `recipient_id=eq.${user.id}`,
+                },
+                () => {
+                    void loadData();
+                }
+            )
+            .subscribe();
 
         return () => {
             window.removeEventListener(NOTIFICATION_CHANGED_EVENT, onEvent);
             window.removeEventListener('focus', onVisibility);
             document.removeEventListener('visibilitychange', onVisibility);
-            clearInterval(timer);
+            void supabase.removeChannel(channel);
         };
     }, [user?.id, loadData]);
 
