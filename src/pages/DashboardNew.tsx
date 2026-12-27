@@ -1321,101 +1321,176 @@ export default function DashboardNew() {
             </div>
 
             {activeModal === 'review-center' && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-6" dir="rtl">
-                    <div className="flex h-[92vh] w-full max-w-7xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl dark:bg-gray-800">
-                        <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4 dark:border-gray-700">
-                            <div>
-                                <h2 className="text-xl font-bold text-gray-900 dark:text-white">التعليقات وسجل التعديلات</h2>
-                                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">راجع التعليقات والتغييرات المطبقة على الحالات</p>
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-[#1f2e3c]/50 backdrop-blur-[2px] p-3 sm:p-5"
+                    dir="rtl"
+                    onClick={(e) => { if (e.target === e.currentTarget) setActiveModal(null); }}
+                >
+                    <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[#dce1e6] bg-white shadow-2xl">
+                        <div className="flex items-center justify-between gap-3 border-b border-[#dce1e6] bg-[#eef3f7] px-4 sm:px-5 py-4">
+                            <div className="flex items-center gap-3 min-w-0">
+                                <div className="w-10 h-10 rounded-xl bg-[#2a70ab]/15 text-[#2a70ab] flex items-center justify-center shrink-0">
+                                    <MessageSquare size={18} />
+                                </div>
+                                <div className="min-w-0">
+                                    <h2 className="text-base sm:text-lg font-extrabold text-[#1f2e3c]">التعليقات وسجل التعديلات</h2>
+                                    <p className="mt-0.5 text-xs text-[#42565a]">راجع التعليقات والتغييرات المطبقة على الحالات</p>
+                                </div>
                             </div>
-                            <button onClick={() => setActiveModal(null)} aria-label="إغلاق" className="rounded-lg p-2 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 dark:hover:bg-gray-700 dark:hover:text-white">
-                                <X size={24} />
+                            <button
+                                type="button"
+                                onClick={() => setActiveModal(null)}
+                                aria-label="إغلاق"
+                                className="w-9 h-9 rounded-xl border border-[#dce1e6] bg-white hover:bg-[#eef3f7] text-[#42565a] hover:text-[#1f2e3c] grid place-items-center transition-colors cursor-pointer shrink-0"
+                            >
+                                <X size={18} />
                             </button>
                         </div>
-                        <div className="grid grid-cols-2 gap-2 border-b border-gray-200 bg-gray-50 px-5 py-3 dark:border-gray-700 dark:bg-gray-900/40">
-                                            <button onClick={() => setReviewTab('comments')} className={`rounded-lg px-3 py-2 text-xs font-bold transition-colors ${reviewTab === 'comments' ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'}`}>
-                                                التعليقات ({unresolvedCommentItems.length})
-                                            </button>
-                                            <button onClick={() => setReviewTab('edits')} className={`rounded-lg px-3 py-2 text-xs font-bold transition-colors ${reviewTab === 'edits' ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'}`}>
-                                                سجل التعديلات ({unreviewedAppliedEdits.length})
-                                            </button>
-                                        </div>
-                        <div className="min-h-0 flex-1 overflow-hidden">
-                                        {reviewTab === 'comments' ? (
-                                        <div className="h-full divide-y divide-blue-100 overflow-y-auto dark:divide-blue-800">
-                                            {unresolvedCommentItems.length > 0 && <div className="px-4 py-2 flex justify-end bg-gray-50 dark:bg-gray-800/50">
-                                                <button onClick={() => void persistReviewMarks('comment', unresolvedCommentItems.map(({ comment }) => comment.id), setResolvedCommentIds)} className="text-[11px] font-bold text-blue-700 dark:text-blue-300 hover:underline">تمت مراجعة كل التعليقات</button>
-                                            </div>}
-                                            {unresolvedCommentItems.map(({ comment, order }) => (
-                                            <div
-                                                key={comment.id}
-                                                className="flex items-start gap-3 px-4 py-3 hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors"
-                                            >
-                                                <div className="flex-1 min-w-0">
-                                                    <div className="flex items-center gap-1.5 mb-1 flex-wrap">
-                                                        <span className="font-mono text-[10px] text-blue-500 font-bold">#{order.caseId}</span>
-                                                        <span className="text-xs font-bold text-gray-800 dark:text-white truncate">{order.patientName}</span>
-                                                        <span className="text-[10px] text-blue-600 dark:text-blue-400 font-semibold">— {comment.userName}</span>
-                                                    </div>
-                                                    <p className="text-xs text-gray-700 dark:text-gray-300 leading-relaxed">{comment.text}</p>
-                                                    <span className="text-[10px] text-gray-400 mt-0.5 block">
-                                                        {new Date(comment.createdAt).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                                                    </span>
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#dce1e6] bg-[#f8fafc] px-4 sm:px-5 py-2.5">
+                            <div className="flex items-center gap-1.5">
+                                <button
+                                    type="button"
+                                    onClick={() => setReviewTab('comments')}
+                                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${reviewTab === 'comments' ? 'bg-[#2a70ab] text-white' : 'bg-white border border-[#dce1e6] text-[#42565a] hover:bg-[#eef3f7]'}`}
+                                >
+                                    التعليقات ({unresolvedCommentItems.length})
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setReviewTab('edits')}
+                                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${reviewTab === 'edits' ? 'bg-[#2a70ab] text-white' : 'bg-white border border-[#dce1e6] text-[#42565a] hover:bg-[#eef3f7]'}`}
+                                >
+                                    سجل التعديلات ({unreviewedAppliedEdits.length})
+                                </button>
+                            </div>
+                            {reviewTab === 'comments' && unresolvedCommentItems.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => void persistReviewMarks('comment', unresolvedCommentItems.map(({ comment }) => comment.id), setResolvedCommentIds)}
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                                >
+                                    <CheckSquare size={14} />
+                                    <span>تمت مراجعة كل التعليقات</span>
+                                </button>
+                            )}
+                            {reviewTab === 'edits' && unreviewedAppliedEdits.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => void markAllAppliedEditsReviewed()}
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                                >
+                                    <CheckSquare size={14} />
+                                    <span>تمت مراجعة كل التعديلات</span>
+                                </button>
+                            )}
+                        </div>
+                        <div className="min-h-0 flex-1 overflow-y-auto bg-[#eef3f7]/55 p-4 sm:p-5">
+                            {reviewTab === 'comments' ? (
+                                <div className="space-y-2.5">
+                                    {unresolvedCommentItems.map(({ comment, order }) => (
+                                        <div
+                                            key={comment.id}
+                                            className="bg-white rounded-2xl border border-[#dce1e6] border-r-4 border-r-[#2a70ab] p-3.5 shadow-xs space-y-2"
+                                        >
+                                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                <div className="flex items-center gap-2 flex-wrap">
+                                                    <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-lg bg-[#f8fafc] border border-[#dce1e6] text-[#1f2e3c]">#{order.caseId}</span>
+                                                    <span className="text-sm font-extrabold text-[#1f2e3c]">{order.patientName}</span>
+                                                    <span className="text-xs font-bold text-[#2a70ab]">· {comment.userName}</span>
                                                 </div>
+                                                <span className="font-mono text-[11px] text-[#42565a]">
+                                                    {new Date(comment.createdAt).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                                                </span>
+                                            </div>
+                                            <p className="text-xs text-[#42565a] leading-relaxed">{comment.text}</p>
+                                            <div className="pt-2 border-t border-[#dce1e6]/70 flex items-center justify-end gap-2">
                                                 <button
-                                                    onClick={(e) => { e.stopPropagation(); resolveComment(comment.id); }}
-                                                    title="تم الرد ✓"
-                                                    className="shrink-0 mt-1 p-1 rounded-md text-blue-300 hover:text-blue-600 hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors"
+                                                    type="button"
+                                                    onClick={() => { setActiveModal(null); navigate(`/orders?highlight=${order.id}&tab=comments`); }}
+                                                    className="px-3 py-1.5 rounded-xl border border-[#dce1e6] bg-white hover:bg-[#eef3f7] text-xs font-bold text-[#1f2e3c] cursor-pointer"
                                                 >
-                                                    <CheckSquare className="w-4 h-4" />
+                                                    فتح الأوردر
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => { e.stopPropagation(); resolveComment(comment.id); }}
+                                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                                                >
+                                                    <CheckSquare size={13} />
+                                                    <span>تمت المراجعة</span>
                                                 </button>
                                             </div>
-                                        ))}
-                                            {unresolvedCommentItems.length === 0 && <p className="p-6 text-center text-xs text-gray-400">لا توجد تعليقات تحتاج مراجعة</p>}
                                         </div>
-                                        ) : (
-                                        <div className="h-full divide-y divide-blue-100 overflow-y-auto dark:divide-blue-800">
-                                            {unreviewedAppliedEdits.length > 0 && <div className="sticky top-0 z-10 px-4 py-2 flex justify-end bg-gray-50 dark:bg-gray-800 border-b border-blue-100 dark:border-blue-800">
-                                                <button onClick={() => void markAllAppliedEditsReviewed()} className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-blue-700"><CheckSquare size={14} /> تمت مراجعة كل التعديلات</button>
-                                            </div>}
-                                            {unreviewedAppliedEdits.map(edit => {
-                                                const relOrder = orders.find(o => o.id === edit.orderId);
-                                                const repUser = users.find(u => u.id === edit.changedBy);
-                                                const metadata = edit.metadata;
-                                                const changes = isRecord(metadata) && isRecord(metadata.changes) ? metadata.changes : {};
-                                                const oldValues = isRecord(metadata) && isRecord(metadata.oldValues) ? metadata.oldValues : {};
-                                                return (
-                                                    <div key={edit.id} className="p-4 bg-white dark:bg-gray-800">
-                                                        <div className="flex items-start justify-between gap-3 mb-3">
-                                                            <div>
-                                                                <div className="flex items-center gap-2 flex-wrap">
-                                                                    <span className="font-mono text-[11px] text-blue-600 font-bold">#{relOrder?.caseId || '—'}</span>
-                                                                    <span className="text-sm font-bold text-gray-900 dark:text-white">{relOrder?.patientName || 'حالة غير متاحة'}</span>
-                                                                </div>
-                                                                <p className="mt-1 text-[10px] text-gray-500">عدّلها {repUser?.name || 'مستخدم غير معروف'} · {new Date(edit.createdAt).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
-                                                            </div>
-                                                            <button onClick={() => markAppliedEditReviewed(edit.id)} title="تمت المراجعة" className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-green-200 bg-green-50 px-2.5 py-1.5 text-[11px] font-bold text-green-700 hover:bg-green-100 dark:border-green-800 dark:bg-green-900/20 dark:text-green-300"><CheckSquare size={14} /> تمت المراجعة</button>
-                                                        </div>
-                                                        <div className="space-y-2">
-                                                            {Object.entries(changes).map(([key, newValue]) => (
-                                                                <div key={key} className="rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden">
-                                                                    <div className="bg-gray-50 dark:bg-gray-900/50 px-3 py-1.5 text-xs font-bold text-gray-700 dark:text-gray-200">{FIELD_NAMES_AR[key] || key}</div>
-                                                                    <div className="grid grid-cols-[1fr_auto_1fr] items-stretch text-xs">
-                                                                        <div className="p-2.5 bg-red-50/70 text-red-800 dark:bg-red-900/10 dark:text-red-300"><span className="block text-[9px] font-bold opacity-70 mb-1">قبل</span>{renderProposalValue(key, oldValues[key])}</div>
-                                                                        <div className="flex items-center px-2 text-gray-400">←</div>
-                                                                        <div className="p-2.5 bg-green-50/70 text-green-800 dark:bg-green-900/10 dark:text-green-300"><span className="block text-[9px] font-bold opacity-70 mb-1">بعد</span>{renderProposalValue(key, newValue)}</div>
-                                                                    </div>
-                                                                </div>
-                                                            ))}
-                                                            {Object.keys(changes).length === 0 && <p className="text-xs text-gray-500">لا توجد تفاصيل متاحة لهذا التعديل.</p>}
-                                                            {edit.notes && <p className="rounded-lg bg-amber-50 p-2 text-[11px] text-amber-800 dark:bg-amber-900/20 dark:text-amber-300"><strong>ملاحظة:</strong> {edit.notes}</p>}
-                                                        </div>
+                                    ))}
+                                    {unresolvedCommentItems.length === 0 && (
+                                        <div className="p-8 text-center bg-white rounded-2xl border border-[#dce1e6] text-xs text-[#78a0a5]">
+                                            لا توجد تعليقات تحتاج مراجعة
+                                        </div>
+                                    )}
+                                </div>
+                            ) : (
+                                <div className="space-y-2.5">
+                                    {unreviewedAppliedEdits.map(edit => {
+                                        const relOrder = orders.find(o => o.id === edit.orderId);
+                                        const repUser = users.find(u => u.id === edit.changedBy);
+                                        const metadata = edit.metadata;
+                                        const changes = isRecord(metadata) && isRecord(metadata.changes) ? metadata.changes : {};
+                                        const oldValues = isRecord(metadata) && isRecord(metadata.oldValues) ? metadata.oldValues : {};
+                                        return (
+                                            <div key={edit.id} className="bg-white rounded-2xl border border-[#dce1e6] border-r-4 border-r-amber-500 p-3.5 shadow-xs space-y-2.5">
+                                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                    <div className="flex items-center gap-2 flex-wrap">
+                                                        <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-lg bg-[#f8fafc] border border-[#dce1e6] text-[#1f2e3c]">#{relOrder?.caseId || '—'}</span>
+                                                        <span className="text-sm font-extrabold text-[#1f2e3c]">{relOrder?.patientName || 'حالة غير متاحة'}</span>
+                                                        <span className="text-xs font-bold text-[#2a70ab]">· {repUser?.name || 'مستخدم غير معروف'}</span>
                                                     </div>
-                                                );
-                                            })}
-                                            {unreviewedAppliedEdits.length === 0 && <p className="p-6 text-center text-xs text-gray-400">لا توجد تعديلات تحتاج مراجعة</p>}
+                                                    <span className="font-mono text-[11px] text-[#42565a]">
+                                                        {new Date(edit.createdAt).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                                                    </span>
+                                                </div>
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                                    {Object.entries(changes).map(([key, newValue]) => (
+                                                        <div key={key} className="p-2.5 rounded-xl bg-[#f8fafc] border border-[#dce1e6] text-xs space-y-1">
+                                                            <div className="font-bold text-[#1f2e3c]">{FIELD_NAMES_AR[key] || key}</div>
+                                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                                                <span className="px-2 py-0.5 rounded bg-red-50 text-red-700 line-through">{renderProposalValue(key, oldValues[key])}</span>
+                                                                <span className="text-[#42565a]">←</span>
+                                                                <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-bold">{renderProposalValue(key, newValue)}</span>
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                                {Object.keys(changes).length === 0 && <p className="text-xs text-[#42565a]">لا توجد تفاصيل متاحة لهذا التعديل.</p>}
+                                                {edit.notes && <p className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900"><strong>ملاحظة:</strong> {edit.notes}</p>}
+                                                <div className="pt-2 border-t border-[#dce1e6]/70 flex items-center justify-end gap-2">
+                                                    {relOrder && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => { setActiveModal(null); navigate(`/orders?highlight=${relOrder.id}`); }}
+                                                            className="px-3 py-1.5 rounded-xl border border-[#dce1e6] bg-white hover:bg-[#eef3f7] text-xs font-bold text-[#1f2e3c] cursor-pointer"
+                                                        >
+                                                            فتح الأوردر
+                                                        </button>
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => markAppliedEditReviewed(edit.id)}
+                                                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                                                    >
+                                                        <CheckSquare size={13} />
+                                                        <span>تمت المراجعة</span>
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                    {unreviewedAppliedEdits.length === 0 && (
+                                        <div className="p-8 text-center bg-white rounded-2xl border border-[#dce1e6] text-xs text-[#78a0a5]">
+                                            لا توجد تعديلات تحتاج مراجعة
                                         </div>
-                                        )}
+                                    )}
+                                </div>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -2084,42 +2159,44 @@ export default function DashboardNew() {
                 title="طلبات تعديل معلقة لموافقة الأدمن"
                 isOpen={activeModal === 'pending-proposals'}
                 onClose={() => setActiveModal(null)}
-                showOrderHeaders={false}
+                count={pendingProposals.length}
             >
-                <div className="divide-y divide-gray-100 dark:divide-gray-700">
-                    {pendingProposals.map(proposal => {
-                        const relOrder = orders.find(o => o.id === proposal.orderId);
-                        const repUser = users.find(u => u.id === proposal.changedBy);
-                        return (
-                            <div key={proposal.id} className="p-4 flex justify-between items-center hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors text-right" dir="rtl">
-                                <div className="flex-1 min-w-0">
-                                    <div className="flex items-center gap-2 mb-1">
-                                        <span className="font-mono text-xs text-blue-500 font-bold">
-                                            {isFetchingMissing && !relOrder ? 'جاري التحميل...' : `#${relOrder?.caseId || '—'}`}
-                                        </span>
-                                        <span className="font-bold text-sm text-gray-800 dark:text-white">
-                                            {!isFetchingMissing && !relOrder ? 'الطلب غير موجود أو محذوف' : (relOrder?.patientName || '')}
-                                            {relOrder?.isDeleted && <span className="text-xs text-red-500 font-normal"> (محذوف)</span>}
-                                        </span>
-                                    </div>
-                                    <div className="text-xs text-gray-500 space-y-1">
-                                        <p>المندوب: {repUser?.name || 'غير معروف'} | السبب: {ORDER_EDIT_REASON_LABELS_AR[proposal.reason as OrderEditReasonCode] || proposal.reason}</p>
-                                        <p className="text-[10px] text-gray-400">تاريخ الطلب: {new Date(proposal.createdAt).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
-                                    </div>
+                {pendingProposals.map(proposal => {
+                    const relOrder = orders.find(o => o.id === proposal.orderId);
+                    const repUser = users.find(u => u.id === proposal.changedBy);
+                    return (
+                        <div key={proposal.id} className="bg-white rounded-2xl border border-[#dce1e6] border-r-4 border-r-[#2a70ab] p-3.5 shadow-xs flex flex-wrap justify-between items-center gap-3 text-right" dir="rtl">
+                            <div className="flex-1 min-w-0 space-y-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-lg bg-[#f8fafc] border border-[#dce1e6] text-[#1f2e3c]">
+                                        {isFetchingMissing && !relOrder ? 'جاري التحميل...' : `#${relOrder?.caseId || '—'}`}
+                                    </span>
+                                    <span className="font-extrabold text-sm text-[#1f2e3c]">
+                                        {!isFetchingMissing && !relOrder ? 'الطلب غير موجود أو محذوف' : (relOrder?.patientName || '')}
+                                        {relOrder?.isDeleted && <span className="text-xs text-red-600 font-normal"> (محذوف)</span>}
+                                    </span>
                                 </div>
-                                <button
-                                    onClick={() => {
-                                        setReviewingProposal(proposal);
-                                        setActiveModal(null);
-                                    }}
-                                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold transition-all hover:scale-105"
-                                >
-                                    مراجعة التعديلات
-                                </button>
+                                <div className="text-xs text-[#42565a] flex flex-wrap items-center gap-2">
+                                    <span>المندوب: <strong className="text-[#1f2e3c]">{repUser?.name || 'غير معروف'}</strong></span>
+                                    <span>·</span>
+                                    <span>السبب: {ORDER_EDIT_REASON_LABELS_AR[proposal.reason as OrderEditReasonCode] || proposal.reason}</span>
+                                    <span>·</span>
+                                    <span className="font-mono text-[11px]">{new Date(proposal.createdAt).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                                </div>
                             </div>
-                        );
-                    })}
-                </div>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setReviewingProposal(proposal);
+                                    setActiveModal(null);
+                                }}
+                                className="px-4 py-1.5 bg-[#2a70ab] hover:bg-[#255989] text-white rounded-xl text-xs font-bold transition-colors cursor-pointer shrink-0"
+                            >
+                                مراجعة التعديلات
+                            </button>
+                        </div>
+                    );
+                })}
             </OrderListModal>
 
             {/* Proposal Review Detail Modal */}
