@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
-    AlertTriangle, Archive, ArrowRight, AtSign, Bookmark, ChevronDown, ChevronUp, Copy,
+    AlertTriangle, Archive, ArrowRight, AtSign, Bookmark, CalendarClock, CheckCircle2, ChevronDown, ChevronUp, Copy,
     Edit3, ExternalLink, Eye, EyeOff, FileText, History, Image as ImageIcon, Link2, Lock,
-    MessageCircle, MoreHorizontal, Package, Send, Stethoscope, Trash2, Upload, X,
+    MessageCircle, MoreHorizontal, Package, PenTool, PlusCircle, Send, Stethoscope, Trash2, Upload, Wrench, X,
 } from 'lucide-react';
 import { db, type Doctor, type Order, type OrderEvent, type OrderHistoryEntry, type OrderIssue, type Supplier, type User } from '../../services/db';
 import { ensureAbsoluteUrl } from '../../lib/urlUtils';
@@ -233,6 +233,14 @@ export function OrderInspector({
     const [timelineEvents, setTimelineEvents] = useState<OrderEvent[]>([]);
     const [historyEntries, setHistoryEntries] = useState<OrderHistoryEntry[]>([]);
     const [orderIssues, setOrderIssues] = useState<OrderIssue[]>([]);
+    const [designRevisions, setDesignRevisions] = useState<{
+        id: string;
+        orderId: string;
+        revisionNo: number;
+        submittedBy: string | null;
+        submittedAt: string | null;
+        createdAt: string;
+    }[]>([]);
     const [historyLoading, setHistoryLoading] = useState(false);
 
     const isAdmin = userRole === 'admin';
@@ -262,11 +270,13 @@ export function OrderInspector({
             db.getOrderTimeline(order.id).catch(() => []),
             db.getOrderHistory(order.id).catch(() => []),
             db.getOrderIssuesByOrder(order.id).catch(() => []),
-        ]).then(([events, hist, issues]) => {
+            db.getOrderDesignRevisions(order.id).catch(() => []),
+        ]).then(([events, hist, issues, revs]) => {
             if (!active) return;
             setTimelineEvents(events);
             setHistoryEntries(hist);
             setOrderIssues(issues);
+            setDesignRevisions(revs);
         }).finally(() => {
             if (active) setHistoryLoading(false);
         });
@@ -870,27 +880,176 @@ export function OrderInspector({
             return 'النظام';
         };
 
+        const isRecord = (v: unknown): v is Record<string, unknown> =>
+            typeof v === 'object' && v !== null && !Array.isArray(v);
+
+        const formatFieldValue = (field: string, raw: unknown): string => {
+            if (raw === null || raw === undefined || raw === '') return '—';
+            const str = String(raw);
+            if (field === 'delivery_date') return formatShortDate(str);
+            if (field === 'supplier_id') return suppliers.find(s => s.id === str)?.name || str;
+            if (field === 'designer_id') return users.find(u => u.id === str)?.name || str;
+            if (field === 'representative_id') return users.find(u => u.id === str)?.name || str;
+            return formatLogValue(str);
+        };
+
+        type LogCategory = 'creation' | 'design' | 'production' | 'delivery' | 'edit' | 'issue';
         type UnifiedLogItem = {
             id: string;
+            category: LogCategory;
             title: string;
             detail?: string;
+            diffChips?: string[];
             actor: string;
             role?: string;
             timestamp: string;
         };
 
+        const CATEGORY_STYLE: Record<LogCategory, {
+            label: string;
+            nodeCls: string;
+            cardCls: string;
+            badgeCls: string;
+            Icon: typeof History;
+        }> = {
+            creation: {
+                label: 'إنشاء',
+                nodeCls: 'bg-slate-700 text-white border-slate-200',
+                cardCls: 'border-[#dce1e6] bg-[#f8fafc]',
+                badgeCls: 'bg-slate-200/80 text-slate-800',
+                Icon: PlusCircle,
+            },
+            design: {
+                label: 'تصميم',
+                nodeCls: 'bg-indigo-600 text-white border-indigo-200',
+                cardCls: 'border-indigo-200/80 bg-indigo-50/40',
+                badgeCls: 'bg-indigo-100 text-indigo-800',
+                Icon: PenTool,
+            },
+            production: {
+                label: 'إنتاج وبروفة',
+                nodeCls: 'bg-[#2a70ab] text-white border-sky-200',
+                cardCls: 'border-sky-200/80 bg-sky-50/40',
+                badgeCls: 'bg-sky-100 text-[#255989]',
+                Icon: Wrench,
+            },
+            delivery: {
+                label: 'تسليم',
+                nodeCls: 'bg-emerald-600 text-white border-emerald-200',
+                cardCls: 'border-emerald-200/80 bg-emerald-50/40',
+                badgeCls: 'bg-emerald-100 text-emerald-800',
+                Icon: CheckCircle2,
+            },
+            edit: {
+                label: 'تعديل / جدولة',
+                nodeCls: 'bg-amber-500 text-white border-amber-200',
+                cardCls: 'border-amber-200/80 bg-amber-50/40',
+                badgeCls: 'bg-amber-100 text-amber-800',
+                Icon: CalendarClock,
+            },
+            issue: {
+                label: 'مشكلة',
+                nodeCls: 'bg-red-600 text-white border-red-200',
+                cardCls: 'border-red-200/80 bg-red-50/50',
+                badgeCls: 'bg-red-100 text-red-800',
+                Icon: AlertTriangle,
+            },
+        };
+
+        const resolveEventCategory = (ev: OrderEvent): LogCategory => {
+            if (ev.eventType === 'order_created') return 'creation';
+            if (
+                ev.eventType.includes('issue') ||
+                ev.eventType.includes('reject') ||
+                ev.eventType.includes('remake') ||
+                ev.eventType.includes('return') ||
+                ev.eventType.includes('cancel') ||
+                ev.eventType === 'stage_failed' ||
+                ev.eventType === 'stage_blocked'
+            ) return 'issue';
+            if (
+                ev.eventType === 'order_delivered' ||
+                ev.eventType === 'final_delivered' ||
+                ev.eventType === 'order_ready' ||
+                ev.eventType === 'final_ready'
+            ) return 'delivery';
+            if (
+                ev.eventType === 'designer_changed' ||
+                ev.eventType === 'stl_url_changed' ||
+                ev.eventType === 'waiting_on_doctor_started' ||
+                ev.eventType === 'waiting_on_doctor_ended' ||
+                (ev.eventType === 'production_status_changed' &&
+                    ['Under Design', 'designing', 'Waiting Dr Approval', 'waiting_doctor'].includes(ev.newValue || ''))
+            ) return 'design';
+            if (
+                ev.eventType.includes('edit') ||
+                ev.eventType.includes('delivery_date') ||
+                ev.eventType.includes('delivery_type') ||
+                ev.eventType.includes('field_changed')
+            ) return 'edit';
+            return 'production';
+        };
+
+        const resolveStatusChangeTitle = (newValue?: string | null): string => {
+            switch (newValue) {
+                case 'Under Design':
+                case 'designing':
+                    return 'بدأ التصميم';
+                case 'Waiting Dr Approval':
+                case 'waiting_doctor':
+                    return 'تم رفع التصميم (بانتظار موافقة الطبيب)';
+                case 'Under Production':
+                case 'in_production':
+                    return 'تم الإرسال للإنتاج / المعمل';
+                case 'Try In':
+                case 'try_in_ready':
+                    return 'بدأت مرحلة البروفة (Try-In)';
+                case 'Ready':
+                case 'final_ready':
+                    return 'الحالة جاهزة للتسليم';
+                case 'Delivered':
+                case 'final_delivered':
+                    return 'تم التسليم النهائي';
+                default:
+                    return 'تم تغيير حالة الأوردر';
+            }
+        };
+
         const eventItems: UnifiedLogItem[] = timelineEvents.map(ev => {
-            const label = EVENT_LABELS[ev.eventType] || ev.eventType;
+            const title = ev.eventType === 'production_status_changed'
+                ? resolveStatusChangeTitle(ev.newValue)
+                : (EVENT_LABELS[ev.eventType] || ev.eventType);
+
+            const diffChips: string[] = [];
+            if (isRecord(ev.metadata) && isRecord(ev.metadata.changes)) {
+                const oldValues = isRecord(ev.metadata.oldValues) ? ev.metadata.oldValues : {};
+                for (const [field, nextRaw] of Object.entries(ev.metadata.changes)) {
+                    if (!(field in FIELD_LABELS)) continue;
+                    const label = FIELD_LABELS[field];
+                    const oldStr = formatFieldValue(field, oldValues[field]);
+                    const newStr = formatFieldValue(field, nextRaw);
+                    diffChips.push(`${label}: ${oldStr} ← ${newStr}`);
+                }
+            }
+
             const oldVal = formatLogValue(ev.oldValue);
             const newVal = formatLogValue(ev.newValue);
             const reasonVal = formatLogValue(ev.reason);
             const transition = oldVal && newVal
                 ? `${oldVal} ← ${newVal}`
                 : (newVal || reasonVal || ev.notes || '');
+
+            const detailParts = [
+                transition,
+                ev.notes && ev.notes !== transition ? ev.notes : '',
+            ].filter(Boolean);
+
             return {
                 id: `ev-${ev.id}`,
-                title: label,
-                detail: transition || undefined,
+                category: resolveEventCategory(ev),
+                title,
+                detail: detailParts.join(' · ') || undefined,
+                diffChips: diffChips.length > 0 ? diffChips : undefined,
                 actor: resolveUserName(ev.changedBy, ev.actorRole),
                 role: ev.actorRole ? (ROLE_LABELS[ev.actorRole] || ev.actorRole) : undefined,
                 timestamp: ev.changedAt,
@@ -899,34 +1058,76 @@ export function OrderInspector({
 
         const hasOrderCreatedEvent = timelineEvents.some(ev => ev.eventType === 'order_created');
         const historyItems: UnifiedLogItem[] = historyEntries
-            .filter(h => !(h.action_type === 'CREATE' && hasOrderCreatedEvent))
-            .map(h => {
-                const actionTitle = HISTORY_ACTION_LABELS[h.action_type] || h.action_type || 'تعديل على الأوردر';
-                const changedFields = h.action_type === 'CREATE' || !h.changes
-                    ? ''
-                    : Object.keys(h.changes)
-                        .filter(k => k in FIELD_LABELS)
-                        .map(k => FIELD_LABELS[k])
-                        .join('، ');
-                const actorName = h.user_name && h.user_name !== 'System/Unknown'
-                    ? h.user_name
-                    : resolveUserName(h.user_id);
-                return {
+            .filter(h => {
+                if (h.action_type === 'CREATE' && hasOrderCreatedEvent) return false;
+                if (!h.user_id && (!h.user_name || h.user_name === 'System/Unknown')) return false;
+                return true;
+            })
+            .flatMap((h): UnifiedLogItem[] => {
+                const diffChips = h.changes
+                    ? Object.entries(h.changes)
+                        .filter(([k]) => k in FIELD_LABELS)
+                        .map(([k, v]) => `${FIELD_LABELS[k]}: ${formatFieldValue(k, v?.old)} ← ${formatFieldValue(k, v?.new)}`)
+                    : [];
+                if (h.action_type === 'UPDATE' && diffChips.length === 0) return [];
+                return [{
                     id: `hist-${h.id}`,
-                    title: actionTitle,
-                    detail: changedFields ? `الحقول المعدلة: ${changedFields}` : undefined,
-                    actor: actorName,
+                    category: h.action_type === 'CREATE' ? 'creation' : 'edit',
+                    title: HISTORY_ACTION_LABELS[h.action_type] || h.action_type || 'تعديل بيانات الأوردر',
+                    diffChips: diffChips.length > 0 ? diffChips : undefined,
+                    actor: h.user_name && h.user_name !== 'System/Unknown'
+                        ? h.user_name
+                        : resolveUserName(h.user_id),
                     timestamp: h.created_at,
-                };
+                }];
             });
 
-        const combined = [...eventItems, ...historyItems].sort(
+        // Design submission entries (from design_revisions, or fallback to order.designSubmittedAt / system comment)
+        const designItems: UnifiedLogItem[] = designRevisions.map(rev => ({
+            id: `rev-${rev.id}`,
+            category: 'design',
+            title: `تم تسليم التصميم (نسخة #${rev.revisionNo})`,
+            actor: resolveUserName(rev.submittedBy || order.designerId, 'designer'),
+            role: 'مصمم',
+            timestamp: rev.submittedAt || rev.createdAt,
+        }));
+
+        const hasDesignSubmissionAlready =
+            designItems.length > 0 ||
+            timelineEvents.some(ev => ev.eventType === 'production_status_changed' && ['Waiting Dr Approval', 'waiting_doctor'].includes(ev.newValue || ''));
+
+        if (!hasDesignSubmissionAlready && order.designSubmittedAt) {
+            designItems.push({
+                id: 'design-submitted-fallback',
+                category: 'design',
+                title: 'تم تسليم التصميم',
+                actor: designer?.name || 'المصمم',
+                role: 'مصمم',
+                timestamp: order.designSubmittedAt,
+            });
+        } else if (!hasDesignSubmissionAlready) {
+            const designComment = (order.comments || []).find(
+                c => c.text?.includes('تم تسليم التصميم') || c.text?.includes('تم رفع التصميم')
+            );
+            if (designComment) {
+                designItems.push({
+                    id: `design-comment-${designComment.id}`,
+                    category: 'design',
+                    title: 'تم تسليم التصميم',
+                    actor: designComment.userName || designer?.name || 'المصمم',
+                    timestamp: designComment.createdAt,
+                });
+            }
+        }
+
+        const combined = [...eventItems, ...historyItems, ...designItems].sort(
             (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
         );
 
         if (combined.length === 0 && order.createdAt) {
             combined.push({
                 id: 'created-fallback',
+                category: 'creation',
                 title: 'تم إنشاء الأوردر',
                 detail: `حالة #${order.caseId}`,
                 actor: rep?.name || 'النظام',
@@ -973,25 +1174,50 @@ export function OrderInspector({
                     {historyLoading ? (
                         <div className="text-center py-4 text-slate-400">جاري تحميل السجل...</div>
                     ) : (
-                        combined.map(item => (
-                            <div key={item.id} className="flex items-start gap-2.5 p-2.5 rounded-xl bg-[#f8fafc] border border-[#dce1e6]">
-                                <History size={14} className="mt-0.5 text-[#2a70ab] shrink-0" />
-                                <div className="flex-1 min-w-0">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <span className="font-bold text-[#1f2e3c] truncate">{item.title}</span>
-                                        <span className="font-mono text-[10.5px] text-slate-400 shrink-0">
-                                            {formatDateTime(item.timestamp)}
+                        <div className="relative pr-4 space-y-2.5 before:content-[''] before:absolute before:top-3 before:bottom-3 before:right-[11px] before:w-0.5 before:bg-[#dce1e6]">
+                            {combined.map(item => {
+                                const style = CATEGORY_STYLE[item.category];
+                                const IconComp = style.Icon;
+                                return (
+                                    <div key={item.id} className="relative flex items-start gap-2.5">
+                                        <span className={`relative z-10 mt-2.5 w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 ${style.nodeCls}`}>
+                                            <IconComp size={12} />
                                         </span>
+                                        <div className={`flex-1 min-w-0 p-3 rounded-xl border ${style.cardCls}`}>
+                                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                <div className="flex items-center gap-1.5 min-w-0">
+                                                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${style.badgeCls}`}>
+                                                        {style.label}
+                                                    </span>
+                                                    <span className="font-extrabold text-[#1f2e3c] truncate">{item.title}</span>
+                                                </div>
+                                                <span className="font-mono text-[10.5px] text-slate-500 shrink-0">
+                                                    {formatDateTime(item.timestamp)}
+                                                </span>
+                                            </div>
+                                            {item.detail && (
+                                                <p className="text-[11.5px] text-[#42565a] mt-1 break-words">{item.detail}</p>
+                                            )}
+                                            {item.diffChips && item.diffChips.length > 0 && (
+                                                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                                    {item.diffChips.map((chip, idx) => (
+                                                        <span
+                                                            key={idx}
+                                                            className="px-2 py-0.5 rounded-lg bg-white border border-[#dce1e6] text-[11px] font-semibold text-[#1f2e3c]"
+                                                        >
+                                                            {chip}
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                            )}
+                                            <div className="text-[10.5px] text-[#2a70ab] font-semibold mt-1.5">
+                                                بواسطة: {item.actor}{item.role ? ` (${item.role})` : ''}
+                                            </div>
+                                        </div>
                                     </div>
-                                    {item.detail && (
-                                        <p className="text-[11px] text-[#42565a] mt-0.5 break-words">{item.detail}</p>
-                                    )}
-                                    <div className="text-[10.5px] text-[#2a70ab] font-semibold mt-0.5">
-                                        بواسطة: {item.actor}{item.role ? ` (${item.role})` : ''}
-                                    </div>
-                                </div>
-                            </div>
-                        ))
+                                );
+                            })}
+                        </div>
                     )}
                 </div>
             </div>

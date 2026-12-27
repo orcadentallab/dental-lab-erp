@@ -1465,6 +1465,32 @@ class MockDB {
         return getOrderIssuesByOrder(orderId);
     }
 
+    async getOrderDesignRevisions(orderId: string): Promise<{
+        id: string;
+        orderId: string;
+        revisionNo: number;
+        submittedBy: string | null;
+        submittedAt: string | null;
+        createdAt: string;
+    }[]> {
+        if (!orderId) return [];
+        const { supabase } = await import('../lib/supabase');
+        const { data, error } = await supabase
+            .from('design_revisions')
+            .select('id, order_id, revision_no, submitted_by, submitted_at, created_at')
+            .eq('order_id', orderId)
+            .order('revision_no', { ascending: true });
+        if (error || !data) return [];
+        return data.map(row => ({
+            id: String(row.id),
+            orderId: String(row.order_id),
+            revisionNo: Number(row.revision_no || 1),
+            submittedBy: row.submitted_by ? String(row.submitted_by) : null,
+            submittedAt: row.submitted_at ? String(row.submitted_at) : null,
+            createdAt: String(row.created_at),
+        }));
+    }
+
     async addOrderComment(
         orderId: string,
         text: string,
