@@ -7,8 +7,9 @@ import {
 import { db, type Doctor, type Order, type OrderEvent, type OrderHistoryEntry, type OrderIssue, type Supplier, type User } from '../../services/db';
 import { ensureAbsoluteUrl } from '../../lib/urlUtils';
 import { getEffectiveIssueState, getEffectiveOrderDisplayStatus, getEffectiveProductionStatus } from '../../constants/orderLifecycle';
-import { ISSUE_STATE_LABELS_AR } from '../../constants/workflow';
+import { ISSUE_STATE_LABELS_AR, PRODUCTION_STATUSES, PRODUCTION_STATUS_LABELS_AR } from '../../constants/workflow';
 import { ORDER_EDIT_REASON_LABELS_AR } from '../../constants/orderEditReasons';
+import { adminOverrideProductionStatus } from '../../services/supabase/orderWorkflow';
 import { checkIsLate, getStatusText } from '../../utils/orderUtils';
 import { filterVisibleOrderComments } from '../../utils/orderDisplay';
 import { buildExternalLabMessage } from '../../utils/externalLabWhatsApp';
@@ -207,7 +208,6 @@ export function OrderInspector({
     onOpenAccept,
     onAddComment,
     onArchiveToggle,
-    onAdminJump,
     hideFinancials: controlledHideFinancials,
     onToggleHideFinancials,
     initialTab,
@@ -708,7 +708,7 @@ export function OrderInspector({
             : [];
 
         return (
-            <div className="space-y-3">
+            <div className={`space-y-3 ${mentionCandidates.length > 0 ? 'pb-40' : ''}`}>
                 {/* Pinned Standing Doctor Instructions & Order Instructions */}
                 {standingDoctorInstructions && (
                     <div className="p-3.5 rounded-xl bg-amber-50/90 border border-amber-200 space-y-1">
@@ -737,7 +737,7 @@ export function OrderInspector({
                                 <span className="font-bold text-[#1f2e3c]">{c.userName}</span>
                                 <span className="text-slate-400 font-mono">{formatDateTime(c.createdAt)}</span>
                             </div>
-                            <p className="text-[#42565a] whitespace-pre-wrap leading-relaxed">{c.text}</p>
+                            <p className="text-[#42565a] whitespace-pre-wrap leading-relaxed">{renderCommentText(c.text)}</p>
                         </div>
                     ))
                 ) : (
@@ -747,7 +747,7 @@ export function OrderInspector({
                 {onAddComment && (
                     <div className="relative pt-2">
                         {mentionCandidates.length > 0 && (
-                            <div className="absolute bottom-full right-0 left-0 mb-1.5 z-20 rounded-xl border border-[#dce1e6] bg-white shadow-lg p-1.5 space-y-0.5 max-h-48 overflow-y-auto">
+                            <div className="absolute top-full right-0 left-0 mt-1.5 z-30 rounded-xl border border-[#dce1e6] bg-white shadow-xl p-1.5 space-y-0.5 max-h-48 overflow-y-auto">
                                 {mentionCandidates.map(u => (
                                     <button
                                         key={u.id}
@@ -864,7 +864,7 @@ export function OrderInspector({
         }
 
         return (
-            <div className="space-y-3">
+            <div className={`space-y-3 ${mentionCandidates.length > 0 ? 'pb-40' : ''}`}>
                 <DoctorCaseChat orderId={order.id} lab doctorName={doctorDisplayName} inboxLink />
             </div>
         );
@@ -1015,7 +1015,32 @@ export function OrderInspector({
             }
         };
 
-        const eventItems: UnifiedLogItem[] = timelineEvents.map(ev => {
+        const editAppliedTimestamps = timelineEvents
+            .filter(ev => ev.eventType === 'order_edit_applied')
+            .map(ev => new Date(ev.changedAt).getTime())
+            .filter(t => Number.isFinite(t));
+
+        const SINGLE_FIELD_EDIT_EVENTS = new Set([
+            'delivery_date_changed',
+            'delivery_type_changed',
+            'patient_name_changed',
+            'stl_url_changed',
+            'images_url_changed',
+            'priority_changed',
+            'urgency_changed',
+            'supplier_changed',
+            'designer_changed',
+            'order_field_changed',
+        ]);
+
+        const deduplicatedTimelineEvents = timelineEvents.filter(ev => {
+            if (!SINGLE_FIELD_EDIT_EVENTS.has(ev.eventType)) return true;
+            const ts = new Date(ev.changedAt).getTime();
+            if (!Number.isFinite(ts)) return true;
+            return !editAppliedTimestamps.some(editTs => Math.abs(editTs - ts) <= 3000);
+        });
+
+        const eventItems: UnifiedLogItem[] = deduplicatedTimelineEvents.map(ev => {
             const title = ev.eventType === 'production_status_changed'
                 ? resolveStatusChangeTitle(ev.newValue)
                 : (EVENT_LABELS[ev.eventType] || ev.eventType);
@@ -1116,6 +1141,16 @@ export function OrderInspector({
                     title: 'تم تسليم التصميم',
                     actor: designComment.userName || designer?.name || 'المصمم',
                     timestamp: designComment.createdAt,
+                });
+            } else if (order.designUrl) {
+                designItems.push({
+                    id: 'design-url-fallback',
+                    category: 'design',
+                    title: 'تم إرفاق رابط التصميم',
+                    detail: 'تاريخ الرفع غير مسجل في قاعدة البيانات',
+                    actor: designer?.name || 'المصمم',
+                    role: 'مصمم',
+                    timestamp: order.updatedAt || order.createdAt,
                 });
             }
         }
@@ -1254,18 +1289,19 @@ export function OrderInspector({
 
                 <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                            <h2 className="text-xl font-extrabold text-[#1f2e3c] flex items-center gap-1.5">
-                                <Stethoscope size={18} className="text-[#2a70ab] shrink-0" />
+                        <div className="flex items-center gap-2.5 flex-wrap">
+                            <h2 className="text-lg sm:text-xl font-extrabold text-[#1f2e3c]">{order.patientName}</h2>
+                            <span className="text-[#dce1e6] font-bold">·</span>
+                            <span className="text-base sm:text-lg font-extrabold text-[#2a70ab] flex items-center gap-1.5">
+                                <Stethoscope size={17} className="shrink-0" />
                                 <span>د. {doctorDisplayName}</span>
-                            </h2>
+                            </span>
                             <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-lg bg-white border border-[#dce1e6] text-[#42565a]">
                                 #{order.caseId}
                             </span>
                             <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${badgeCls}`}>{statusLabel}</span>
                         </div>
                         <div className="text-xs font-bold text-[#42565a] mt-1 flex items-center gap-1.5 flex-wrap">
-                            <span className="text-[#1f2e3c]">المريض: {order.patientName}</span>
                             {order.branchName && (
                                 <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10.5px] font-bold">
                                     {order.branchName}
@@ -1357,25 +1393,50 @@ export function OrderInspector({
                                     <MoreHorizontal size={15} />
                                 </button>
                                 {showAdminMenu && (
-                                    <div className="absolute left-0 top-full mt-1 z-30 w-44 rounded-xl border border-[#dce1e6] bg-white p-1.5 shadow-xl text-xs">
-                                        {onAdminJump && (
-                                            <button
-                                                type="button"
-                                                onClick={() => { setShowAdminMenu(false); onAdminJump(order); }}
-                                                className="w-full text-right px-3 py-2 rounded-lg hover:bg-[#eef3f7] font-bold text-[#1f2e3c] cursor-pointer"
-                                            >
-                                                نقل سريع للإنتاج
-                                            </button>
-                                        )}
+                                    <div className="absolute left-0 top-full mt-1 z-30 w-52 rounded-xl border border-[#dce1e6] bg-white p-1.5 shadow-xl text-xs space-y-0.5">
+                                        <div className="px-2.5 py-1 text-[10.5px] font-extrabold text-[#42565a]">
+                                            نقل سريع لمرحلة الإنتاج (أدمن)
+                                        </div>
+                                        {PRODUCTION_STATUSES.map(st => {
+                                            const isCurrent = prodStatus === st;
+                                            return (
+                                                <button
+                                                    key={st}
+                                                    type="button"
+                                                    disabled={isCurrent}
+                                                    onClick={async () => {
+                                                        setShowAdminMenu(false);
+                                                        try {
+                                                            await adminOverrideProductionStatus(order.id, st);
+                                                            onStatusChange(order.id, 'same');
+                                                            showToast(`تم نقل المرحلة إلى: ${PRODUCTION_STATUS_LABELS_AR[st]}`, 'success');
+                                                        } catch (err) {
+                                                            showToast(err instanceof Error ? err.message : 'تعذر نقل المرحلة', 'error');
+                                                        }
+                                                    }}
+                                                    className={`w-full text-right px-2.5 py-1.5 rounded-lg font-bold flex items-center justify-between gap-2 ${
+                                                        isCurrent
+                                                            ? 'bg-[#eef3f7] text-[#2a70ab] cursor-default'
+                                                            : 'text-[#1f2e3c] hover:bg-[#eef3f7] cursor-pointer'
+                                                    }`}
+                                                >
+                                                    <span>{PRODUCTION_STATUS_LABELS_AR[st]}</span>
+                                                    {isCurrent && <span className="text-[10px]">الحالية</span>}
+                                                </button>
+                                            );
+                                        })}
                                         {onArchiveToggle && (
-                                            <button
-                                                type="button"
-                                                onClick={() => { setShowAdminMenu(false); void onArchiveToggle(order); }}
-                                                className="w-full text-right px-3 py-2 rounded-lg hover:bg-[#eef3f7] font-bold text-[#1f2e3c] flex items-center gap-1.5 cursor-pointer"
-                                            >
-                                                <Archive size={13} />
-                                                <span>{order.isArchived ? 'استعادة من الأرشيف' : 'أرشفة الحالة'}</span>
-                                            </button>
+                                            <>
+                                                <div className="my-1 border-t border-[#dce1e6]" />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => { setShowAdminMenu(false); void onArchiveToggle(order); }}
+                                                    className="w-full text-right px-2.5 py-1.5 rounded-lg hover:bg-[#eef3f7] font-bold text-[#1f2e3c] flex items-center gap-1.5 cursor-pointer"
+                                                >
+                                                    <Archive size={13} />
+                                                    <span>{order.isArchived ? 'استعادة من الأرشيف' : 'أرشفة الحالة'}</span>
+                                                </button>
+                                            </>
                                         )}
                                     </div>
                                 )}

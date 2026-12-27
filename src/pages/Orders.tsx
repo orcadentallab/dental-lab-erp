@@ -537,6 +537,7 @@ function OrdersPage() {
 
             await db.updateOrderStatus(designLinkOrder.id, designLinkTargetStatus, {
                 designUrl: absoluteUrl,
+                designSubmittedAt: new Date().toISOString(),
                 comment,
                 userId: user?.id || 'system',
                 userName: user?.name || 'System',
@@ -1364,6 +1365,10 @@ function OrdersPage() {
                                 onRedo={(order) => setRedoOrder(order)}
                                 onOpenDesignLink={openDesignLinkModal}
                                 onOpenAccept={openAcceptOrder}
+                                onArchiveToggle={async (ord) => {
+                                    await db.updateOrder(ord.id, { isArchived: !ord.isArchived });
+                                    await refreshOrders(currentPage);
+                                }}
                                 onAddComment={handleInspectorAddComment}
                             />
                         </div>
