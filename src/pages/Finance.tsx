@@ -949,10 +949,10 @@ export default function Finance() {
                                         <tfoot className="bg-[#f6f9fc] font-bold border-t border-[#dce1e6]">
                                             <tr>
                                                 <td colSpan={activeTab === 'expenses' ? 4 : 3} className="p-3.5 text-xs text-[#42565a]">
-                                                    {activeTab === 'expenses' ? 'الإجمالي شامل العمولات والرسوم البنكية' : 'الإجمالي'}
+                                                    الإجمالي
                                                 </td>
                                                 <td className={clsx('p-3.5 tabular-nums', activeTab === 'expenses' ? 'text-rose-700' : 'text-emerald-700')}>
-                                                    {calculateTotal(activeTab === 'expenses' ? filteredExpenses : filteredIncome).toLocaleString()} ج.م
+                                                    {calculateTotal(activeTab === 'expenses' ? visibleExpenses : visibleIncome).toLocaleString()} ج.م
                                                 </td>
                                                 {(LEGACY_EXTERNAL_REGISTRATION_ENABLED || isFinanceAdminOrAccountant) && (
                                                     <td colSpan={(LEGACY_EXTERNAL_REGISTRATION_ENABLED ? 1 : 0) + (isFinanceAdminOrAccountant ? 1 : 0)}></td>
@@ -1225,7 +1225,7 @@ export default function Finance() {
                                     <tr>
                                         <td colSpan={3} className="p-3.5 text-xs text-[#42565a]">الإجمالي</td>
                                         <td className={clsx('p-3.5 tabular-nums', activeTab === 'doctors' ? 'text-emerald-700' : 'text-rose-700')}>
-                                            {calculateTotal(activeTab === 'doctors' ? filteredDoctorPayments : activeTab === 'suppliers' ? filteredSupplierPayments : filteredDesignerPayments).toLocaleString()} ج.م
+                                            {calculateTotal(activeTab === 'doctors' ? visibleDoctorPayments : activeTab === 'suppliers' ? visibleSupplierPayments : visibleDesignerPayments).toLocaleString()} ج.م
                                         </td>
                                         <td colSpan={1 + (LEGACY_EXTERNAL_REGISTRATION_ENABLED ? 1 : 0) + (isFinanceAdminOrAccountant ? 1 : 0)}></td>
                                     </tr>
