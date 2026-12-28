@@ -160,10 +160,14 @@ export const WORKSPACES: Record<string, WorkspaceTab[]> = {
             aliases: ['فواتير المعامل', 'مراجعة مطالبات الموردين', 'lab claims'],
         },
         {
-            id: 'finance.review', labelAr: 'المراجعة ولقطة الأرصدة', labelEn: 'Review & Snapshot',
-            path: '/financial-review', capability: 'view_finance',
-            matches: ['/balance-snapshot'],
-            aliases: ['المراجعة المالية', 'لقطة الأرصدة', 'الأرصدة', 'reconciliation', 'snapshot'],
+            id: 'finance.aging', labelAr: 'أعمار الديون', labelEn: 'Collections',
+            path: '/aging-report', capability: 'view_client_accounts',
+            aliases: ['التحصيل', 'المتأخرات', 'aging', 'debt', 'collections'],
+        },
+        {
+            id: 'doctors.retention', labelAr: 'المتابعة والتنشيط', labelEn: 'Retention',
+            path: '/doctors/retention', capability: 'view_doctor_retention',
+            aliases: ['الاستبقاء', 'تنشيط الأطباء', 'retention', 'reactivation'],
         },
     ],
     // The client-side counterpart to Finance: everything about a doctor's
@@ -179,11 +183,6 @@ export const WORKSPACES: Record<string, WorkspaceTab[]> = {
             id: 'finance.statements', labelAr: 'الفواتير', labelEn: 'Invoices',
             path: '/statements', capability: 'view_client_accounts',
             aliases: ['فاتورة', 'invoice', 'billing'],
-        },
-        {
-            id: 'finance.aging', labelAr: 'أعمار الديون', labelEn: 'Collections',
-            path: '/aging-report', capability: 'view_client_accounts',
-            aliases: ['التحصيل', 'المتأخرات', 'aging', 'debt', 'collections'],
         },
     ],
     // The address book used to be three sidebar rows -- Doctors, Staff and
@@ -207,11 +206,6 @@ export const WORKSPACES: Record<string, WorkspaceTab[]> = {
         {
             id: 'directory.doctorChatLog', labelAr: 'سجل نهاية اليوم', labelEn: 'End-of-day log',
             path: '/directory/doctor-chat-log', capability: 'view_doctor_chat_log',
-        },
-        {
-            id: 'doctors.retention', labelAr: 'المتابعة والتنشيط', labelEn: 'Retention',
-            path: '/doctors/retention', capability: 'view_doctor_retention',
-            aliases: ['الاستبقاء', 'تنشيط الأطباء', 'retention', 'reactivation'],
         },
     ],
     // Services, Users, Routes and the calendar were four more permanent rows
@@ -265,6 +259,12 @@ export const WORKSPACES: Record<string, WorkspaceTab[]> = {
             id: 'finance.capital', labelAr: 'رأس المال والأصول', labelEn: 'Capital & Assets',
             path: '/finance/capital', capability: 'view_capital',
             aliases: ['رأس المال', 'الأصول', 'capital', 'assets'],
+        },
+        {
+            id: 'finance.review', labelAr: 'المراجعة ولقطة الأرصدة', labelEn: 'Review & Snapshot',
+            path: '/financial-review', capability: 'view_finance',
+            matches: ['/balance-snapshot'],
+            aliases: ['المراجعة المالية', 'لقطة الأرصدة', 'الأرصدة', 'reconciliation', 'snapshot'],
         },
     ],
 };
@@ -374,21 +374,20 @@ export const SIDEBAR: SidebarEntry[] = [
     },
     {
         id: 'review', labelAr: 'المراجعة', labelEn: 'Review',
-        path: '/financial-review', capability: 'view_finance', section: 'operations',
+        path: '/aging-report', capability: 'view_finance', section: 'operations',
         workspace: 'review',
-        aliases: ['الخزينة', 'مطالبات المعامل', 'المراجعة المالية', 'لقطة الأرصدة', 'review', 'cashbox', 'claims'],
+        aliases: ['الخزينة', 'مطالبات المعامل', 'أعمار الديون', 'المتابعة والتنشيط', 'review', 'cashbox', 'claims', 'aging', 'retention'],
     },
     {
         // The client-side counterpart to Finance. Every internal role that
         // can read its own ledger gets this entry on 'view_accounts' alone;
-        // the accountant/coordinator/admin additionally see Invoices and
-        // Collections as extra tabs (view_client_accounts), and the admin
-        // sees Retention on top of that -- WorkspaceTabs hides the bar
+        // the accountant/coordinator/admin additionally see Invoices as an
+        // extra tab (view_client_accounts) -- WorkspaceTabs hides the bar
         // entirely for a role that only ever gets the one tab.
         id: 'accounts', labelAr: 'الحسابات', labelEn: 'Accounts',
         path: '/accounts', capability: 'view_accounts', section: 'operations',
         workspace: 'accounts',
-        aliases: ['كشف الحساب', 'الفواتير', 'أعمار الديون', 'حسابي', 'كشوف', 'statement', 'ledger'],
+        aliases: ['كشف الحساب', 'الفواتير', 'حسابي', 'كشوف', 'statement', 'ledger'],
     },
     {
         id: 'inventory', labelAr: 'المخزن والخامات', labelEn: 'Inventory',
@@ -416,7 +415,7 @@ export const SIDEBAR: SidebarEntry[] = [
         id: 'directory', labelAr: 'الأطباء', labelEn: 'Doctors',
         path: '/doctors', capability: 'view_directory', section: 'management', badge: 'doctorChat',
         workspace: 'directory',
-        aliases: ['الأطباء', 'العملاء', 'المتابعة والتنشيط', 'doctors', 'clients', 'retention'],
+        aliases: ['الأطباء', 'العملاء', 'doctors', 'clients'],
     },
     {
         id: 'reports', labelAr: 'التقارير', labelEn: 'Reports',

@@ -201,13 +201,13 @@ describe('visibility never disagrees with authorization', () => {
 
     it('balance snapshot is reachable -- it used to be authorised but hidden', () => {
         const caps = getCapabilities(makeUser('accountant'));
-        const review = WORKSPACES.review.find(tab => tab.id === 'finance.review');
+        const review = WORKSPACES.system.find(tab => tab.id === 'finance.review');
         expect(review?.matches).toContain('/balance-snapshot');
         expect(caps.has(review!.capability)).toBe(true);
     });
 
     it('doctor retention is admin-only, and the rep keeps its own accounts tab', () => {
-        const retention = WORKSPACES.directory.find(tab => tab.id === 'doctors.retention');
+        const retention = WORKSPACES.review.find(tab => tab.id === 'doctors.retention');
         const rep = getCapabilities(makeUser('representative'));
         expect(rep.has(retention!.capability)).toBe(false);
         expect(rep.has('view_accounts')).toBe(true);
@@ -219,7 +219,7 @@ describe('visibility never disagrees with authorization', () => {
             .filter(tab => getCapabilities(makeUser(role)).has(tab.capability))
             .map(tab => tab.id);
 
-        expect(tabsFor('admin')).toEqual(['doctors', 'directory.doctorChat', 'directory.doctorChatLog', 'doctors.retention']);
+        expect(tabsFor('admin')).toEqual(['doctors', 'directory.doctorChat', 'directory.doctorChatLog']);
         expect(tabsFor('coordinator')).toEqual(['doctors', 'directory.doctorChat']);
         expect(tabsFor('representative')).toEqual(['doctors']);
         expect(tabsFor('accountant')).toEqual([]);
@@ -250,13 +250,13 @@ describe('active state', () => {
     });
 
     it('a workspace tab lights up its parent sidebar entry', () => {
-        // Aging, Balance Snapshot and Retention moved from Finance/Directory
-        // into the Accounts workspace.
-        expect(activeSidebarEntry('/aging-report')?.id).toBe('accounts');
-        expect(activeSidebarEntry('/balance-snapshot')?.id).toBe('review');
+        // Aging and Retention live in the Review workspace; Balance Snapshot
+        // moved under System.
+        expect(activeSidebarEntry('/aging-report')?.id).toBe('review');
+        expect(activeSidebarEntry('/balance-snapshot')?.id).toBe('system');
         expect(activeSidebarEntry('/production/my-tasks')?.id).toBe('production');
         expect(activeSidebarEntry('/suppliers')?.id).toBe('system');
-        expect(activeSidebarEntry('/doctors/retention')?.id).toBe('directory');
+        expect(activeSidebarEntry('/doctors/retention')?.id).toBe('review');
         expect(activeSidebarEntry('/settings/work-calendar')?.id).toBe('system');
         expect(activeSidebarEntry('/users')?.id).toBe('system');
         expect(activeSidebarEntry('/services')?.id).toBe('system');
@@ -368,7 +368,7 @@ describe('the sidebar stays small', () => {
         for (const gone of ['doctors', 'employees', 'suppliers']) {
             expect(ids).not.toContain(gone);
         }
-        expect(WORKSPACES.directory.filter(tab => caps.has(tab.capability))).toHaveLength(4);
+        expect(WORKSPACES.directory.filter(tab => caps.has(tab.capability))).toHaveLength(3);
     });
 
     it('the System area is one entry, not one per admin page', () => {
@@ -378,7 +378,7 @@ describe('the sidebar stays small', () => {
         for (const gone of ['services', 'users', 'productionRoutes', 'settings']) {
             expect(ids).not.toContain(gone);
         }
-        expect(WORKSPACES.system.filter(tab => caps.has(tab.capability))).toHaveLength(9);
+        expect(WORKSPACES.system.filter(tab => caps.has(tab.capability))).toHaveLength(10);
     });
 
     it('a role with only Settings gets the area but no tab bar', () => {
