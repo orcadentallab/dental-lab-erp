@@ -8,6 +8,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Brain, RefreshCw, Clock, Shield, AlertTriangle, ChevronDown, FileText } from 'lucide-react';
 import { subMonths, startOfMonth, endOfMonth, format, subDays } from 'date-fns';
 import { analyticsService } from '../services/supabase/analyticsService';
+import { formatAppDate } from '../utils/dateFormat';
 import clsx from 'clsx';
 import { db } from '../services/db';
 import InsightCard, { InsightCardSkeleton } from '../components/ai/InsightCard';
@@ -418,7 +419,7 @@ export default function AIAnalytics() {
                                     <Clock size={16} className="text-gray-500" />
                                     <span>
                                         {selectedReport
-                                            ? new Date(selectedReport.created_at).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' })
+                                            ? formatAppDate(selectedReport.created_at)
                                             : 'الأرشيف'}
                                     </span>
                                     <ChevronDown size={16} className={clsx("transition-transform text-gray-400", isHistoryOpen && "rotate-180")} />
@@ -439,8 +440,8 @@ export default function AIAnalytics() {
                                                     )}
                                                 >
                                                     <div className="flex flex-col">
-                                                        <span className="font-medium">
-                                                            {new Date(report.created_at).toLocaleDateString('ar-EG')}
+                                                        <span className="font-medium" dir="ltr">
+                                                            {formatAppDate(report.created_at)}
                                                         </span>
                                                         <span className="text-xs text-gray-400 mt-0.5">
                                                             {new Date(report.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}

@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { useReactToPrint } from 'react-to-print';
 import { Printer, X, AlertCircle, Sparkles } from 'lucide-react';
 import type { Order, Doctor } from '../../services/db';
+import { formatAppDate } from '../../utils/dateFormat';
 
 interface CaseSlipPrintProps {
     order: Order;
@@ -137,7 +138,7 @@ export default function CaseSlipPrint({ order, doctor, onClose }: CaseSlipPrintP
                         )}
 
                         <div className="mt-4 pt-2 border-t border-slate-200 text-center text-[9px] text-slate-400 font-mono">
-                            Dental Lab ERP — تم الطباعة: {new Date().toLocaleDateString('ar-EG')}
+                            Dental Lab ERP — تم الطباعة: <span dir="ltr">{formatAppDate(new Date(), { alwaysShowYear: true })}</span>
                         </div>
                     </div>
                 </div>

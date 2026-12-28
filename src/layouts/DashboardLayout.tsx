@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { Outlet, useLocation, Link } from 'react-router-dom';
+import { Menu } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
 import GlobalSearch from '../components/GlobalSearch';
 import QuickActions from '../components/QuickActions';
@@ -11,7 +13,9 @@ import { getLandingRoute, activeSidebarEntry, visibleSidebarEntries } from '../l
 export default function DashboardLayout() {
     const { pathname } = useLocation();
     const { user } = useAuth();
+    const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const caps = getCapabilities(user);
+    const isOrdersPage = pathname === '/orders';
 
     // Search and "+ جديد" used to appear only on /dashboard, which meant a
     // user deep in a page had no way to start a task without navigating
@@ -33,39 +37,45 @@ export default function DashboardLayout() {
     const isSingleDestination = caps.has('self_profile_only');
 
     return (
-        <div className="flex h-screen overflow-hidden bg-surface-50 font-sans selection:bg-primary-500/30 selection:text-primary-900 dark:bg-surface-950">
-            {/* Ambient Background */}
-            <div className="pointer-events-none fixed inset-0 z-0">
-                <div className="absolute left-[-10%] top-[-10%] h-[40%] w-[40%] animate-pulse-slow rounded-full bg-primary-200/30 blur-[120px] mix-blend-multiply dark:bg-primary-900/10 dark:mix-blend-overlay" />
-                <div className="absolute bottom-[-10%] right-[-10%] h-[30%] w-[30%] animate-pulse-slow rounded-full bg-blue-200/30 blur-[100px] mix-blend-multiply [animation-delay:1s] dark:bg-blue-900/10 dark:mix-blend-overlay" />
-            </div>
+        <div className="flex h-screen overflow-hidden bg-[#eef3f7] text-[#1f2e3c] font-sans selection:bg-primary-500/30 selection:text-primary-900">
+            <div className="relative z-10 flex h-full w-full overflow-hidden">
+                <Sidebar mobileOpen={mobileMenuOpen} onMobileClose={() => setMobileMenuOpen(false)} />
+                <div className="flex flex-1 min-w-0 flex-col overflow-hidden bg-[#eef3f7]">
 
-            <div className="relative z-10 flex h-full w-full">
-                <Sidebar />
-                <div className="flex flex-1 flex-col overflow-hidden">
-
-                    {/* z-30: the header is global chrome and owns the search and
-                        quick-action menus, so it has to outrank page content --
-                        a page's own sticky bar used to paint over the open search
-                        results. Its children's z-index is scoped to this context,
-                        so raising it here is what actually lifts those menus.
-                        Modals (z-50+) and the sidebar stay above it on purpose. */}
-                    <header className="relative z-30 flex shrink-0 items-center gap-3 border-b border-teal-100/70 bg-white/70 px-4 py-2.5 backdrop-blur lg:px-8 print:hidden">
+                    <header className="relative z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#dce1e6] bg-white/95 px-3 backdrop-blur lg:px-8 print:hidden">
                         {isSingleDestination ? (
-                            <h1 className="flex-1 text-sm font-bold text-teal-900">ملفي المالي</h1>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setMobileMenuOpen(true)}
+                                    className="grid h-10 w-10 place-items-center rounded-xl bg-[#1f2e3c] text-white lg:hidden"
+                                    aria-label="فتح القائمة الرئيسية"
+                                >
+                                    <Menu size={18} />
+                                </button>
+                                <h1 className="text-sm font-bold text-[#1f2e3c]">ملفي المالي</h1>
+                            </div>
                         ) : (
                             <>
-                                <Link
-                                    to={headerTarget}
-                                    className="hidden shrink-0 text-[13px] font-bold text-teal-900 transition-colors hover:text-cyan-700 lg:block"
-                                    aria-label={areaPath ? undefined : 'الصفحة الرئيسية'}
-                                >
-                                    {active?.labelAr || 'ORCA Lab'}
-                                </Link>
+                                <div className="flex items-center gap-2 shrink-0">
+                                    <button
+                                        type="button"
+                                        onClick={() => setMobileMenuOpen(true)}
+                                        className="grid h-10 w-10 place-items-center rounded-xl bg-[#1f2e3c] text-white lg:hidden"
+                                        aria-label="فتح القائمة الرئيسية"
+                                    >
+                                        <Menu size={18} />
+                                    </button>
+                                    <Link
+                                        to={headerTarget}
+                                        className="hidden shrink-0 text-[13px] font-bold text-[#1f2e3c] transition-colors hover:text-[#2a70ab] lg:block"
+                                        aria-label={areaPath ? undefined : 'الصفحة الرئيسية'}
+                                    >
+                                        {active?.labelAr || 'ORCA Lab'}
+                                    </Link>
+                                </div>
                                 <div className="ms-auto flex flex-1 items-center gap-2 lg:justify-end">
-                                    {/* The mobile menu button is fixed at the start
-                                        edge, so the search box is inset past it. */}
-                                    <div className="ms-11 min-w-0 flex-1 lg:ms-0 lg:max-w-md">
+                                    <div className="min-w-0 flex-1 lg:max-w-md">
                                         <GlobalSearch />
                                     </div>
                                     <NotificationCenter />
@@ -77,9 +87,11 @@ export default function DashboardLayout() {
 
                     <main
                         id="dashboard-main"
-                        className="scrollbar-thin scrollbar-thumb-surface-300 dark:scrollbar-thumb-surface-700 flex-1 overflow-y-auto overflow-x-hidden overscroll-none p-4 lg:p-8"
+                        className={isOrdersPage
+                            ? 'flex-1 min-h-0 overflow-y-auto lg:overflow-hidden p-3 lg:p-4'
+                            : 'flex-1 overflow-y-auto overflow-x-hidden overscroll-none p-3.5 lg:p-7'}
                     >
-                        <div className="mx-auto max-w-7xl space-y-6">
+                        <div className={isOrdersPage ? 'h-full' : 'mx-auto max-w-7xl space-y-6'}>
                             <WorkspaceTabs />
                             <Outlet />
                         </div>

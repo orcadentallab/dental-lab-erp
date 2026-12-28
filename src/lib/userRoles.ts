@@ -94,6 +94,7 @@ export type Capability =
     | 'work_production_tasks'
     | 'manage_production_routes'
     | 'view_finance'
+    | 'view_payable_ledgers'
     /** Admin-only tabs inside the Finance workspace: cash boxes and the
      *  capital/assets ledger. Split out of view_finance so the accountant
      *  and coordinator get the workspace without those two panels. */
@@ -226,6 +227,9 @@ export function getCapabilities(user: User | null | undefined): Set<Capability> 
         // carry ten destinations at once.
         caps.add('view_client_accounts');
     }
+    if (isAdmin || role === 'accountant') {
+        caps.add('view_payable_ledgers');
+    }
     // Cash boxes and the capital/assets ledger are the two Finance tabs
     // that touch the company's own money rather than a client's or
     // supplier's account, so they stay admin-only same as before this
@@ -238,7 +242,7 @@ export function getCapabilities(user: User | null | undefined): Set<Capability> 
     // No role owns the whole address book -- the rep has doctors and staff,
     // the accountant staff and suppliers -- so the area opens on the union
     // rather than on a fourth grant nobody would remember to keep in sync.
-    if (caps.has('view_doctors') || caps.has('view_suppliers') || caps.has('view_staff')) {
+    if (caps.has('view_doctors') || caps.has('view_doctor_chat') || caps.has('view_doctor_chat_log') || caps.has('view_doctor_retention')) {
         caps.add('view_directory');
     }
     if (isAdmin) {

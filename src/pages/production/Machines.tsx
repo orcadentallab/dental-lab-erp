@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { formatAppDateTime } from '../../utils/dateFormat';
 import {
     Cpu, Plus, AlertTriangle, Power,
     Edit3, Trash2, Clock, RefreshCw, X, ShieldAlert
@@ -439,12 +440,12 @@ export default function Machines() {
                                                         {reasonObj?.label || dt.reason}
                                                     </span>
                                                 </td>
-                                                <td className="p-3 text-slate-600 font-mono">
-                                                    {new Date(dt.startedAt).toLocaleString('ar-EG')}
+                                                <td className="p-3 text-slate-600 font-mono" dir="ltr">
+                                                    {formatAppDateTime(dt.startedAt)}
                                                 </td>
-                                                <td className="p-3 text-slate-600 font-mono">
+                                                <td className="p-3 text-slate-600 font-mono" dir="ltr">
                                                     {dt.endedAt ? (
-                                                        new Date(dt.endedAt).toLocaleString('ar-EG')
+                                                        formatAppDateTime(dt.endedAt)
                                                     ) : (
                                                         <span className="text-red-600 font-bold flex items-center gap-1">
                                                             <Clock className="w-3.5 h-3.5 animate-spin" /> مستمر حتى الآن

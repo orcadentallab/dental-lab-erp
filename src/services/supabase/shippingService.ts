@@ -80,7 +80,7 @@ export interface ReadyToPackOrder {
   doctor_id: string;
   patient_name: string;
   total_price: number;
-  status: string;
+  status?: string;
   production_status: string;
   route_override_id?: string | null;
   shade: string | null;
@@ -133,7 +133,6 @@ export const shippingService = {
         doctor_id,
         patient_name,
         total_price,
-        status,
         production_status,
         route_override_id,
         shade,
@@ -182,7 +181,6 @@ export const shippingService = {
             case_id,
             patient_name,
             total_price,
-            status,
             production_status,
             route_override_id,
             shade

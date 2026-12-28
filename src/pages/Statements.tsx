@@ -1,4 +1,5 @@
 import CourierStatements from '../components/finance/CourierStatements';
+import { formatAppDate } from '../utils/dateFormat';
 /* eslint-disable @typescript-eslint/consistent-type-assertions, @typescript-eslint/no-explicit-any */
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useSearchParams, Link, Navigate } from 'react-router-dom';
@@ -1208,7 +1209,7 @@ function Statements({ showPayableStatements }: { showPayableStatements: boolean 
                                                                     {line.subName && <div className="text-[10px] text-indigo-500 font-semibold mt-0.5">📍 {line.subName}</div>}
                                                                     {line.services && <div className="text-[10px] text-slate-400 mt-0.5">{line.services}</div>}
                                                                 </td>
-                                                                <td className="px-3 py-2.5 text-center text-[11px] text-slate-500 font-mono">{line.date}</td>
+                                                                <td className="px-3 py-2.5 text-center text-[11px] text-slate-500 font-mono" dir="ltr">{formatAppDate(line.date)}</td>
                                                                 <td className="px-3 py-2.5 text-center font-mono text-xs font-semibold text-slate-800">{fmt(line.amount)}</td>
                                                             </tr>
                                                         ))}
@@ -1301,7 +1302,7 @@ function Statements({ showPayableStatements }: { showPayableStatements: boolean 
                                                                             : <span className="mt-1 inline-block text-[9px] px-1.5 py-0.5 rounded-full font-bold bg-slate-100 text-slate-500">{line.status}</span>;
                                                                     })()}
                                                                 </td>
-                                                                <td className="px-3 py-2.5 text-center text-[11px] text-slate-500 font-mono">{line.date}</td>
+                                                                <td className="px-3 py-2.5 text-center text-[11px] text-slate-500 font-mono" dir="ltr">{formatAppDate(line.date)}</td>
                                                                 <td className="px-3 py-2.5 text-center font-mono text-xs">
                                                                     {line.type === 'debit' ? <span className="text-red-600 font-semibold">{fmt(line.amount)}</span> : <span className="text-slate-300">—</span>}
                                                                 </td>

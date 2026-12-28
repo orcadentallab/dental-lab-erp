@@ -6,6 +6,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { Send, Plus, Trash2, MessageSquare, ChevronDown } from 'lucide-react';
 import clsx from 'clsx';
+import { formatAppDate } from '../../utils/dateFormat';
 import ChatMessage, { TypingIndicator, WelcomeMessage } from './ChatMessage';
 import {
     sendChatMessage,
@@ -261,7 +262,7 @@ export default function ChatInterface({ context }: ChatInterfaceProps) {
                                         {conv.title}
                                     </p>
                                     <p className="text-xs text-gray-400 mt-1">
-                                        {new Date(conv.updated_at).toLocaleDateString('ar-EG')}
+                                        {formatAppDate(conv.updated_at)}
                                     </p>
                                 </div>
                                 <button

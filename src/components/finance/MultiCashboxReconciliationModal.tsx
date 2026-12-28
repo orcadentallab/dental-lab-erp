@@ -1,19 +1,19 @@
-import { useState, useMemo } from 'react';
-import { 
-    X, CheckCircle2, Lightbulb, ArrowLeftRight, 
-    Calendar, CheckCheck, RefreshCw
+import { useState, useMemo, useEffect } from 'react';
+import {
+    X, CheckCheck, CheckCircle2, AlertTriangle, Lightbulb,
+    ArrowLeftRight, Calendar, RefreshCw
 } from 'lucide-react';
 import clsx from 'clsx';
-import { financeService, type CashboxSummaryRow } from '../../services/financeService';
-import DateField from '../ui/DateField';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { financeService, type CashboxSummaryRow } from '../../services/financeService';
+import DateField from '../ui/DateField';
 
 interface MultiCashboxReconciliationModalProps {
     rows: CashboxSummaryRow[];
     onClose: () => void;
     onSuccess: () => void;
-    onOpenTransfer?: (fromId: string, toId: string, amount: number) => void;
+    onOpenTransfer?: (fromCashboxId: string, toCashboxId: string, amount: number) => void;
 }
 
 function formatCurrency(value: number) {
@@ -29,67 +29,83 @@ export default function MultiCashboxReconciliationModal({
     const { user } = useAuth();
     const { success: toastSuccess, error: toastError } = useToast();
     const today = new Date().toISOString().split('T')[0];
-    const [reconciliationDate, setReconciliationDate] = useState(today);
-    const [generalNotes, setGeneralNotes] = useState('');
-    const [isSubmitting, setIsSubmitting] = useState(false);
 
     const activeRows = useMemo(() => rows.filter(r => r.cashbox.isActive), [rows]);
 
-    // State for actual balances and notes per cashbox
-    // Keyed by cashboxId: { actualBalance: string, notes: string }
-    const [entries, setEntries] = useState<Record<string, { actualBalance: string; notes: string }>>(() => {
-        const initial: Record<string, { actualBalance: string; notes: string }> = {};
+    const [reconciliationDate, setReconciliationDate] = useState(today);
+    const [generalNotes, setGeneralNotes] = useState('');
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [showUnfilledWarning, setShowUnfilledWarning] = useState(false);
+
+    const [entries, setEntries] = useState<Record<string, { actualBalance: string; notes: string; settleWithAdjustment: boolean }>>(() => {
+        const init: Record<string, { actualBalance: string; notes: string; settleWithAdjustment: boolean }> = {};
         activeRows.forEach(r => {
-            initial[r.cashbox.id] = {
+            init[r.cashbox.id] = {
                 actualBalance: '',
-                notes: ''
+                notes: '',
+                settleWithAdjustment: false
             };
         });
-        return initial;
+        return init;
     });
 
-    function handleSetActual(cashboxId: string, value: string) {
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') onClose();
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [onClose]);
+
+    function handleSetActual(id: string, value: string) {
+        setShowUnfilledWarning(false);
         setEntries(prev => ({
             ...prev,
-            [cashboxId]: {
-                ...prev[cashboxId],
-                actualBalance: value
-            }
+            [id]: { ...(prev[id] || { notes: '', settleWithAdjustment: false }), actualBalance: value }
         }));
     }
 
-    function handleSetNotes(cashboxId: string, value: string) {
+    function handleSetNotes(id: string, notes: string) {
         setEntries(prev => ({
             ...prev,
-            [cashboxId]: {
-                ...prev[cashboxId],
-                notes: value
-            }
+            [id]: { ...(prev[id] || { actualBalance: '', settleWithAdjustment: false }), notes }
         }));
     }
 
-    function handleMatchExpected(cashboxId: string, expectedBalance: number) {
-        handleSetActual(cashboxId, expectedBalance.toString());
+    function handleSetSettle(id: string, settleWithAdjustment: boolean) {
+        setEntries(prev => ({
+            ...prev,
+            [id]: { ...(prev[id] || { actualBalance: '', notes: '' }), settleWithAdjustment }
+        }));
+    }
+
+    function handleMatchExpected(id: string, expected: number) {
+        setShowUnfilledWarning(false);
+        setEntries(prev => ({
+            ...prev,
+            [id]: { ...(prev[id] || { notes: '', settleWithAdjustment: false }), actualBalance: expected.toString(), settleWithAdjustment: false }
+        }));
     }
 
     function handleMatchAllExpected() {
-        setEntries(prev => {
-            const next = { ...prev };
-            activeRows.forEach(r => {
-                next[r.cashbox.id] = {
-                    ...next[r.cashbox.id],
-                    actualBalance: r.expectedBalance.toString()
-                };
-            });
-            return next;
+        setShowUnfilledWarning(false);
+        const next: Record<string, { actualBalance: string; notes: string; settleWithAdjustment: boolean }> = {};
+        activeRows.forEach(r => {
+            next[r.cashbox.id] = {
+                actualBalance: r.expectedBalance.toString(),
+                notes: entries[r.cashbox.id]?.notes || '',
+                settleWithAdjustment: false
+            };
         });
+        setEntries(next);
     }
 
-    // Calculations
     const sessionStats = useMemo(() => {
         let totalExpected = 0;
         let totalActual = 0;
         let filledCount = 0;
+        let settleCount = 0;
+
         const boxDiffs: Array<{
             cashboxId: string;
             cashboxName: string;
@@ -98,21 +114,20 @@ export default function MultiCashboxReconciliationModal({
             diff: number;
             notes: string;
             isFilled: boolean;
+            willSettle: boolean;
         }> = [];
 
         activeRows.forEach(r => {
             const entry = entries[r.cashbox.id];
-            const isFilled = entry && entry.actualBalance.trim() !== '';
+            const isFilled = !!entry && entry.actualBalance.trim() !== '';
             const actualVal = isFilled ? Number(entry.actualBalance) : r.expectedBalance;
             const diff = actualVal - r.expectedBalance;
+            const willSettle = isFilled && Math.abs(diff) >= 0.01 && entry.settleWithAdjustment;
 
             totalExpected += r.expectedBalance;
-            if (isFilled) {
-                totalActual += actualVal;
-                filledCount++;
-            } else {
-                totalActual += r.expectedBalance;
-            }
+            totalActual += actualVal;
+            if (isFilled) filledCount++;
+            if (willSettle) settleCount++;
 
             boxDiffs.push({
                 cashboxId: r.cashbox.id,
@@ -121,7 +136,8 @@ export default function MultiCashboxReconciliationModal({
                 actual: actualVal,
                 diff,
                 notes: entry?.notes || '',
-                isFilled
+                isFilled,
+                willSettle
             });
         });
 
@@ -129,7 +145,6 @@ export default function MultiCashboxReconciliationModal({
         const surplusBoxes = boxDiffs.filter(b => b.diff > 0);
         const deficitBoxes = boxDiffs.filter(b => b.diff < 0);
 
-        // Check if there is an exact or near offset between surplus and deficit
         let offsetSuggestion: { fromBox: string; toBox: string; amount: number } | null = null;
         if (surplusBoxes.length > 0 && deficitBoxes.length > 0) {
             for (const s of surplusBoxes) {
@@ -152,32 +167,21 @@ export default function MultiCashboxReconciliationModal({
             totalActual,
             netDifference,
             filledCount,
+            settleCount,
             totalCount: activeRows.length,
             boxDiffs,
-            surplusBoxes,
-            deficitBoxes,
             offsetSuggestion
         };
     }, [activeRows, entries]);
 
-    async function handleSubmit(e: React.FormEvent) {
-        e.preventDefault();
-
-        // Check if all active cashboxes have actual balances
-        const unfilled = activeRows.filter(r => !entries[r.cashbox.id] || entries[r.cashbox.id].actualBalance.trim() === '');
-        if (unfilled.length > 0) {
-            if (!confirm(`يوجد ${unfilled.length} صندوق لم يتم إدخال رصيده الفعلي بعد. هل تريد اعتبار رصيدهم الفعلي مساوياً للرصيد الدفتري تلقائياً وإتمام الجلسة؟`)) {
-                return;
-            }
-        }
-
+    async function persistSession() {
         setIsSubmitting(true);
         try {
             const reconciliationsToSave = activeRows.map(r => {
                 const entry = entries[r.cashbox.id];
                 const isFilled = entry && entry.actualBalance.trim() !== '';
                 const actual = isFilled ? Number(entry.actualBalance) : r.expectedBalance;
-                const diff = actual - r.expectedBalance;
+                const diff = Math.round((actual - r.expectedBalance) * 100) / 100;
                 const notesParts: string[] = [];
                 if (entry?.notes?.trim()) notesParts.push(entry.notes.trim());
                 if (generalNotes.trim()) notesParts.push(`[جلسة موحدة: ${generalNotes.trim()}]`);
@@ -191,13 +195,36 @@ export default function MultiCashboxReconciliationModal({
                 };
             });
 
-            await financeService.batchSaveCashboxReconciliations(
+            const savedReconciliations = await financeService.batchSaveCashboxReconciliations(
                 reconciliationsToSave,
                 reconciliationDate,
                 user?.id || null
             );
 
-            toastSuccess(`تم تسجيل جلسة المطابقة الشاملة لـ ${activeRows.length} صندوق بنجاح`);
+            // Create linked cashbox adjustments only for opted-in rows with a real difference
+            const recByCashbox = new Map(savedReconciliations.map(rec => [rec.cashboxId, rec]));
+            let createdAdjustments = 0;
+            for (const row of reconciliationsToSave) {
+                const entry = entries[row.cashboxId];
+                if (!entry?.settleWithAdjustment || Math.abs(row.difference) < 0.01) continue;
+                const savedRec = recByCashbox.get(row.cashboxId);
+                await financeService.addCashboxAdjustment({
+                    cashboxId: row.cashboxId,
+                    amount: Math.abs(row.difference),
+                    type: row.difference > 0 ? 'increase' : 'decrease',
+                    date: reconciliationDate,
+                    reason: entry.notes?.trim() || 'تسوية فرق جلسة المطابقة الشاملة',
+                    reconciliationId: savedRec?.id ?? null,
+                    createdBy: user?.id ?? null
+                });
+                createdAdjustments++;
+            }
+
+            toastSuccess(
+                createdAdjustments > 0
+                    ? `تم حفظ المطابقة وإنشاء ${createdAdjustments} قيد تسوية لتحديث الرصيد الدفتري`
+                    : `تم تسجيل جلسة المطابقة الشاملة لـ ${activeRows.length} صندوق بنجاح`
+            );
             onSuccess();
             onClose();
         } catch (error) {
@@ -208,105 +235,116 @@ export default function MultiCashboxReconciliationModal({
         }
     }
 
+    function handleSubmit(e: React.FormEvent) {
+        e.preventDefault();
+        const unfilled = activeRows.filter(r => !entries[r.cashbox.id] || entries[r.cashbox.id].actualBalance.trim() === '');
+        if (unfilled.length > 0 && !showUnfilledWarning) {
+            setShowUnfilledWarning(true);
+            return;
+        }
+        void persistSession();
+    }
+
+    const unfilledCount = sessionStats.totalCount - sessionStats.filledCount;
+
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm animate-fade-in">
-            <div className="relative flex flex-col max-h-[94vh] w-full max-w-5xl rounded-2xl bg-white shadow-2xl overflow-hidden">
-                
+        <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1f2e3c]/50 p-3 sm:p-4 backdrop-blur-sm"
+            onClick={e => { if (e.target === e.currentTarget) onClose(); }}
+        >
+            <div className="relative flex flex-col max-h-[94vh] w-full max-w-5xl rounded-2xl border border-[#dce1e6] bg-white shadow-2xl overflow-hidden">
                 {/* Header */}
-                <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-6 py-4">
+                <div className="flex items-center justify-between border-b border-[#dce1e6] bg-[#f6f9fc] px-5 py-4">
                     <div className="flex items-center gap-3">
-                        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-sm">
-                            <CheckCheck size={22} />
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2a70ab] text-white shrink-0">
+                            <CheckCheck size={20} />
                         </div>
                         <div>
-                            <h2 className="text-xl font-black text-slate-900">
-                                جلسة مطابقة الخزائن والصناديق الشاملة
+                            <h2 className="text-lg font-extrabold text-[#1f2e3c]">
+                                جلسة مطابقة شاملة للصناديق
                             </h2>
-                            <p className="text-xs text-slate-500 mt-0.5">
-                                مطابقة متزامنة لكافة الصناديق النشطة ({activeRows.length} صندوق) مع التحليل التلقائي للفروقات
+                            <p className="text-xs text-[#42565a] mt-0.5">
+                                مطابقة متزامنة لكافة الصناديق النشطة ({activeRows.length} صندوق) مع خيار تسوية الفروقات بقيد دفتري
                             </p>
                         </div>
                     </div>
 
                     <button
+                        type="button"
                         onClick={onClose}
-                        className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-200 hover:text-slate-700 transition-colors"
+                        aria-label="إغلاق"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-[#42565a] hover:bg-[#eef3f7] hover:text-[#1f2e3c] transition-colors"
                     >
-                        <X size={20} />
+                        <X size={18} />
                     </button>
                 </div>
 
-                {/* Main Content & Table */}
+                {/* Form */}
                 <form onSubmit={handleSubmit} className="flex-1 flex flex-col overflow-hidden">
                     {/* Controls Strip */}
-                    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 bg-white p-4">
-                        <div className="flex items-center gap-3">
-                            <div className="flex items-center gap-2">
-                                <Calendar size={16} className="text-slate-500" />
-                                <label className="text-xs font-bold text-slate-700">تاريخ المطابقة:</label>
-                                <DateField
-                                    required
-                                    value={reconciliationDate}
-                                    onChange={setReconciliationDate}
-                                    ariaLabel="تاريخ المطابقة"
-                                    size="sm"
-                                    clearable={false}
-                                    className="w-40"
-                                />
-                            </div>
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dce1e6] bg-white px-5 py-3">
+                        <div className="flex items-center gap-2">
+                            <Calendar size={15} className="text-[#42565a]" />
+                            <label className="text-xs font-bold text-[#42565a]">تاريخ المطابقة:</label>
+                            <DateField
+                                required
+                                value={reconciliationDate}
+                                onChange={setReconciliationDate}
+                                ariaLabel="تاريخ المطابقة"
+                                size="sm"
+                                clearable={false}
+                                className="w-40"
+                            />
                         </div>
 
-                        <div className="flex items-center gap-2">
-                            <button
-                                type="button"
-                                onClick={handleMatchAllExpected}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100 transition-colors"
-                            >
-                                <CheckCircle2 size={13} />
-                                ملء الكل بالرصيد الدفتري
-                            </button>
-                        </div>
+                        <button
+                            type="button"
+                            onClick={handleMatchAllExpected}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#c9ddf0] bg-[#f0f6fb] px-3 py-1.5 text-xs font-bold text-[#2a70ab] hover:bg-[#e3eff9] transition-colors"
+                        >
+                            <CheckCircle2 size={13} />
+                            ملء الكل بالرصيد الدفتري
+                        </button>
                     </div>
 
-                    {/* Table of Cashboxes */}
-                    <div className="flex-1 overflow-y-auto p-4">
-                        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+                    {/* Table */}
+                    <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-[#eef3f7]/35">
+                        <div className="overflow-x-auto rounded-xl border border-[#dce1e6] bg-white">
                             <table className="w-full text-right text-xs">
-                                <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                                <thead className="bg-[#f6f9fc] text-[#42565a] font-bold border-b border-[#dce1e6]">
                                     <tr>
-                                        <th className="p-3 w-56">الصندوق / الحساب</th>
+                                        <th className="p-3 w-52">الصندوق</th>
                                         <th className="p-3 w-36">الرصيد الدفتري</th>
                                         <th className="p-3 w-48">الرصيد الفعلي (المعدود)</th>
-                                        <th className="p-3 w-36">الفرق (الفعلي - الدفتري)</th>
-                                        <th className="p-3">ملاحظات على هذا الصندوق</th>
+                                        <th className="p-3 w-48">الفرق وخيار التسوية</th>
+                                        <th className="p-3">ملاحظات</th>
                                     </tr>
                                 </thead>
-                                <tbody className="divide-y divide-slate-100 font-medium">
+                                <tbody className="divide-y divide-[#eef3f7]">
                                     {activeRows.map(row => {
                                         const entry = entries[row.cashbox.id];
                                         const actualStr = entry?.actualBalance || '';
                                         const isEntered = actualStr.trim() !== '';
                                         const actualNum = isEntered ? Number(actualStr) : row.expectedBalance;
-                                        const diff = actualNum - row.expectedBalance;
+                                        const diff = Math.round((actualNum - row.expectedBalance) * 100) / 100;
+                                        const hasDiff = isEntered && Math.abs(diff) >= 0.01;
 
                                         return (
-                                            <tr key={row.cashbox.id} className="hover:bg-slate-50/70 transition-colors">
+                                            <tr key={row.cashbox.id} className="hover:bg-[#eef3f7]/45 transition-colors">
                                                 <td className="p-3">
-                                                    <div className="font-black text-slate-900 text-sm">
-                                                        {row.cashbox.name}
-                                                    </div>
-                                                    <div className="mt-1 flex items-center gap-2">
-                                                        <span className="inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                                                    <div className="font-bold text-[#1f2e3c] text-sm">{row.cashbox.name}</div>
+                                                    <div className="mt-1 flex items-center gap-1.5">
+                                                        <span className="inline-flex items-center rounded-full border border-[#dce1e6] bg-[#eef3f7] px-2 py-0.5 text-[10px] font-bold text-[#42565a]">
                                                             {row.cashbox.type === 'cash' ? 'نقدي' : row.cashbox.type === 'bank' ? 'حساب بنكي' : row.cashbox.type === 'wallet' ? 'محفظة' : 'أخرى'}
                                                         </span>
                                                         {row.cashbox.isSaving && (
-                                                            <span className="inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                                                            <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
                                                                 ادخار
                                                             </span>
                                                         )}
                                                     </div>
                                                 </td>
-                                                <td className="p-3 font-mono font-black text-slate-800 text-sm">
+                                                <td className="p-3 tabular-nums font-bold text-[#1f2e3c] text-sm whitespace-nowrap">
                                                     {formatCurrency(row.expectedBalance)}
                                                 </td>
                                                 <td className="p-3">
@@ -317,13 +355,12 @@ export default function MultiCashboxReconciliationModal({
                                                             value={actualStr}
                                                             onChange={e => handleSetActual(row.cashbox.id, e.target.value)}
                                                             placeholder={row.expectedBalance.toFixed(2)}
-                                                            className="w-32 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-sm font-bold text-slate-900 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                                                            className="w-32 rounded-lg border border-[#dce1e6] bg-white px-2.5 py-1.5 tabular-nums text-sm font-bold text-[#1f2e3c] focus:border-[#2a70ab] focus:outline-none"
                                                         />
                                                         <button
                                                             type="button"
                                                             onClick={() => handleMatchExpected(row.cashbox.id, row.expectedBalance)}
-                                                            title="تطابق بالدفتري"
-                                                            className="rounded-lg border border-slate-200 bg-slate-100 px-2 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-300 transition-colors"
+                                                            className="rounded-lg border border-[#dce1e6] bg-[#f6f9fc] px-2 py-1.5 text-[11px] font-bold text-[#42565a] hover:border-[#2a70ab] hover:text-[#2a70ab] transition-colors"
                                                         >
                                                             مطابق
                                                         </button>
@@ -331,22 +368,34 @@ export default function MultiCashboxReconciliationModal({
                                                 </td>
                                                 <td className="p-3">
                                                     {!isEntered ? (
-                                                        <span className="inline-flex items-center rounded bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-500">
-                                                            في انتظار الإدخال
+                                                        <span className="inline-flex items-center rounded-full border border-[#dce1e6] bg-[#eef3f7] px-2.5 py-0.5 text-[11px] font-semibold text-[#42565a]">
+                                                            بانتظار الإدخال
                                                         </span>
-                                                    ) : diff === 0 ? (
-                                                        <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2.5 py-1 text-xs font-black text-emerald-800">
-                                                            <CheckCircle2 size={13} />
+                                                    ) : !hasDiff ? (
+                                                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                                                            <CheckCircle2 size={12} />
                                                             مطابق (0 ج.م)
                                                         </span>
-                                                    ) : diff > 0 ? (
-                                                        <span className="inline-flex items-center rounded bg-blue-100 px-2.5 py-1 font-mono text-xs font-black text-blue-800">
-                                                            فائض +{formatCurrency(diff)}
-                                                        </span>
                                                     ) : (
-                                                        <span className="inline-flex items-center rounded bg-rose-100 px-2.5 py-1 font-mono text-xs font-black text-rose-800">
-                                                            عجز {formatCurrency(diff)}
-                                                        </span>
+                                                        <div className="space-y-1.5">
+                                                            <span className={clsx(
+                                                                'inline-flex items-center rounded-full border px-2.5 py-0.5 tabular-nums text-[11px] font-bold',
+                                                                diff > 0
+                                                                    ? 'border-[#c9ddf0] bg-[#f0f6fb] text-[#2a70ab]'
+                                                                    : 'border-rose-200 bg-rose-50 text-rose-700'
+                                                            )}>
+                                                                {diff > 0 ? `فائض +${formatCurrency(diff)}` : `عجز ${formatCurrency(diff)}`}
+                                                            </span>
+                                                            <label className="flex items-center gap-1.5 text-[11px] font-bold text-[#2a70ab] cursor-pointer">
+                                                                <input
+                                                                    type="checkbox"
+                                                                    checked={entry?.settleWithAdjustment || false}
+                                                                    onChange={e => handleSetSettle(row.cashbox.id, e.target.checked)}
+                                                                    className="rounded border-[#dce1e6] text-[#2a70ab] focus:ring-[#2a70ab]"
+                                                                />
+                                                                تسوية الفرق بقيد
+                                                            </label>
+                                                        </div>
                                                     )}
                                                 </td>
                                                 <td className="p-3">
@@ -354,8 +403,8 @@ export default function MultiCashboxReconciliationModal({
                                                         type="text"
                                                         value={entry?.notes || ''}
                                                         onChange={e => handleSetNotes(row.cashbox.id, e.target.value)}
-                                                        placeholder="ملاحظات (سبب الفرق، كشف الحساب البنكي، إلخ)"
-                                                        className="w-full rounded-lg border border-slate-200 bg-slate-50/50 px-2.5 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none"
+                                                        placeholder="سبب الفرق أو ملاحظة..."
+                                                        className="w-full rounded-lg border border-[#dce1e6] bg-[#f6f9fc]/60 px-2.5 py-1.5 text-xs text-[#1f2e3c] placeholder:text-[#42565a]/50 focus:border-[#2a70ab] focus:bg-white focus:outline-none"
                                                     />
                                                 </td>
                                             </tr>
@@ -365,129 +414,140 @@ export default function MultiCashboxReconciliationModal({
                             </table>
                         </div>
 
-                        {/* Smart Cross-Analysis Banner */}
-                        <div className="mt-4 space-y-3">
-                            {/* Intelligent Discrepancy Matching Alert */}
-                            {sessionStats.offsetSuggestion && (
-                                <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 shadow-sm">
-                                    <div className="flex items-start gap-3">
-                                        <Lightbulb size={22} className="text-amber-600 flex-shrink-0 mt-0.5" />
-                                        <div className="flex-1">
-                                            <h4 className="text-sm font-black text-amber-900">
-                                                تحليل ذكي للفروقات: احتمال وجود تحويل غير مسجل أو توجيه خاطئ!
-                                            </h4>
-                                            <p className="text-xs text-amber-800 mt-1 leading-relaxed">
-                                                يوجد فائض في <b>{sessionStats.offsetSuggestion.fromBox}</b> بمبلغ ({formatCurrency(sessionStats.offsetSuggestion.amount)}) يقابله عجز بنفس القيمة تماماً في <b>{sessionStats.offsetSuggestion.toBox}</b>، وصافي الفرق الكلي بينهما <b>0 ج.م</b>.
-                                                هذا يدل غالباً على تحويل داخلي تم بين الصندوقين ولم يُسجل في السيستم، أو أن إيراداً/مصروفاً تم تسجيله على الصندوق الخطأ.
-                                            </p>
-                                            {onOpenTransfer && (
-                                                <div className="mt-2.5">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            const fromRow = activeRows.find(r => r.cashbox.name === sessionStats.offsetSuggestion?.fromBox);
-                                                            const toRow = activeRows.find(r => r.cashbox.name === sessionStats.offsetSuggestion?.toBox);
-                                                            if (fromRow && toRow) {
-                                                                onOpenTransfer(fromRow.cashbox.id, toRow.cashbox.id, sessionStats.offsetSuggestion!.amount);
-                                                            }
-                                                        }}
-                                                        className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700 shadow-sm transition-colors"
-                                                    >
-                                                        <ArrowLeftRight size={13} />
-                                                        تسجيل تحويل داخلي لتسوية الصندوقين الآن
-                                                    </button>
-                                                </div>
-                                            )}
-                                        </div>
+                        {/* Smart Cross-Analysis Offset Alert */}
+                        {sessionStats.offsetSuggestion && (
+                            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+                                <div className="flex items-start gap-3">
+                                    <span className="grid h-8 w-8 place-items-center rounded-lg bg-amber-100 text-amber-800 shrink-0">
+                                        <Lightbulb size={17} />
+                                    </span>
+                                    <div className="flex-1">
+                                        <h4 className="text-sm font-bold text-[#1f2e3c]">
+                                            تحليل ذكي للفروقات: احتمال وجود تحويل داخلي غير مسجل
+                                        </h4>
+                                        <p className="text-xs text-amber-900 mt-1 leading-relaxed">
+                                            يوجد فائض في <b>{sessionStats.offsetSuggestion.fromBox}</b> بمبلغ (<span className="tabular-nums font-bold">{formatCurrency(sessionStats.offsetSuggestion.amount)}</span>) يقابله عجز بنفس القيمة تماماً في <b>{sessionStats.offsetSuggestion.toBox}</b>.
+                                        </p>
+                                        {onOpenTransfer && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    const fromRow = activeRows.find(r => r.cashbox.name === sessionStats.offsetSuggestion?.fromBox);
+                                                    const toRow = activeRows.find(r => r.cashbox.name === sessionStats.offsetSuggestion?.toBox);
+                                                    if (fromRow && toRow) {
+                                                        onOpenTransfer(fromRow.cashbox.id, toRow.cashbox.id, sessionStats.offsetSuggestion!.amount);
+                                                    }
+                                                }}
+                                                className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg bg-[#1f2e3c] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#16222d] transition-colors"
+                                            >
+                                                <ArrowLeftRight size={13} />
+                                                تسجيل تحويل داخلي لتسوية الصندوقين
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
-                            )}
-
-                            {/* Net Difference Summary */}
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                                    <span className="text-xs font-bold text-slate-500">إجمالي الرصيد الدفتري (لكافة الصناديق)</span>
-                                    <p className="mt-1 font-mono text-base font-black text-slate-900">
-                                        {formatCurrency(sessionStats.totalExpected)}
-                                    </p>
-                                </div>
-                                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                                    <span className="text-xs font-bold text-slate-500">إجمالي الرصيد الفعلي (المعدود)</span>
-                                    <p className="mt-1 font-mono text-base font-black text-slate-900">
-                                        {formatCurrency(sessionStats.totalActual)}
-                                    </p>
-                                </div>
-                                <div className={clsx(
-                                    "rounded-xl border p-3",
-                                    sessionStats.netDifference === 0 ? "border-emerald-200 bg-emerald-50"
-                                    : sessionStats.netDifference > 0 ? "border-blue-200 bg-blue-50"
-                                    : "border-rose-200 bg-rose-50"
-                                )}>
-                                    <span className={clsx(
-                                        "text-xs font-bold",
-                                        sessionStats.netDifference === 0 ? "text-emerald-800"
-                                        : sessionStats.netDifference > 0 ? "text-blue-800"
-                                        : "text-rose-800"
-                                    )}>
-                                        صافي الفروقات الكلي عبر المعمل
-                                    </span>
-                                    <p className={clsx(
-                                        "mt-1 font-mono text-base font-black",
-                                        sessionStats.netDifference === 0 ? "text-emerald-700"
-                                        : sessionStats.netDifference > 0 ? "text-blue-700"
-                                        : "text-rose-700"
-                                    )}>
-                                        {sessionStats.netDifference === 0 ? '0.00 ج.م (مطابق تماماً)'
-                                        : sessionStats.netDifference > 0 ? `+${formatCurrency(sessionStats.netDifference)} (فائض كلي)`
-                                        : `${formatCurrency(sessionStats.netDifference)} (عجز كلي)`}
-                                    </p>
-                                </div>
                             </div>
+                        )}
 
-                            {/* General Session Notes */}
-                            <div className="rounded-xl border border-slate-100 bg-white p-3">
-                                <label className="block text-xs font-bold text-slate-700 mb-1">
-                                    ملاحظات عامة على جلسة المطابقة (تُحفظ مع كافة الصناديق):
-                                </label>
-                                <input
-                                    type="text"
-                                    value={generalNotes}
-                                    onChange={e => setGeneralNotes(e.target.value)}
-                                    placeholder="مثال: جرد نهاية الأسبوع بحضور المدير المالي ومطابقة كشوف حسابات البنوك..."
-                                    className="w-full rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs text-slate-800 focus:border-emerald-500 focus:bg-white focus:outline-none"
-                                />
+                        {/* Totals Summary */}
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            <div className="rounded-xl border border-[#dce1e6] bg-white p-3">
+                                <span className="text-xs font-semibold text-[#42565a]">إجمالي الرصيد الدفتري</span>
+                                <p className="mt-1 tabular-nums text-base font-extrabold text-[#1f2e3c]">
+                                    {formatCurrency(sessionStats.totalExpected)}
+                                </p>
+                            </div>
+                            <div className="rounded-xl border border-[#dce1e6] bg-white p-3">
+                                <span className="text-xs font-semibold text-[#42565a]">إجمالي الرصيد الفعلي</span>
+                                <p className="mt-1 tabular-nums text-base font-extrabold text-[#1f2e3c]">
+                                    {formatCurrency(sessionStats.totalActual)}
+                                </p>
+                            </div>
+                            <div className={clsx(
+                                'rounded-xl border p-3',
+                                Math.abs(sessionStats.netDifference) < 0.01
+                                    ? 'border-emerald-200 bg-emerald-50/60'
+                                    : sessionStats.netDifference > 0
+                                        ? 'border-[#c9ddf0] bg-[#f0f6fb]'
+                                        : 'border-rose-200 bg-rose-50/60'
+                            )}>
+                                <span className="text-xs font-semibold text-[#42565a]">صافي الفروقات الكلي</span>
+                                <p className={clsx(
+                                    'mt-1 tabular-nums text-base font-extrabold',
+                                    Math.abs(sessionStats.netDifference) < 0.01
+                                        ? 'text-emerald-700'
+                                        : sessionStats.netDifference > 0
+                                            ? 'text-[#2a70ab]'
+                                            : 'text-rose-700'
+                                )}>
+                                    {Math.abs(sessionStats.netDifference) < 0.01
+                                        ? '0.00 ج.م (مطابق)'
+                                        : sessionStats.netDifference > 0
+                                            ? `+${formatCurrency(sessionStats.netDifference)} (فائض)`
+                                            : `${formatCurrency(sessionStats.netDifference)} (عجز)`}
+                                </p>
                             </div>
                         </div>
+
+                        {/* General Notes */}
+                        <div className="rounded-xl border border-[#dce1e6] bg-white p-3">
+                            <label className="block text-xs font-bold text-[#42565a] mb-1">
+                                ملاحظات عامة على جلسة المطابقة (اختياري)
+                            </label>
+                            <input
+                                type="text"
+                                value={generalNotes}
+                                onChange={e => setGeneralNotes(e.target.value)}
+                                placeholder="مثال: جرد نهاية الأسبوع ومطابقة كشوف الحسابات..."
+                                className="w-full rounded-lg border border-[#dce1e6] bg-[#f6f9fc] px-3 py-2 text-xs text-[#1f2e3c] focus:border-[#2a70ab] focus:bg-white focus:outline-none"
+                            />
+                        </div>
+
+                        {showUnfilledWarning && unfilledCount > 0 && (
+                            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 flex items-center gap-2.5 text-xs font-bold text-amber-900">
+                                <AlertTriangle size={16} className="shrink-0 text-amber-700" />
+                                <span>
+                                    يوجد {unfilledCount} صندوق لم يُدخل رصيده الفعلي — اضغط «تأكيد وحفظ المطابقة» لاعتبارهم مطابقين للرصيد الدفتري.
+                                </span>
+                            </div>
+                        )}
                     </div>
 
-                    {/* Footer Buttons */}
-                    <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/80 px-6 py-4">
-                        <div className="text-xs text-slate-500 font-medium">
+                    {/* Footer */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#dce1e6] bg-[#f6f9fc] px-5 py-3.5">
+                        <div className="text-xs font-semibold text-[#42565a] tabular-nums">
                             تم إدخال {sessionStats.filledCount} من {sessionStats.totalCount} صندوق
+                            {sessionStats.settleCount > 0 && (
+                                <span className="ms-2 text-[#2a70ab] font-bold">
+                                    · سيتم إنشاء {sessionStats.settleCount} قيد تسوية
+                                </span>
+                            )}
                         </div>
 
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-2.5">
                             <button
                                 type="button"
                                 onClick={onClose}
-                                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors"
+                                className="rounded-lg border border-[#dce1e6] bg-white px-4 py-2 text-xs font-bold text-[#1f2e3c] hover:bg-[#eef3f7] transition-colors"
                             >
                                 إلغاء
                             </button>
                             <button
                                 type="submit"
                                 disabled={isSubmitting}
-                                className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-6 py-2 text-xs font-black text-white hover:bg-emerald-700 shadow-sm transition-colors disabled:opacity-50"
+                                className="inline-flex items-center gap-2 rounded-lg bg-[#2a70ab] px-5 py-2 text-xs font-bold text-white hover:bg-[#255989] transition-colors disabled:opacity-50"
                             >
                                 {isSubmitting ? (
                                     <>
                                         <RefreshCw size={14} className="animate-spin" />
-                                        جاري حفظ المطابقة...
+                                        جاري الحفظ...
                                     </>
                                 ) : (
                                     <>
-                                        <CheckCheck size={16} />
-                                        اعتماد وحفظ مطابقة جميع الصناديق ({activeRows.length})
+                                        <CheckCheck size={15} />
+                                        {showUnfilledWarning && unfilledCount > 0
+                                            ? 'تأكيد وحفظ المطابقة'
+                                            : `اعتماد وحفظ المطابقة (${activeRows.length})`}
                                     </>
                                 )}
                             </button>

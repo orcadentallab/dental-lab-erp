@@ -5,7 +5,7 @@ import { supabase } from '../../lib/supabase';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import DateField from '../ui/DateField';
-import { formatIsoForDisplay } from '../../utils/smartDate';
+import { formatAppDate, formatAppDateTime } from '../../utils/dateFormat';
 
 interface AuditEntry {
     id: number;
@@ -15,10 +15,6 @@ interface AuditEntry {
     new_date: string | null;
     reason: string;
 }
-
-const auditTime = new Intl.DateTimeFormat('ar-EG', {
-    dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo',
-});
 
 export default function AccountingDeliveryDateEditor({
     order,
@@ -100,7 +96,7 @@ export default function AccountingDeliveryDateEditor({
                         <span className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-xs text-surface-600 group-open/correction:hidden">
                             المحاسبي
                             {effectiveDate
-                                ? <time className="font-semibold tabular-nums text-surface-800" dateTime={effectiveDate} dir="ltr">{formatIsoForDisplay(effectiveDate)}</time>
+                                ? <time className="font-semibold tabular-nums text-surface-800" dateTime={effectiveDate} dir="ltr">{formatAppDate(effectiveDate)}</time>
                                 : <span>غير مسجّل</span>}
                         </span>
                     </span>
@@ -110,7 +106,7 @@ export default function AccountingDeliveryDateEditor({
                     <p className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs text-surface-600">
                         <span>التسليم المسجّل</span>
                         {recordedDate
-                            ? <time className="whitespace-nowrap font-semibold tabular-nums" dateTime={recordedDate} dir="ltr">{formatIsoForDisplay(recordedDate)}</time>
+                            ? <time className="whitespace-nowrap font-semibold tabular-nums" dateTime={recordedDate} dir="ltr">{formatAppDate(recordedDate)}</time>
                             : <span>غير مسجّل</span>}
                     </p>
                     <div className="grid grid-cols-[minmax(0,1fr)_minmax(8rem,1.55fr)] items-center gap-2">
@@ -147,7 +143,7 @@ export default function AccountingDeliveryDateEditor({
                         <ul className="divide-y divide-surface-200">
                             {audit.map(entry => (
                                 <li key={entry.id} className="space-y-1 py-1.5 text-xs">
-                                    <p className="font-semibold">{entry.actor_name || 'مستخدم سابق'} · <time dateTime={entry.changed_at}>{auditTime.format(new Date(entry.changed_at))}</time></p>
+                                    <p className="font-semibold">{entry.actor_name || 'مستخدم سابق'} · <time dateTime={entry.changed_at} dir="ltr">{formatAppDateTime(entry.changed_at, { timeZone: 'Africa/Cairo' })}</time></p>
                                     <p>من <bdi>{entry.old_date || 'التاريخ التلقائي'}</bdi> إلى <bdi>{entry.new_date || 'التاريخ التلقائي'}</bdi></p>
                                     <p>{entry.reason}</p>
                                 </li>

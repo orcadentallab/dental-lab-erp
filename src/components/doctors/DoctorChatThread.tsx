@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Download, Eye, Paperclip, Send, X } from 'lucide-react';
 import type { DoctorPortalText } from '../../translations/doctorPortal';
 import { doctorPortalService, type ChatWrite, type SupportThread } from '../../services/doctorPortalService';
-import { refreshDoctorChat } from '../../hooks/useDoctorChat';
+import { broadcastDoctorChatUpdate, refreshDoctorChat } from '../../hooks/useDoctorChat';
 import { notifyNotificationStateChange } from '../../services/supabase/notificationService';
 
 export function ChatUnread({ count = 0 }: { count?: number }) {
@@ -84,10 +84,15 @@ export default function DoctorChatThread({ thread, lab, text, rtl, refresh }: {
     rtl: boolean;
     refresh: () => Promise<unknown>;
 }) {
-    const last = thread.posts.at(-1)?.id;
-    const end = useRef<HTMLDivElement>(null);
     const [closing, setClosing] = useState(false);
     const [failed, setFailed] = useState(false);
+    const [optimisticPosts, setOptimisticPosts] = useState<SupportThread['posts']>([]);
+    const allPosts = [...thread.posts, ...optimisticPosts];
+    const last = allPosts.at(-1)?.id;
+    const end = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        setOptimisticPosts([]);
+    }, [thread.posts.length, thread.id]);
     useEffect(() => {
         if (!thread.unread || !last) return;
         void doctorPortalService.markChatRead(thread.id, last).then(() => {
@@ -101,9 +106,37 @@ export default function DoctorChatThread({ thread, lab, text, rtl, refresh }: {
     }, [last]);
 
     async function write(action: 'reply' | 'close', input: ChatWrite = {}) {
-        await doctorPortalService.writeChat(action, { ...input, threadId: thread.id });
-        await refresh();
-        refreshDoctorChat();
+        const trimmedBody = input.body?.trim() || (input.file ? '📎' : '');
+        let optimisticId: string | null = null;
+        if (action === 'reply' && trimmedBody) {
+            optimisticId = `opt-${Date.now()}`;
+            setOptimisticPosts(prev => [
+                ...prev,
+                {
+                    id: optimisticId!,
+                    body: trimmedBody,
+                    from_lab: Boolean(lab),
+                    created_at: new Date().toISOString(),
+                    attachment_name: input.file?.name,
+                },
+            ]);
+        }
+        try {
+            await doctorPortalService.writeChat(action, { ...input, threadId: thread.id });
+            await refresh();
+            refreshDoctorChat();
+            void broadcastDoctorChatUpdate({
+                threadId: thread.id,
+                orderId: thread.order_id || undefined,
+                doctorId: thread.doctor_id,
+            });
+            notifyNotificationStateChange();
+        } catch (err) {
+            if (optimisticId) {
+                setOptimisticPosts(prev => prev.filter(p => p.id !== optimisticId));
+            }
+            throw err;
+        }
     }
 
     const locale = rtl ? 'ar-EG' : 'en-GB';
@@ -126,18 +159,18 @@ export default function DoctorChatThread({ thread, lab, text, rtl, refresh }: {
             <Eye size={15} /> ظاهر للطبيب
         </div>}
         <div className="min-h-32 flex-1 space-y-2 overflow-y-auto bg-surface-50 p-3" style={{ maxHeight: '48vh' }}>
-            {thread.posts.map((post, index) => {
+            {allPosts.map((post, index) => {
                 const sent = post.from_lab === Boolean(lab);
                 const date = new Date(post.created_at);
                 const day = dayFormat.format(date);
-                const previous = thread.posts[index - 1];
+                const previous = allPosts[index - 1];
                 return <div key={post.id}>
                     {(!previous || dayFormat.format(new Date(previous.created_at)) !== day) &&
                         <p className="my-2 text-center text-xs font-medium text-surface-500">{day}</p>}
                     <div className={`flex ${sent ? 'justify-end' : 'justify-start'}`}>
                         <div className={`max-w-[88%] min-w-0 rounded-2xl px-3 py-2 ${sent
-                            ? 'rounded-ee-none bg-teal-700 text-white'
-                            : 'rounded-es-none border border-surface-200 bg-surface-0 text-surface-900'}`}>
+                            ? 'rounded-ee-none bg-[#2a70ab] text-white'
+                            : 'rounded-es-none border border-[#dce1e6] bg-white text-[#1f2e3c]'}`}>
                             <p className="mb-0.5 text-xs font-semibold opacity-90">{post.from_lab ? text.labReply : thread.doctor_name}</p>
                             {(post.body !== '📎' || !post.attachment_path) && <p dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm">{post.body}</p>}
                             {post.attachment_path && <button type="button"

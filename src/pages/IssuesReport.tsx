@@ -7,6 +7,7 @@ import { getPhysicalQcFailures } from '../services/supabase/production';
 import { analyticsService, type SupplierIssuePerformance } from '../services/supabase/analyticsService';
 import { useReportDateRange } from '../hooks/useReportDateRange';
 import ReportDateRangeFilter from '../components/reports/ReportDateRangeFilter';
+import { formatAppDate } from '../utils/dateFormat';
 import { hasCustomPermission, FIXED_SALARY_DESIGNER_PERMISSION } from '../lib/userRoles';
 import { getLabCostMetadata } from '../constants/financialObligations';
 
@@ -540,7 +541,7 @@ export default function IssuesReport() {
                                             </td>
                                             <td className="px-4 py-3">
                                                 <div className="text-xs font-bold text-surface-800" dir="ltr">
-                                                    {new Date(issue.createdAt).toLocaleDateString('en-GB')}
+                                                    {formatAppDate(issue.createdAt)}
                                                 </div>
                                                 <div className="text-[10px] text-surface-400">تاريخ المشكلة</div>
                                             </td>
@@ -561,7 +562,7 @@ export default function IssuesReport() {
                         <article key={failure.id} className="space-y-1 rounded-lg border border-surface-200 p-3 text-sm">
                             <p className="font-semibold">{failure.production_jobs.orders.case_id} · {failure.production_jobs.orders.patient_name}</p>
                             <p>{failure.name_override ?? 'الفحص الداخلي'} · {issueCauseLabel(failure.failure_cause_code)} · {failure.units_failed} وحدة</p>
-                            <p className="text-xs text-surface-600">{new Date(failure.completed_at).toLocaleDateString('ar-EG')} · {failure.qc_followup_run_id ? 'اتسجّل إجراء متابعة' : 'في انتظار إجراء'}</p>
+                            <p className="text-xs text-surface-600"><span dir="ltr">{formatAppDate(failure.completed_at)}</span> · {failure.qc_followup_run_id ? 'اتسجّل إجراء متابعة' : 'في انتظار إجراء'}</p>
                         </article>
                     ))}
                 </div>}

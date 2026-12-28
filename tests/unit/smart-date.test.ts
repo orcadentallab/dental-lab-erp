@@ -126,8 +126,8 @@ describe('parseSmartDate — rejection', () => {
 });
 
 describe('display helpers', () => {
-    it('formats ISO as dd/MM/yyyy and survives an empty value', () => {
-        expect(formatIsoForDisplay('2026-09-01')).toBe('01/09/2026');
+    it('formats ISO as dd-MM-yyyy and survives an empty value', () => {
+        expect(formatIsoForDisplay('2026-09-01')).toBe('01-09-2026');
         expect(formatIsoForDisplay('')).toBe('');
         expect(formatIsoForDisplay(null)).toBe('');
     });

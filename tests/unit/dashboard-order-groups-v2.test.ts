@@ -79,7 +79,7 @@ describe('dashboard V2 order grouping', () => {
 
         expect(source).toContain("label: 'رفض طبيب'");
         expect(source).toContain("label: 'إعادة إنتاج'");
-        expect(source).toContain('breakdown={rejectedBreakdownItems}');
+        expect(source).toContain('breakdown: rejectedBreakdownItems');
         expect(alertCardSource.match(/breakdown\.map/g)).toHaveLength(1);
     });
 

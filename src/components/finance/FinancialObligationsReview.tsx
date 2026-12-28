@@ -3,6 +3,7 @@ import { Search, RefreshCw } from 'lucide-react';
 import clsx from 'clsx';
 import { db, type FinancialObligationReviewItem, type FinancialObligationsReviewParams } from '../../services/db';
 import DateRangeField from '../ui/DateRangeField';
+import { formatAppDate } from '../../utils/dateFormat';
 
 const PAGE_SIZE = 25;
 
@@ -34,10 +35,7 @@ const statusLabels: Record<string, string> = {
 
 const formatMoney = (value: number) => `${value.toLocaleString()} ج.م`;
 
-const formatDate = (date?: string | null) => {
-    if (!date) return '-';
-    return new Date(date).toLocaleDateString('en-GB');
-};
+const formatDate = (date?: string | null) => formatAppDate(date, { fallback: '-' });
 
 const metadataKeys = [
     'shadowMode',

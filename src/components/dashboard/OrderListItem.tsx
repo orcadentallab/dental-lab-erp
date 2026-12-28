@@ -5,7 +5,6 @@ import { Trash2 } from 'lucide-react';
 import type { Order } from '../../services/db';
 import { getTechStatusBadge, getStatusColor, getStatusText } from '../../utils/orderUtils';
 import { getOrderCardDisplayDate } from '../../utils/orderDisplay';
-import { getOrderListColumns, orderListActionsClass } from './orderListLayout';
 import { getEffectiveIssueState, getEffectiveOrderDisplayStatus, getEffectiveProductionStatus } from '../../constants/orderLifecycle';
 
 interface OrderListItemProps {
@@ -54,185 +53,181 @@ const OrderListItem = React.memo(function OrderListItem({
         navigate(`/orders?highlight=${order.id}`);
     };
 
-    // Clicking anywhere on the row (except on an actual control) opens the case in the orders page
     const handleRowClick = (e: React.MouseEvent<HTMLDivElement>) => {
         const target = e.target;
         if (target instanceof Element && target.closest('button, a, input, select, textarea, label')) return;
         handleNavigate();
     };
 
-    const assigneeDisplayName = [labName, designerName].filter(Boolean).join(' / ') || '-';
-    const columns = getOrderListColumns(hideCaseId, showDeliveryDate);
+    const assigneeDisplayName = [labName, designerName].filter(Boolean).join(' · ') || '—';
     const displayStatus = getEffectiveOrderDisplayStatus(order) || 'غير محدد';
     const issueState = getEffectiveIssueState(order);
     const isDelivered = getEffectiveProductionStatus(order) === 'final_delivered' && issueState === 'none';
     const canArchiveIssue = ['doctor_rejected', 'lab_rejected', 'returned', 'redo'].includes(issueState);
 
+    const cardBorder =
+        ['doctor_rejected', 'lab_rejected', 'redo', 'cancelled'].includes(issueState)
+            ? 'border-r-4 border-r-red-600'
+            : issueState === 'returned'
+                ? 'border-r-4 border-r-amber-500'
+                : order.intakeState === 'pending_review'
+                    ? 'border-r-4 border-r-teal-600'
+                    : 'border-r-4 border-r-[#2a70ab]';
+
     return (
         <div
             onClick={handleRowClick}
             title="فتح الحالة في صفحة الأوردرات"
-            className="flex flex-col p-3 cursor-pointer hover:bg-surface-100 dark:hover:bg-surface-800 rounded-lg transition-colors border-b border-surface-200 dark:border-surface-700 last:border-0 gap-3"
+            className={`bg-white rounded-2xl border border-[#dce1e6] ${cardBorder} p-3.5 shadow-xs hover:shadow-sm transition space-y-2.5 cursor-pointer`}
         >
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 lg:gap-0 w-full">
-                <div className={`flex-1 min-w-0 flex flex-col lg:grid ${columns} gap-2 lg:gap-4 lg:items-center`}>
-                    <div className="flex flex-wrap items-center gap-2 lg:contents">
-                        {!hideCaseId && (
-                            <div className="min-w-0 max-w-full">
-                                <button
-                                    type="button"
-                                    dir="ltr"
-                                    onClick={handleNavigate}
-                                    title="فتح الحالة في صفحة الأوردرات"
-                                    className="max-w-full break-all font-mono text-xs lg:text-sm font-bold text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/30 px-1.5 py-0.5 rounded border border-primary-100 dark:border-primary-800 hover:bg-primary-100 dark:hover:bg-primary-900/50 hover:underline transition-colors"
-                                >
-                                    #{order.caseId}
-                                </button>
-                            </div>
-                        )}
-
-                        {/* Patient / Doctor */}
-                        <div className="min-w-0 flex-1 lg:col-span-1">
-                            <div className="flex flex-col items-start gap-1 break-words [overflow-wrap:anywhere]">
-                                <span className="max-w-full text-sm font-bold text-surface-900 dark:text-surface-100">
-                                    {order.patientName}
-                                </span>
-                                {showDoctor && (
-                                    <span className="max-w-full text-xs text-surface-500 dark:text-surface-400">
-                                        {doctorName || '-'}
-                                    </span>
-                                )}
-                                {order.branchName && (
-                                    <span className="text-[10px] bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-900 px-1.5 py-0.5 rounded font-medium truncate max-w-[120px]" title={order.branchName}>
-                                        {order.branchName}
-                                    </span>
-                                )}
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="flex flex-col items-stretch gap-3 lg:contents">
-                        {/* Services */}
-                        <div className="min-w-0 lg:col-span-1">
-                            <div className="flex flex-wrap gap-1">
-                                {order.items?.slice(0, 2).map((item, idx) => (
-                                    <span key={idx} dir="auto" className="max-w-full break-words [overflow-wrap:anywhere] text-xs bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-surface-700 dark:text-surface-300 px-1.5 py-0.5 rounded">
-                                        {item.serviceType}
-                                    </span>
-                                ))}
-                                {order.items && order.items.length > 2 && (
-                                    <span className="text-[10px] md:text-xs text-surface-500 bg-surface-50 dark:bg-surface-800/50 px-1 rounded">+{order.items.length - 2}</span>
-                                )}
-                            </div>
-                        </div>
-
-                        {/* Lab/Designer Name */}
-                        <div className="min-w-0 lg:col-span-1">
-                            <span dir="auto" className="block break-words [overflow-wrap:anywhere] text-xs leading-relaxed text-surface-600 dark:text-surface-400">
-                                {assigneeDisplayName}
+            {/* Row 1: Case ID + Patient + Doctor + Status */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 flex-wrap min-w-0">
+                    {!hideCaseId && (
+                        <button
+                            type="button"
+                            dir="ltr"
+                            onClick={handleNavigate}
+                            className="font-mono text-xs font-bold px-2 py-0.5 rounded-lg bg-[#f8fafc] border border-[#dce1e6] text-[#1f2e3c] hover:bg-[#eef3f7] hover:text-[#2a70ab] cursor-pointer"
+                        >
+                            #{order.caseId}
+                        </button>
+                    )}
+                    <span className="text-sm sm:text-base font-extrabold text-[#1f2e3c] truncate">
+                        {order.patientName}
+                    </span>
+                    {(showDoctor || doctorName) && doctorName && (
+                        <>
+                            <span className="text-[#dce1e6] font-bold">·</span>
+                            <span className="text-xs sm:text-sm font-extrabold text-[#2a70ab] truncate">
+                                {doctorName}
                             </span>
-                        </div>
-
-                        {showDeliveryDate && (
-                            <div className="lg:col-span-1 min-w-0 break-words">
-                                <div className="flex flex-col gap-1">
-                                    <div dir="auto" className="text-xs font-semibold text-surface-800 dark:text-surface-200">
-                                        {deliveryDateValue || displayDate.date || '-'}
-                                    </div>
-                                    {(deliveryDateLabel || displayDate.label) && (
-                                        <div className="text-[10px] text-surface-500 dark:text-surface-400">
-                                            {deliveryDateLabel || displayDate.label}
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Status */}
-                        <div className="min-w-0 lg:col-span-1">
-                            <div className="flex flex-wrap items-center gap-1">
-                                <span className={`max-w-full break-words text-xs px-2 py-1 rounded font-bold border ${getStatusColor(displayStatus)}`}>
-                                    {getStatusText(displayStatus)}
-                                </span>
-                                {/* Lab Rejection / Tech Status Badge */}
-                                {(order.technicianStatus && order.technicianStatus !== 'Pending') && (
-                                    <div className="scale-75 md:scale-90 origin-right">
-                                        {getTechStatusBadge(order.technicianStatus)}
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                    </div>
+                        </>
+                    )}
+                    {order.branchName && (
+                        <span className="text-[10.5px] bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded font-bold truncate max-w-[130px]" title={order.branchName}>
+                            {order.branchName}
+                        </span>
+                    )}
                 </div>
 
-                {/* Actions */}
-                <div className={`flex flex-wrap gap-2 mt-2 lg:mt-0 ${orderListActionsClass} justify-end [&_button]:max-w-full`}>
-                    {customActions ? (
-                        customActions
-                    ) : (
-                        <>
-                            {(canArchiveIssue || order.technicianStatus === 'Rejected') && onArchive && (
-                                <button
-                                    onClick={() => {
-                                        if (confirm('هل أنت متأكد من أرشفة هذه الحالة؟')) {
-                                            onArchive(order.id);
-                                        }
-                                    }}
-                                    className="flex-1 md:flex-none justify-center text-xs bg-surface-100 hover:bg-red-50 text-surface-600 hover:text-red-600 px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1 border border-surface-200"
-                                    title="أرشفة"
-                                >
-                                    <Trash2 size={14} />
-                                    <span>أرشفة</span>
-                                </button>
-                            )}
-                            <button
-                                onClick={handleNavigate}
-                                className="flex-1 md:flex-none justify-center text-xs font-bold bg-primary-600 hover:bg-primary-700 text-white px-4 py-1.5 rounded-lg transition-colors shadow-sm"
-                            >
-                                تفاصيل
-                            </button>
-                            {onEditDeliveryDate && (
-                                <button
-                                    onClick={() => onEditDeliveryDate(order)}
-                                    className="flex-1 md:flex-none justify-center text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white px-4 py-1.5 rounded-lg transition-colors shadow-sm"
-                                >
-                                    تعديل التسليم
-                                </button>
-                            )}
-                            {onMarkReviewed && (
-                                <button
-                                    onClick={onMarkReviewed}
-                                    className="flex-1 md:flex-none justify-center text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 rounded-lg transition-colors shadow-sm"
-                                >
-                                    تمت المراجعة
-                                </button>
-                            )}
-                            {LEGACY_EXTERNAL_REGISTRATION_ENABLED && showRegister && !order.isRegistered && isDelivered && onRegister && (
-                                <button
-                                    onClick={() => onRegister(order.id)}
-                                    className="flex-1 md:flex-none justify-center text-xs font-bold bg-green-600 hover:bg-green-700 text-white px-4 py-1.5 rounded-lg transition-colors shadow-sm"
-                                >
-                                    تسجيل
-                                </button>
-                            )}
-                            {onAccept && (
-                                <button
-                                    onClick={() => onAccept(order)}
-                                    className="flex-1 md:flex-none justify-center text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white px-4 py-1.5 rounded-lg transition-colors shadow-sm shadow-teal-200"
-                                >
-                                    قبول الحالة
-                                </button>
-                            )}
-                        </>
+                <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                    <span className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold border ${getStatusColor(displayStatus)}`}>
+                        {getStatusText(displayStatus)}
+                    </span>
+                    {order.technicianStatus && order.technicianStatus !== 'Pending' && (
+                        <div className="scale-90 origin-right">
+                            {getTechStatusBadge(order.technicianStatus)}
+                        </div>
                     )}
                 </div>
             </div>
 
+            {/* Row 2: Services + Lab/Designer + Delivery Date */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#42565a]">
+                <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                    {order.items?.slice(0, 3).map((item, idx) => (
+                        <span key={idx} dir="auto" className="px-2 py-0.5 rounded-lg bg-[#f8fafc] border border-[#dce1e6] font-semibold text-[#1f2e3c]">
+                            {item.serviceType}
+                        </span>
+                    ))}
+                    {order.items && order.items.length > 3 && (
+                        <span className="text-[11px] font-bold text-[#42565a] bg-[#eef3f7] px-1.5 py-0.5 rounded-lg">
+                            +{order.items.length - 3}
+                        </span>
+                    )}
+                    <span className="text-[#dce1e6]">|</span>
+                    <span dir="auto" className="font-semibold text-[#42565a] truncate">
+                        {assigneeDisplayName}
+                    </span>
+                </div>
+
+                {showDeliveryDate && (
+                    <div className="flex items-center gap-1.5 shrink-0 font-mono font-bold text-[#1f2e3c]">
+                        <span dir="auto">{deliveryDateValue || displayDate.date || '—'}</span>
+                        {(deliveryDateLabel || displayDate.label) && (
+                            <span className="text-[10.5px] font-sans font-normal text-[#42565a]">
+                                ({deliveryDateLabel || displayDate.label})
+                            </span>
+                        )}
+                    </div>
+                )}
+            </div>
+
+            {/* Optional Custom Details */}
             {customDetails && (
-                <div className="w-full min-w-0 break-words [overflow-wrap:anywhere]">
+                <div className="px-3 py-2 rounded-xl bg-[#f8fafc] border border-[#dce1e6] text-xs text-[#42565a] break-words [overflow-wrap:anywhere]">
                     {customDetails}
                 </div>
             )}
+
+            {/* Actions Row */}
+            <div className="pt-2 border-t border-[#dce1e6]/70 flex flex-wrap items-center justify-end gap-2">
+                {customActions ? (
+                    customActions
+                ) : (
+                    <>
+                        {(canArchiveIssue || order.technicianStatus === 'Rejected') && onArchive && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    if (confirm('هل أنت متأكد من أرشفة هذه الحالة؟')) {
+                                        onArchive(order.id);
+                                    }
+                                }}
+                                className="px-3 py-1.5 rounded-xl border border-[#dce1e6] bg-white hover:bg-red-50 hover:text-red-700 text-[#42565a] text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer"
+                                title="أرشفة"
+                            >
+                                <Trash2 size={13} />
+                                <span>أرشفة</span>
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={handleNavigate}
+                            className="px-3.5 py-1.5 rounded-xl border border-[#dce1e6] bg-white hover:bg-[#eef3f7] text-[#1f2e3c] text-xs font-bold transition-colors cursor-pointer"
+                        >
+                            تفاصيل
+                        </button>
+                        {onEditDeliveryDate && (
+                            <button
+                                type="button"
+                                onClick={() => onEditDeliveryDate(order)}
+                                className="px-3.5 py-1.5 rounded-xl bg-[#2a70ab] hover:bg-[#255989] text-white text-xs font-bold transition-colors cursor-pointer"
+                            >
+                                تعديل التسليم
+                            </button>
+                        )}
+                        {onMarkReviewed && (
+                            <button
+                                type="button"
+                                onClick={onMarkReviewed}
+                                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                            >
+                                تمت المراجعة
+                            </button>
+                        )}
+                        {LEGACY_EXTERNAL_REGISTRATION_ENABLED && showRegister && !order.isRegistered && isDelivered && onRegister && (
+                            <button
+                                type="button"
+                                onClick={() => onRegister(order.id)}
+                                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                            >
+                                تسجيل
+                            </button>
+                        )}
+                        {onAccept && (
+                            <button
+                                type="button"
+                                onClick={() => onAccept(order)}
+                                className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                            >
+                                قبول الحالة
+                            </button>
+                        )}
+                    </>
+                )}
+            </div>
         </div>
     );
 });

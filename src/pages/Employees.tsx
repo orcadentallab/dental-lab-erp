@@ -4,6 +4,7 @@ import { db, type User, type EmployeeAdvance, type EmployeeCustody, type Employe
 import { financeService, type Cashbox } from '../services/financeService';
 import { getEmployeeFinanceStats, type EmployeeFinanceStats } from '../utils/employeeFinance';
 import { isOpenEmployeeExpenseClaim } from '../utils/transactions';
+import { formatAppDate } from '../utils/dateFormat';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import {
@@ -964,7 +965,7 @@ export default function Employees() {
                                                             <span className="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full font-medium">{expense.category}</span>
                                                             <div>
                                                                 <p className="text-sm font-semibold text-gray-800">{expense.description}</p>
-                                                                <p className="text-xs text-gray-400 mt-0.5">{new Date(expense.date).toLocaleDateString('ar-EG')}</p>
+                                                                <p className="text-xs text-gray-400 mt-0.5" dir="ltr">{formatAppDate(expense.date)}</p>
                                                             </div>
                                                         </div>
                                                         <div className="flex items-center gap-4">

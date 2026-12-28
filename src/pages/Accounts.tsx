@@ -8,6 +8,7 @@ import { db, type Doctor, type Supplier, type Order, type Transaction, type User
 import { ArrowRight, Search, FileSpreadsheet, Filter, Building2, User as UserIcon, Truck, Calendar, TrendingUp, TrendingDown, Wallet, ArrowUpDown, ChevronUp, ChevronDown, FileText, FileDown, Receipt, Phone } from 'lucide-react';
 import clsx from 'clsx';
 import DateRangeField from '../components/ui/DateRangeField';
+import { formatAppDate } from '../utils/dateFormat';
 import { exportToExcel, exportToExcelWithHeaders } from '../lib/exportUtils';
 import { statementService, type StatementResult } from '../services/statementService';
 import { generateDoctorStatementPDF, generateBulkStatementsPDF, generateCasesInvoicePDF, generateCasesInvoiceExcel, type CasesInvoiceItem } from '../services/pdfService';
@@ -2264,7 +2265,7 @@ function AccountsPage() {
                         <p className="text-gray-500 text-sm mt-1">
                             {formatOpenDateRangeLabel(
                                 dateRange,
-                                value => new Date(value).toLocaleDateString('ar-EG')
+                                value => formatAppDate(value)
                             )}
                         </p>
                     </div>
@@ -2276,7 +2277,7 @@ function AccountsPage() {
                         <div className="mt-4 flex items-center gap-3 text-sm print-hidden">
                             <div>
                                 <p className="text-gray-400">تاريخ التقرير</p>
-                                <p className="font-bold text-gray-700">{new Date().toLocaleDateString('ar-EG')}</p>
+                                <p className="font-bold text-gray-700" dir="ltr">{formatAppDate(new Date())}</p>
                             </div>
                             {selectedPhone && (
                                 <div className="flex gap-2 mr-3 border-r border-gray-200 pr-3">
@@ -2303,7 +2304,7 @@ function AccountsPage() {
                         </div>
                         <div className="mt-4 text-sm hidden print:block">
                             <p className="text-gray-400">تاريخ التقرير</p>
-                            <p className="font-bold text-gray-700">{new Date().toLocaleDateString('ar-EG')}</p>
+                            <p className="font-bold text-gray-700" dir="ltr">{formatAppDate(new Date())}</p>
                         </div>
                     </div>
                 </div>
@@ -2407,7 +2408,7 @@ function AccountsPage() {
                                     </td>
                                     <td className="p-3 text-amber-600">-</td>
                                     <td className="p-3 text-amber-600">-</td>
-                                    <td className="p-3 font-mono text-amber-700">{new Date(dateRange.start).toLocaleDateString('en-GB')}</td>
+                                    <td className="p-3 font-mono text-amber-700" dir="ltr">{formatAppDate(dateRange.start)}</td>
                                     <td className="p-3 font-mono font-bold text-amber-700">
                                         {individualStatement.totals.openingBalance > 0 ? individualStatement.totals.openingBalance.toLocaleString() : '-'}
                                     </td>
@@ -2509,7 +2510,7 @@ function AccountsPage() {
                                                 </td>
                                                 <td className="p-3 text-gray-600 text-xs">{item.services || '-'}</td>
                                                 <td className="p-3 text-gray-600 font-medium text-center">{item.count ? `(${item.count})` : '-'}</td>
-                                                <td className="p-3 font-mono text-gray-600">{new Date(item.date).toLocaleDateString('en-GB')}</td>
+                                                <td className="p-3 font-mono text-gray-600" dir="ltr">{formatAppDate(item.date)}</td>
                                                 <td className="p-3 font-mono font-bold text-rose-600">
                                                     {item.type === 'debit' ? visibleDebitAmount.toLocaleString() : '-'}
                                                 </td>
@@ -2539,7 +2540,7 @@ function AccountsPage() {
                             <div className="flex items-center justify-between gap-3">
                                 <div>
                                     <p className="font-black text-amber-900">رصيد سابق (مرحّل)</p>
-                                    <p className="mt-1 text-xs text-amber-700">حتى {new Date(dateRange.start).toLocaleDateString('en-GB')}</p>
+                                    <p className="mt-1 text-xs text-amber-700">حتى <span dir="ltr">{formatAppDate(dateRange.start)}</span></p>
                                 </div>
                                 <p className="font-mono text-lg font-black text-amber-800">
                                     {Math.abs(individualStatement.totals.openingBalance).toLocaleString()} ج.م
@@ -2585,7 +2586,7 @@ function AccountsPage() {
                                                     <p className={clsx('text-sm font-black leading-6', isZeroValueStatementItem(item) ? 'text-red-700 line-through decoration-red-300' : 'text-gray-900')}>
                                                         {item.description}
                                                     </p>
-                                                    <p className="mt-1 text-xs text-gray-500">{new Date(item.date).toLocaleDateString('en-GB')}</p>
+                                                    <p className="mt-1 text-xs text-gray-500" dir="ltr">{formatAppDate(item.date)}</p>
                                                 </div>
                                                 <div className="shrink-0 text-left">
                                                     <p className={clsx('font-mono text-base font-black', item.type === 'debit' ? 'text-rose-600' : 'text-emerald-600')}>

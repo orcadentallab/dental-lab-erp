@@ -532,7 +532,7 @@ const RUN_CARD_SELECT = `
         order_id, route_id, priority, due_at, status,
         orders (
             case_id, patient_name, shade, instructions, design_url, design_qc_revision_id, stl_url,
-            images_url, delivery_date, status, production_status, is_deleted, supplier_id, route_override_id,
+            images_url, delivery_date, production_status, is_deleted, supplier_id, route_override_id,
             doctors ( name, lab_instructions ),
             production_doctor_waits ( reason, started_at, ended_at ),
             order_items ( product_type, teeth_numbers )

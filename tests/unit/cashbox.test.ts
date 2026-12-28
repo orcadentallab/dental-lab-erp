@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { financeService } from '../../src/services/financeService';
+import { financeService, computeCashboxExpectedBalance } from '../../src/services/financeService';
 import type { Cashbox } from '../../src/services/financeService';
 
 describe('Cashbox Fee Calculation logic', () => {
@@ -138,6 +138,44 @@ describe('Cashbox Statement Running Balance and Reconciliation Logic', () => {
         expect(overdueOrNever.length).toBe(2); // Box 1 (overdue) and Box 3 (never)
         expect(statuses.find(s => s.id === '2')?.status).toBe('today');
         expect(statuses.find(s => s.id === '4')?.status).toBe('recent');
+    });
+});
+
+describe('computeCashboxExpectedBalance with cashbox adjustments', () => {
+    it('adds surplus adjustment (+200) turning 1000 into 1200', () => {
+        expect(computeCashboxExpectedBalance({
+            openingBalance: 1000,
+            income: 0,
+            expenses: 0,
+            transferIn: 0,
+            transferOut: 0,
+            adjustmentIncrease: 200,
+            adjustmentDecrease: 0,
+        })).toBe(1200);
+    });
+
+    it('subtracts deficit adjustment (-150) turning 1000 into 850', () => {
+        expect(computeCashboxExpectedBalance({
+            openingBalance: 1000,
+            income: 0,
+            expenses: 0,
+            transferIn: 0,
+            transferOut: 0,
+            adjustmentIncrease: 0,
+            adjustmentDecrease: 150,
+        })).toBe(850);
+    });
+
+    it('combines all flows with adjustments and rounds to 2 decimals', () => {
+        expect(computeCashboxExpectedBalance({
+            openingBalance: 5000,
+            income: 2500.1,
+            expenses: 1200.05,
+            transferIn: 1000,
+            transferOut: 400,
+            adjustmentIncrease: 50.25,
+            adjustmentDecrease: 20.1,
+        })).toBe(6930.2);
     });
 });
 

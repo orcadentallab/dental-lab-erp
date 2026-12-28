@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { MessageCircle, Send, CheckCheck, Clock } from 'lucide-react';
 import { Card } from '../../components/ui/Card';
+import { formatAppDate } from '../../utils/dateFormat';
 import { doctorPortalService } from '../../services/doctorPortalService';
 import type { DoctorSupportData } from '../../layouts/DoctorPortalLayout';
 import { PortalError, PortalSkeleton } from '../../components/doctors/PortalStates';
@@ -13,7 +14,7 @@ import { subscribeToPush } from '../../lib/pushNotifications';
 
 
 export default function DoctorSupport() {
-    const { t, locale, language } = useDoctorLanguage();
+    const { t, language } = useDoctorLanguage();
     const { user } = useAuth();
     const quickTopics = [t.deliveryTopic, t.adjustmentTopic, t.accountInquiry, t.pickupTopic];
     const [params, setParams] = useSearchParams();
@@ -150,7 +151,7 @@ export default function DoctorSupport() {
                 {messages.map(message => (
                     <Card initial={false} key={message.id} className="portal-card space-y-3">
                         <p className="portal-muted text-xs">
-                            {message.case_id ? <bdi dir="ltr">{message.case_id}</bdi> : t.generalInquiry} — {new Date(message.created_at).toLocaleDateString(locale, { day: 'numeric', month: 'long' })}
+                            {message.case_id ? <bdi dir="ltr">{message.case_id}</bdi> : t.generalInquiry} — <span dir="ltr">{formatAppDate(message.created_at)}</span>
                         </p>
                         <p className="text-sm whitespace-pre-wrap text-slate-800 dark:text-slate-100">{message.body}</p>
                         {message.reply ? (

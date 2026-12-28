@@ -8,6 +8,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { TrendingUp, MousePointerClick, Smartphone, Monitor, RefreshCw, AlertTriangle, BarChart2, MessageSquare, PhoneCall } from 'lucide-react';
 import clsx from 'clsx';
 import { marketingService, type MarketingSummary, type DailyTrendPoint } from '../services/supabase/marketingService';
+import { formatAppDate, formatAppDateTime } from '../utils/dateFormat';
 import AcquisitionSection from '../components/reports/AcquisitionSection';
 import { contactService, type ContactInquiry } from '../services/contactService';
 
@@ -67,7 +68,7 @@ function MiniLineChart({ data }: LineChartProps) {
                 {/* X-axis labels (every other) */}
                 {sorted.map((d, i) => i % 2 === 0 && (
                     <text key={d.day} x={toX(i)} y={H - 4} textAnchor="middle" fontSize="9" fill="#9ca3af">
-                        {new Date(d.day).toLocaleDateString('ar-EG', { day: 'numeric', month: 'numeric' })}
+                        {formatAppDate(d.day)}
                     </text>
                 ))}
             </svg>
@@ -382,7 +383,7 @@ export default function MarketingAnalytics() {
                                             {inq.status === 'new' ? '\u062c\u062f\u064a\u062f' : inq.status === 'contacted' ? `\u062a\u0645 \u0627\u0644\u062a\u0648\u0627\u0635\u0644 (${inq.responded_by || ''})` : '\u0645\u063a\u0644\u0642'}
                                         </span>
                                     </td>
-                                    <td className="p-3 text-xs text-gray-400 font-mono ltr">{new Date(inq.created_at).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
+                                    <td className="p-3 text-xs text-gray-400 font-mono ltr" dir="ltr">{formatAppDateTime(inq.created_at)}</td>
                                 </tr>
                             ))}
                             {inquiries.length === 0 && (

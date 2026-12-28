@@ -50,9 +50,11 @@ interface OrderListProps {
         status: string;
         since: string | null;
     }>;
+    onSelectOrder?: (order: Order) => void;
+    density?: 'comfortable' | 'compact';
 }
 
-export default function OrderList({ orders = [], onStatusChange, userRole, onEdit, onAddNote, onDoctorChat, doctorChatCounts, onUpdateDesignUrl, onDelete, highlightedOrderId, onAccept, onRedo, currentUser, onExportInvoice, activeStages }: OrderListProps) {
+export default function OrderList({ orders = [], onStatusChange, userRole, onEdit, onAddNote, onDoctorChat, doctorChatCounts, onUpdateDesignUrl, onDelete, highlightedOrderId, onAccept, onRedo, currentUser, onExportInvoice, activeStages, onSelectOrder, density = 'comfortable' }: OrderListProps) {
     const toast = useToast();
     const [doctors, setDoctors] = useState<Record<string, string>>({});
     const [fullDoctors, setFullDoctors] = useState<any[]>([]); // Store full objects to resolve parent relationships
@@ -369,6 +371,9 @@ export default function OrderList({ orders = [], onStatusChange, userRole, onEdi
                     <OrderCard
                         key={order.id}
                         order={order}
+                        onSelect={onSelectOrder}
+                        isSelected={highlightedOrderId === order.id}
+                        density={density}
                         fullDoctors={fullDoctors}
                         doctors={doctors}
                         suppliers={suppliers}

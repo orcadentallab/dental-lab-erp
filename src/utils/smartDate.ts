@@ -201,12 +201,12 @@ export function parseSmartDate(raw: string, today: Date = new Date()): SmartDate
     return { ok: false, reason: 'invalid' };
 }
 
-/** ISO → the `dd/MM/yyyy` text the field shows when it is not being edited. */
+/** ISO → the `dd-MM-yyyy` text the field shows when it is not being edited. */
 export function formatIsoForDisplay(iso: string | null | undefined): string {
     if (!iso) return '';
     const parts = iso.split('-');
     if (parts.length !== 3) return '';
-    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    return `${parts[2]}-${parts[1]}-${parts[0]}`;
 }
 
 /** ISO → "الثلاثاء 1 سبتمبر 2026", the confirmation line under the field. */

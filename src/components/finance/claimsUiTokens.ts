@@ -1,3 +1,5 @@
+import { formatAppDateTime } from '../../utils/dateFormat';
+
 export type ClaimsTone = 'emerald' | 'amber' | 'red' | 'blue' | 'primary' | 'slate';
 
 export const claimsCardClass =
@@ -37,5 +39,5 @@ export function formatMonthAr(period: string): string {
 }
 
 export function formatDateTimeAr(value: string | Date, timeZone?: string): string {
-    return new Date(value).toLocaleString('ar-EG-u-nu-latn', timeZone ? { timeZone } : undefined);
+    return formatAppDateTime(value, { timeZone });
 }

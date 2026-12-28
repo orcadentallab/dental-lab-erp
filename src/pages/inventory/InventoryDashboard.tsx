@@ -11,6 +11,7 @@
  */
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { formatAppDateTime } from '../../utils/dateFormat';
 import { useToast } from '../../context/ToastContext';
 import {
     materialService,
@@ -795,8 +796,8 @@ export default function InventoryDashboard() {
                             <tbody className="divide-y divide-slate-100">
                                 {movements.map(m => (
                                     <tr key={m.id} className="hover:bg-slate-50/70">
-                                        <td className="p-3.5 text-slate-500 font-mono text-[11px]">
-                                            {new Date(m.createdAt).toLocaleString('ar-EG')}
+                                        <td className="p-3.5 text-slate-500 font-mono text-[11px]" dir="ltr">
+                                            {formatAppDateTime(m.createdAt)}
                                         </td>
                                         <td className="p-3.5 font-bold">
                                             {m.movementType === 'purchase_in' && <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg">وارد مشتريات</span>}

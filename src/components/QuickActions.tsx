@@ -54,7 +54,7 @@ export default function QuickActions() {
                 onClick={() => setIsOpen(open => !open)}
                 aria-haspopup="menu"
                 aria-expanded={isOpen}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-cyan-600 px-3 py-2 text-[13px] font-semibold text-white shadow-sm transition-colors hover:bg-cyan-700"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[#2a70ab] px-3 py-2 text-[13px] font-bold text-white shadow-sm transition-colors hover:bg-[#255989]"
             >
                 <Plus size={16} />
                 <span className="hidden sm:inline">جديد</span>
@@ -63,7 +63,7 @@ export default function QuickActions() {
             {isOpen && (
                 <div
                     role="menu"
-                    className="absolute left-0 z-50 mt-2 w-56 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xl"
+                    className="absolute left-0 z-50 mt-2 w-56 overflow-hidden rounded-2xl border border-[#dce1e6] bg-white p-1.5 shadow-2xl"
                 >
                     {Object.entries(groups).map(([group, groupActions]) => (
                         <div key={group} className="border-t border-slate-100 py-1 first:border-t-0">
@@ -74,7 +74,7 @@ export default function QuickActions() {
                                     type="button"
                                     role="menuitem"
                                     onClick={() => { setIsOpen(false); navigate(action.path); }}
-                                    className="flex min-h-11 w-full items-center rounded-lg px-3 py-2 text-right text-[13px] font-medium text-slate-700 transition-colors hover:bg-cyan-50 hover:text-cyan-800"
+                                    className="flex min-h-10 w-full items-center rounded-lg px-3 py-2 text-right text-[13px] font-semibold text-[#1f2e3c] transition-colors hover:bg-[#2a70ab]/10 hover:text-[#2a70ab]"
                                 >
                                     {action.labelAr}
                                 </button>

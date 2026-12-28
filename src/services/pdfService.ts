@@ -5,6 +5,7 @@ import JSZip from 'jszip';
 import type { Order, Doctor } from './db';
 import type { StatementResult } from './statementService';
 import { formatCurrency, type LabInfo } from '../utils/finance';
+import { formatAppDate } from '../utils/dateFormat';
 import { getDoctorInvoiceIdentity, type DoctorInvoiceIdentity } from './supabase/doctorInvoiceIdentity';
 import { getPostedOrderShippingFee } from './financeService';
 
@@ -693,7 +694,7 @@ function buildStatementHTML(
                         ${showDoctorColumn ? `<td style="text-align:right;font-size:10px;color:${COLORS.darkMuted}">${item.doctorName || '-'}</td>` : ''}
                         <td style="font-size:10px;color:${COLORS.darkMuted}">${item.services || '-'}</td>
                         <td>${item.count ? `(${item.count})` : '-'}</td>
-                        <td style="direction:ltr">${item.date ? new Date(item.date).toLocaleDateString('en-GB') : '-'}</td>
+                        <td style="direction:ltr">${formatAppDate(item.date, { fallback: '-' })}</td>
                         <td style="font-family:'Courier New',monospace;direction:ltr;color:${COLORS.danger};font-weight:600">${formatCurrency(item.amount)}</td>
                         <td style="font-family:'Courier New',monospace;direction:ltr;color:${COLORS.success};font-weight:600">-</td>
                     </tr>
@@ -732,7 +733,7 @@ function buildStatementHTML(
                         ${showDoctorColumn ? `<td>-</td>` : ''}
                         <td style="font-size:10px;color:${COLORS.darkMuted}">${item.services || '-'}</td>
                         <td>${item.count ? `(${item.count})` : '-'}</td>
-                        <td style="direction:ltr">${item.date ? new Date(item.date).toLocaleDateString('en-GB') : '-'}</td>
+                        <td style="direction:ltr">${formatAppDate(item.date, { fallback: '-' })}</td>
                         <td style="font-family:'Courier New',monospace;direction:ltr;color:${COLORS.danger};font-weight:600">-</td>
                         <td style="font-family:'Courier New',monospace;direction:ltr;color:${COLORS.success};font-weight:600">${formatCurrency(item.amount)}</td>
                     </tr>
@@ -756,7 +757,7 @@ function buildStatementHTML(
                 ${showDoctorColumn ? `<td style="text-align:right;font-size:10px;color:${COLORS.darkMuted}">${item.doctorName || '-'}</td>` : ''}
                 <td style="font-size:10px;color:${COLORS.darkMuted}">${item.services || '-'}</td>
                 <td>${item.count ? `(${item.count})` : '-'}</td>
-                <td style="direction:ltr">${item.date ? new Date(item.date).toLocaleDateString('en-GB') : '-'}</td>
+                <td style="direction:ltr">${formatAppDate(item.date, { fallback: '-' })}</td>
                 <td style="font-family:'Courier New',monospace;direction:ltr;color:${COLORS.danger};font-weight:600">${item.type === 'debit' ? formatCurrency(item.amount) : '-'}</td>
                 <td style="font-family:'Courier New',monospace;direction:ltr;color:${COLORS.success};font-weight:600">${item.type === 'credit' ? formatCurrency(item.amount) : '-'}</td>
             </tr>
@@ -793,7 +794,7 @@ function buildStatementHTML(
                     <div class="meta-label">الفترة</div>
                     <div class="meta-value code">${startLabel}  →  ${endLabel}</div>
                     <div class="meta-label" style="margin-top:8px">تاريخ الاستخراج</div>
-                    <div class="meta-value code">${new Date().toLocaleDateString('en-GB')}</div>
+                    <div class="meta-value code" style="direction:ltr">${formatAppDate(new Date(), { alwaysShowYear: true })}</div>
                 </div>
             </div>
 
@@ -959,7 +960,7 @@ function buildCasesInvoiceHTML(
     dateRange: { start: string; end: string }
 ): string {
     const startLabel = dateRange.start || '-';
-    const endLabel = dateRange.end || new Date().toLocaleDateString('en-GB');
+    const endLabel = dateRange.end ? formatAppDate(dateRange.end) : formatAppDate(new Date(), { alwaysShowYear: true });
     const grandTotal = items.reduce((sum, i) => sum + i.amount, 0);
 
     const hasBranches = items.some(item => item.branchName);
@@ -999,7 +1000,7 @@ function buildCasesInvoiceHTML(
                         ${showDoctorColumn ? `<td style="text-align:right;font-size:10px;color:${COLORS.darkMuted}">${item.doctorName || '-'}</td>` : ''}
                         <td style="font-size:10px;color:${COLORS.darkMuted}">${item.services || '-'}</td>
                         <td>${item.count ? `(${item.count})` : '-'}</td>
-                        <td style="direction:ltr">${item.date ? new Date(item.date).toLocaleDateString('en-GB') : '-'}</td>
+                        <td style="direction:ltr">${formatAppDate(item.date, { fallback: '-' })}</td>
                         <td style="font-family:'Courier New',monospace;direction:ltr;color:${COLORS.danger};font-weight:700">${formatCurrency(item.amount)}</td>
                     </tr>
                 `;
@@ -1021,7 +1022,7 @@ function buildCasesInvoiceHTML(
                 ${showDoctorColumn ? `<td style="text-align:right;font-size:10px;color:${COLORS.darkMuted}">${item.doctorName || '-'}</td>` : ''}
                 <td style="font-size:10px;color:${COLORS.darkMuted}">${item.services || '-'}</td>
                 <td>${item.count ? `(${item.count})` : '-'}</td>
-                <td style="direction:ltr">${item.date ? new Date(item.date).toLocaleDateString('en-GB') : '-'}</td>
+                <td style="direction:ltr">${formatAppDate(item.date, { fallback: '-' })}</td>
                 <td style="font-family:'Courier New',monospace;direction:ltr;color:${COLORS.danger};font-weight:700">${formatCurrency(item.amount)}</td>
             </tr>
         `).join('');
@@ -1053,7 +1054,7 @@ function buildCasesInvoiceHTML(
                     <div class="meta-label">الفترة</div>
                     <div class="meta-value code">${startLabel}  →  ${endLabel}</div>
                     <div class="meta-label" style="margin-top:8px">تاريخ الاستخراج</div>
-                    <div class="meta-value code">${new Date().toLocaleDateString('en-GB')}</div>
+                    <div class="meta-value code" style="direction:ltr">${formatAppDate(new Date(), { alwaysShowYear: true })}</div>
                 </div>
             </div>
 
@@ -1131,7 +1132,7 @@ export function generateCasesInvoiceExcel(
         'الخدمات': item.services || '',
         'العدد': item.count ? `(${item.count})` : '',
         'الفرع': item.branchName || '',
-        'التاريخ': item.date ? new Date(item.date).toLocaleDateString('en-GB') : '',
+        'التاريخ': formatAppDate(item.date, { fallback: '' }),
         'المبلغ': item.amount,
     }));
 
@@ -1234,7 +1235,7 @@ function buildMonthlyInvoiceHTML(
                     ${item.subName ? `<div style="font-size:9px;color:${COLORS.accent};margin-top:2px;font-weight:700">📍 ${item.subName}</div>` : ''}
                     ${item.services ? `<div style="font-size:9px;color:${COLORS.muted};margin-top:1px">${item.services}</div>` : ''}
                 </td>
-                <td style="direction:ltr; text-align:center; padding:10px 12px; font-size:10px; color:${COLORS.darkMuted}">${item.date ? new Date(item.date).toLocaleDateString('en-GB') : '-'}</td>
+                <td style="direction:ltr; text-align:center; padding:10px 12px; font-size:10px; color:${COLORS.darkMuted}">${formatAppDate(item.date, { fallback: '-' })}</td>
                 <td style="font-family:'Courier New',monospace; direction:ltr; font-weight:700; text-align:center; padding:10px 12px; color:${COLORS.dark}">${formatCurrency(item.amount)}</td>
             </tr>
         `).join('')
@@ -1378,7 +1379,7 @@ export async function generateOrdersListPDF(
             </table>
 
             <div class="doc-footer">
-                تم استخراج هذا المستند آلياً من نظام ORCA · ${new Date().toLocaleDateString('en-GB')}
+                تم استخراج هذا المستند آلياً من نظام ORCA · <span dir="ltr">${formatAppDate(new Date(), { alwaysShowYear: true })}</span>
             </div>
         </div>
     </div>`;
@@ -1423,7 +1424,7 @@ export async function generateGenericTablePDF(
             <div class="meta-strip">
                 <div class="meta-group">
                     <div class="meta-label">تاريخ التقرير</div>
-                    <div class="meta-value code">${new Date().toLocaleDateString('en-GB')}</div>
+                    <div class="meta-value code" style="direction:ltr">${formatAppDate(new Date(), { alwaysShowYear: true })}</div>
                 </div>
                 <div class="meta-group" style="text-align:left">
                     <div class="meta-label">عدد السجلات</div>

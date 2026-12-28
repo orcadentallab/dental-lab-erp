@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+﻿import { useCallback, useEffect, useRef, useState } from 'react';
 import { Clock3 } from 'lucide-react';
 import { DESIGN_QC_CHANGED, formatDesignQcAge } from '../../lib/designQcQueue';
 import { bypassAndReleaseDesignRevision, getDesignQcQueue, type DesignQueueItem } from '../../services/supabase/designQc';
 
-const button = 'min-h-11 rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-cyan-600 disabled:opacity-50 dark:border-slate-700';
+const button = 'min-h-11 rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-[#2a70ab] disabled:opacity-50 dark:border-slate-700';
 
 export default function CoordinatorDesignQc() {
     const [queue, setQueue] = useState<DesignQueueItem[]>([]);
@@ -89,7 +89,7 @@ export default function CoordinatorDesignQc() {
                     </label>}
                     {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
                     <div className="flex flex-wrap gap-2">
-                        {requestingBypass ? <button type="submit" disabled={busy || !reason.trim()} className={`${button} bg-cyan-700 text-white`}>{busy ? 'جاري الإرسال…' : 'تأكيد التخطي والإرسال للتنفيذ'}</button> : <button type="button" className={`${button} bg-cyan-700 text-white`} onClick={() => setRequestingBypass(true)}>تخطي QC</button>}
+                        {requestingBypass ? <button type="submit" disabled={busy || !reason.trim()} className={`${button} bg-[#2a70ab] text-white`}>{busy ? 'جاري الإرسال…' : 'تأكيد التخطي والإرسال للتنفيذ'}</button> : <button type="button" className={`${button} bg-[#2a70ab] text-white`} onClick={() => setRequestingBypass(true)}>تخطي QC</button>}
                         <button type="button" disabled={busy} className={button} onClick={() => { setError(''); setSelected(null); }}>إغلاق</button>
                     </div>
                 </form>}

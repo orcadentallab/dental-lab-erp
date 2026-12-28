@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { X, RefreshCw } from 'lucide-react';
+import clsx from 'clsx';
 import { useAuth } from '../context/AuthContext';
 import DateRangeField from '../components/ui/DateRangeField';
+import { formatAppDateTime } from '../utils/dateFormat';
+import BalanceSnapshot from './BalanceSnapshot';
 import {
     approveFinancialSnapshot,
     buildFinancialSnapshotPayload,
@@ -48,14 +52,25 @@ const warningFlagLabel: Record<string, string> = {
     account_closing_or_dispute_settlement_needed: 'الحساب يحتاج إقفالًا أو تسوية نزاع',
 };
 
+const statusLabel: Record<string, string> = {
+    approved: 'معتمد',
+    corrective: 'تصحيحي',
+    draft: 'مسودة',
+};
+
 const formatStoredRange = (start: string, end: string) => formatOpenDateRangeLabel({
     start: start === OPEN_DATE_RANGE_START ? undefined : start,
     end: end === OPEN_DATE_RANGE_END ? undefined : end,
 });
 
+type NoteModalState =
+    | null
+    | { kind: 'approve'; snapshot: FinancialReportSnapshot; note: string }
+    | { kind: 'resolve'; flag: ReconciliationFlag; note: string };
+
 export default function FinancialReview() {
     const { user } = useAuth();
-    const [activeTab, setActiveTab] = useState<'comparison' | 'reconciliation_flags'>('comparison');
+    const [activeTab, setActiveTab] = useState<'comparison' | 'reconciliation_flags' | 'balance_snapshot'>('comparison');
     const [periodStart, setPeriodStart] = useState(monthStart);
     const [periodEnd, setPeriodEnd] = useState(today);
     const [label, setLabel] = useState('مراجعة الشهر الحالية');
@@ -69,6 +84,8 @@ export default function FinancialReview() {
     const [loading, setLoading] = useState(false);
     const [message, setMessage] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [noteModal, setNoteModal] = useState<NoteModalState>(null);
+
     const isAdmin = user?.role === 'admin';
     const isAccountantOrAdmin = user?.role === 'admin' || user?.role === 'accountant';
 
@@ -93,6 +110,15 @@ export default function FinancialReview() {
         refreshSnapshots().catch(err => setError(err instanceof Error ? err.message : 'تعذر تحميل النسخ'));
         refreshFlags();
     }, [refreshSnapshots, refreshFlags]);
+
+    useEffect(() => {
+        if (!noteModal) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setNoteModal(null);
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [noteModal]);
 
     const runPreview = async () => {
         setLoading(true);
@@ -124,7 +150,7 @@ export default function FinancialReview() {
                 issues,
             });
             await refreshSnapshots();
-            setMessage('تم حفظ Draft Snapshot داخل Supabase. لم يتم اعتماد الشهر.');
+            setMessage('تم حفظ نسخة مسودة للمراجعة.');
         } catch (err) {
             setError(err instanceof Error ? err.message : 'فشل حفظ النسخة');
         } finally {
@@ -132,19 +158,14 @@ export default function FinancialReview() {
         }
     };
 
-    const approve = async (snapshot: FinancialReportSnapshot) => {
-        const reason = snapshot.warningCount > 0
-            ? window.prompt('توجد تحذيرات غير حرجة. اكتب سبب الاعتماد:')
-            : undefined;
-        if (snapshot.warningCount > 0 && !reason?.trim()) return;
-
+    const submitApprove = async (snapshot: FinancialReportSnapshot, reason?: string) => {
         setLoading(true);
         setError(null);
         setMessage(null);
         try {
-            await approveFinancialSnapshot(snapshot.id, reason || undefined);
+            await approveFinancialSnapshot(snapshot.id, reason?.trim() || undefined);
             await refreshSnapshots();
-            setMessage('تم اعتماد الـSnapshot وأصبح ثابتًا غير قابل للتعديل أو الحذف.');
+            setMessage('تم اعتماد النسخة وأصبحت ثابتة غير قابلة للتعديل أو الحذف.');
         } catch (err) {
             setError(err instanceof Error ? err.message : 'فشل اعتماد النسخة');
         } finally {
@@ -152,10 +173,15 @@ export default function FinancialReview() {
         }
     };
 
-    const handleResolveFlag = async (flag: ReconciliationFlag) => {
-        const notes = window.prompt('ملاحظات معالجة التسوية (اختياري):', '');
-        if (notes === null) return;
+    const handleApproveClick = (snapshot: FinancialReportSnapshot) => {
+        if (snapshot.warningCount > 0) {
+            setNoteModal({ kind: 'approve', snapshot, note: '' });
+            return;
+        }
+        void submitApprove(snapshot);
+    };
 
+    const submitResolveFlag = async (flag: ReconciliationFlag, notes: string) => {
         setResolvingId(flag.id);
         setError(null);
         setMessage(null);
@@ -167,6 +193,23 @@ export default function FinancialReview() {
             setError(err instanceof Error ? err.message : 'فشل تحديث التسوية');
         } finally {
             setResolvingId(null);
+        }
+    };
+
+    const handleConfirmNoteModal = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!noteModal) return;
+        if (noteModal.kind === 'approve') {
+            if (!noteModal.note.trim()) return;
+            const target = noteModal.snapshot;
+            const note = noteModal.note;
+            setNoteModal(null);
+            await submitApprove(target, note);
+        } else {
+            const target = noteModal.flag;
+            const note = noteModal.note;
+            setNoteModal(null);
+            await submitResolveFlag(target, note);
         }
     };
 
@@ -188,60 +231,73 @@ export default function FinancialReview() {
     }), [payload]);
 
     return (
-        <div className="min-h-screen bg-gray-50 p-4 md:p-6 space-y-6" dir="rtl">
-            <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                        <h1 className="text-2xl font-bold text-gray-900">المراجعة المالية والتسويات</h1>
-                        <p className="mt-1 text-sm text-gray-500">
-                            مقارنة تقارير النظام مع الالتزامات المالية ومتابعة التسويات والاستحقاقات المعلقة.
-                        </p>
-                    </div>
-                    <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
-                        canonical-v1 · وضع المراجعة
-                    </span>
+        <div className="space-y-4" dir="rtl">
+            <section className="rounded-2xl border border-[#dce1e6] bg-white overflow-hidden">
+                <div className="px-5 pt-5 pb-3">
+                    <h1 className="text-lg font-extrabold text-[#1f2e3c]">المراجعة المالية ولقطة الأرصدة</h1>
+                    <p className="mt-1 text-xs text-[#42565a]">
+                        مقارنة تقارير النظام مع الالتزامات الشهرية، متابعة التسويات المعلّقة، وحفظ لقطات مقارنة للأرصدة.
+                    </p>
                 </div>
 
-                <div className="mt-5 flex border-b border-gray-200 gap-4">
+                <div className="flex items-center gap-1 border-t border-[#eef3f7] px-4 overflow-x-auto">
                     <button
                         type="button"
                         onClick={() => setActiveTab('comparison')}
-                        className={`pb-3 text-sm font-bold transition-colors border-b-2 ${
+                        className={clsx(
+                            'py-3 px-3 text-xs font-bold border-b-2 transition-colors whitespace-nowrap',
                             activeTab === 'comparison'
-                                ? 'border-blue-600 text-blue-600'
-                                : 'border-transparent text-gray-500 hover:text-gray-700'
-                        }`}
+                                ? 'border-[#2a70ab] text-[#2a70ab]'
+                                : 'border-transparent text-[#42565a] hover:text-[#1f2e3c]'
+                        )}
                     >
                         المقارنة والاعتماد الشهري
                     </button>
                     <button
                         type="button"
                         onClick={() => setActiveTab('reconciliation_flags')}
-                        className={`pb-3 text-sm font-bold transition-colors border-b-2 flex items-center gap-2 ${
+                        className={clsx(
+                            'py-3 px-3 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap',
                             activeTab === 'reconciliation_flags'
-                                ? 'border-blue-600 text-blue-600'
-                                : 'border-transparent text-gray-500 hover:text-gray-700'
-                        }`}
+                                ? 'border-[#2a70ab] text-[#2a70ab]'
+                                : 'border-transparent text-[#42565a] hover:text-[#1f2e3c]'
+                        )}
                     >
                         <span>تسويات معلّقة</span>
                         {openFlagsCount > 0 && (
-                            <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-700">
+                            <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700 tabular-nums">
                                 {openFlagsCount}
                             </span>
                         )}
                     </button>
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('balance_snapshot')}
+                        className={clsx(
+                            'py-3 px-3 text-xs font-bold border-b-2 transition-colors whitespace-nowrap',
+                            activeTab === 'balance_snapshot'
+                                ? 'border-[#2a70ab] text-[#2a70ab]'
+                                : 'border-transparent text-[#42565a] hover:text-[#1f2e3c]'
+                        )}
+                    >
+                        لقطة الأرصدة
+                    </button>
                 </div>
 
-                {message && <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>}
-                {error && <p className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+                {(message || error) && (
+                    <div className="px-5 pb-4 pt-1">
+                        {message && <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800">{message}</p>}
+                        {error && <p className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-700">{error}</p>}
+                    </div>
+                )}
             </section>
 
             {activeTab === 'comparison' && (
                 <>
-                    <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+                    <section className="rounded-2xl border border-[#dce1e6] bg-white p-5">
                         <div className="grid gap-3 md:grid-cols-4">
                             <div className="md:col-span-2">
-                                <span className="text-sm font-medium text-gray-700">الفترة</span>
+                                <span className="block text-xs font-semibold text-[#42565a]">الفترة</span>
                                 <DateRangeField
                                     start={periodStart}
                                     end={periodEnd}
@@ -249,22 +305,22 @@ export default function FinancialReview() {
                                     className="mt-1"
                                 />
                             </div>
-                            <label className="text-sm font-medium text-gray-700 md:col-span-2">
+                            <label className="text-xs font-semibold text-[#42565a] md:col-span-2">
                                 اسم النسخة
                                 <input
                                     value={label}
                                     onChange={event => setLabel(event.target.value)}
-                                    className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2"
+                                    className="mt-1 h-10 w-full rounded-xl border border-[#dce1e6] px-3 text-sm font-normal text-[#1f2e3c] focus:border-[#2a70ab] focus:outline-none"
                                 />
                             </label>
                         </div>
 
-                        <div className="mt-4 flex flex-wrap gap-3">
+                        <div className="mt-4 flex flex-wrap gap-2.5">
                             <button
                                 type="button"
                                 onClick={runPreview}
                                 disabled={loading || !isOpenDateRangeValid({ start: periodStart, end: periodEnd })}
-                                className="rounded-xl bg-blue-600 px-5 py-2.5 font-bold text-white disabled:opacity-50"
+                                className="rounded-xl bg-[#2a70ab] hover:bg-[#255989] px-5 py-2.5 text-xs font-bold text-white disabled:opacity-50 transition-colors"
                             >
                                 {loading ? 'جاري المراجعة...' : 'إنشاء مقارنة'}
                             </button>
@@ -272,21 +328,21 @@ export default function FinancialReview() {
                                 <button
                                     type="button"
                                     onClick={saveDraft}
-                                    className="rounded-xl bg-gray-900 px-5 py-2.5 font-bold text-white"
+                                    className="rounded-xl bg-[#1f2e3c] hover:bg-[#16222d] px-5 py-2.5 text-xs font-bold text-white transition-colors"
                                 >
-                                    حفظ Draft في Supabase
+                                    حفظ نسخة مسودة
                                 </button>
                             )}
                         </div>
 
-                        <p className="mt-2 text-xs text-gray-500">
+                        <p className="mt-2.5 text-xs text-[#42565a]">
                             {formatOpenDateRangeLabel({ start: periodStart, end: periodEnd })}
                         </p>
                     </section>
 
                     {previewSummary && (
                         <>
-                            <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                            <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                                 <SummaryCard label="الرصيد حسب التقارير الحالية" value={money(previewSummary.totalOfficialBalance)} />
                                 <SummaryCard label="الرصيد حسب الالتزامات" value={money(previewSummary.totalObligationBasedBalance)} />
                                 <SummaryCard
@@ -301,27 +357,27 @@ export default function FinancialReview() {
                                 />
                             </section>
 
-                            <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-                                <div className="border-b border-gray-100 p-5">
-                                    <h2 className="font-bold text-gray-900">تحذيرات مالية تحتاج مراجعة</h2>
-                                    <p className="mt-1 text-sm text-gray-500">
+                            <section className="overflow-hidden rounded-2xl border border-[#dce1e6] bg-white">
+                                <div className="border-b border-[#dce1e6] px-5 py-4">
+                                    <h2 className="text-sm font-bold text-[#1f2e3c]">تحذيرات مالية تحتاج مراجعة</h2>
+                                    <p className="mt-1 text-xs text-[#42565a]">
                                         ملاحظة نطاق التاريخ معلوماتية فقط، ولا تُحتسب تحذيرًا. القائمة التالية تعرض التحذيرات القابلة للتصرف فقط.
                                     </p>
                                 </div>
                                 <div className="overflow-x-auto">
-                                    <table className="min-w-full text-sm">
-                                        <thead className="bg-gray-50 text-gray-600">
+                                    <table className="min-w-full text-xs">
+                                        <thead className="bg-[#f6f9fc] text-[#42565a] font-bold border-b border-[#dce1e6]">
                                             <tr>
                                                 <th className="px-4 py-3 text-right">الطرف</th>
                                                 <th className="px-4 py-3 text-right">النوع</th>
                                                 <th className="px-4 py-3 text-right">سبب التحذير</th>
                                             </tr>
                                         </thead>
-                                        <tbody className="divide-y divide-gray-100">
+                                        <tbody className="divide-y divide-[#eef3f7]">
                                             {warningRows.map(row => (
                                                 <tr key={`warning:${row.entityType}:${row.entityId}`}>
-                                                    <td className="px-4 py-3 font-medium text-gray-900">{row.entityName}</td>
-                                                    <td className="px-4 py-3">{entityLabel[row.entityType]}</td>
+                                                    <td className="px-4 py-3 font-bold text-[#1f2e3c]">{row.entityName}</td>
+                                                    <td className="px-4 py-3 text-[#42565a]">{entityLabel[row.entityType]}</td>
                                                     <td className="px-4 py-3 text-amber-800">
                                                         {getActionableFinancialWarningFlags(row.flags)
                                                             .map(flag => warningFlagLabel[flag] ?? flag)
@@ -331,7 +387,7 @@ export default function FinancialReview() {
                                             ))}
                                             {warningRows.length === 0 && (
                                                 <tr>
-                                                    <td colSpan={3} className="px-4 py-8 text-center text-emerald-700">
+                                                    <td colSpan={3} className="px-4 py-8 text-center text-emerald-700 font-semibold">
                                                         لا توجد تحذيرات مالية قابلة للتصرف.
                                                     </td>
                                                 </tr>
@@ -341,29 +397,29 @@ export default function FinancialReview() {
                                 </div>
                             </section>
 
-                            <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-                                <h2 className="font-bold text-gray-900">
+                            <section className="rounded-2xl border border-[#dce1e6] bg-white p-5">
+                                <h2 className="text-sm font-bold text-[#1f2e3c]">
                                     الرصيد الختامي التراكمي — {formatOpenDateRangeLabel({ end: periodEnd })}
                                 </h2>
-                                <div className="mt-3 flex flex-wrap gap-2 text-sm">
+                                <div className="mt-3 flex flex-wrap gap-2 text-xs">
                                     <Badge>أطباء: {groupedCounts.doctors}</Badge>
                                     <Badge>موردون: {groupedCounts.suppliers}</Badge>
                                     <Badge>مصممون: {groupedCounts.designers}</Badge>
                                     <Badge danger={criticalRows.length > 0}>أخطاء حرجة: {criticalRows.length}</Badge>
-                                    <Badge danger={false}>تحذيرات: {warningRows.length}</Badge>
+                                    <Badge>تحذيرات: {warningRows.length}</Badge>
                                 </div>
                             </section>
 
-                            <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-                                <div className="border-b border-gray-100 p-5">
-                                    <h2 className="font-bold text-gray-900">الفروق التي تمنع الاعتماد</h2>
-                                    <p className="mt-1 text-sm text-gray-500">
+                            <section className="overflow-hidden rounded-2xl border border-[#dce1e6] bg-white">
+                                <div className="border-b border-[#dce1e6] px-5 py-4">
+                                    <h2 className="text-sm font-bold text-[#1f2e3c]">الفروق التي تمنع الاعتماد</h2>
+                                    <p className="mt-1 text-xs text-[#42565a]">
                                         لا يتم تعديل أي رقم من هذه الشاشة؛ الفروق للمراجعة والمعالجة فقط.
                                     </p>
                                 </div>
                                 <div className="overflow-x-auto">
-                                    <table className="min-w-full text-sm">
-                                        <thead className="bg-gray-50 text-gray-600">
+                                    <table className="min-w-full text-xs">
+                                        <thead className="bg-[#f6f9fc] text-[#42565a] font-bold border-b border-[#dce1e6]">
                                             <tr>
                                                 <th className="px-4 py-3 text-right">الطرف</th>
                                                 <th className="px-4 py-3 text-right">النوع</th>
@@ -374,50 +430,50 @@ export default function FinancialReview() {
                                                 <th className="px-4 py-3 text-right">الفرق</th>
                                             </tr>
                                         </thead>
-                                        <tbody className="divide-y divide-gray-100">
+                                        <tbody className="divide-y divide-[#eef3f7]">
                                             {(payload?.closing.rows ?? [])
                                                 .filter(row => Math.abs(row.difference) >= 0.01)
                                                 .map(row => (
                                                     <tr key={`${row.entityType}:${row.entityId}`}>
-                                                        <td className="px-4 py-3 font-medium text-gray-900">{row.entityName}</td>
-                                                        <td className="px-4 py-3">{entityLabel[row.entityType]}</td>
-                                                        <td className="px-4 py-3">{money(row.officialBalance)}</td>
-                                                        <td className="px-4 py-3">{money(row.adjustmentDebitTotal)}</td>
-                                                        <td className="px-4 py-3">{money(row.adjustmentCreditTotal)}</td>
-                                                        <td className="px-4 py-3">{money(row.obligationBasedBalance)}</td>
-                                                        <td className="px-4 py-3 font-bold text-red-700">{money(row.difference)}</td>
+                                                        <td className="px-4 py-3 font-bold text-[#1f2e3c]">{row.entityName}</td>
+                                                        <td className="px-4 py-3 text-[#42565a]">{entityLabel[row.entityType]}</td>
+                                                        <td className="px-4 py-3 tabular-nums">{money(row.officialBalance)}</td>
+                                                        <td className="px-4 py-3 tabular-nums">{money(row.adjustmentDebitTotal)}</td>
+                                                        <td className="px-4 py-3 tabular-nums">{money(row.adjustmentCreditTotal)}</td>
+                                                        <td className="px-4 py-3 tabular-nums">{money(row.obligationBasedBalance)}</td>
+                                                        <td className="px-4 py-3 tabular-nums font-bold text-rose-700">{money(row.difference)}</td>
                                                     </tr>
                                                 ))}
                                             {criticalRows.length === 0 && (
-                                                <tr><td colSpan={7} className="px-4 py-8 text-center text-emerald-700">لا توجد فروق حرجة.</td></tr>
+                                                <tr><td colSpan={7} className="px-4 py-8 text-center text-emerald-700 font-semibold">لا توجد فروق حرجة.</td></tr>
                                             )}
                                         </tbody>
                                     </table>
                                 </div>
                             </section>
 
-                            <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-                                <h2 className="font-bold text-gray-900">تشخيص الفروق على مستوى الأوردر</h2>
-                                <p className="mt-1 text-sm text-gray-500">
+                            <section className="rounded-2xl border border-[#dce1e6] bg-white p-5">
+                                <h2 className="text-sm font-bold text-[#1f2e3c]">تشخيص الفروق على مستوى الأوردر</h2>
+                                <p className="mt-1 text-xs text-[#42565a]">
                                     عرض للقراءة فقط يوضح قيمة الأوردر الرسمية مقابل الالتزام الفعال أو الملغي.
                                 </p>
-                                <div className="mt-4 space-y-3">
+                                <div className="mt-4 space-y-2.5">
                                     {(payload?.closing.rows ?? [])
                                         .filter(row => Math.abs(row.difference) >= 0.01)
                                         .map(row => (
                                             <details
                                                 key={`details:${row.entityType}:${row.entityId}`}
-                                                className="rounded-xl border border-gray-200 bg-gray-50"
+                                                className="rounded-xl border border-[#dce1e6] bg-[#f6f9fc] overflow-hidden"
                                             >
-                                                <summary className="cursor-pointer px-4 py-3 font-bold text-gray-900">
-                                                    {row.entityName} · {entityLabel[row.entityType]} · {money(row.difference)}
-                                                    <span className="mr-2 text-xs font-normal text-gray-500">
+                                                <summary className="cursor-pointer px-4 py-3 text-xs font-bold text-[#1f2e3c]">
+                                                    {row.entityName} · {entityLabel[row.entityType]} · <span className="tabular-nums text-rose-700">{money(row.difference)}</span>
+                                                    <span className="mr-2 font-normal text-[#42565a]">
                                                         ({row.orderDifferences.length} أوردر مختلف)
                                                     </span>
                                                 </summary>
-                                                <div className="overflow-x-auto border-t border-gray-200 bg-white">
+                                                <div className="overflow-x-auto border-t border-[#dce1e6] bg-white">
                                                     <table className="min-w-full text-xs">
-                                                        <thead className="bg-gray-50 text-gray-600">
+                                                        <thead className="bg-[#f6f9fc] text-[#42565a]">
                                                             <tr>
                                                                 <th className="px-3 py-2 text-right">الأوردر</th>
                                                                 <th className="px-3 py-2 text-right">الحالة</th>
@@ -429,14 +485,14 @@ export default function FinancialReview() {
                                                                 <th className="px-3 py-2 text-right">الفرق</th>
                                                             </tr>
                                                         </thead>
-                                                        <tbody className="divide-y divide-gray-100">
+                                                        <tbody className="divide-y divide-[#eef3f7]">
                                                             {row.orderDifferences.map(item => (
                                                                 <tr key={`${row.entityType}:${row.entityId}:${item.orderId}`}>
-                                                                    <td className="px-3 py-2 font-medium">#{item.caseId}</td>
+                                                                    <td className="px-3 py-2 font-bold tabular-nums">#{item.caseId}</td>
                                                                     <td className="px-3 py-2">{item.status}</td>
-                                                                    <td className="px-3 py-2">{money(item.officialAmount)}</td>
-                                                                    <td className="px-3 py-2">{money(item.activeObligationAmount)}</td>
-                                                                    <td className="px-3 py-2">{money(item.voidObligationAmount)}</td>
+                                                                    <td className="px-3 py-2 tabular-nums">{money(item.officialAmount)}</td>
+                                                                    <td className="px-3 py-2 tabular-nums">{money(item.activeObligationAmount)}</td>
+                                                                    <td className="px-3 py-2 tabular-nums">{money(item.voidObligationAmount)}</td>
                                                                     <td className="px-3 py-2">
                                                                         {item.activeComponents
                                                                             .map(component => `${component.triggerType} · ${component.source} · ${money(component.amount)}`)
@@ -447,16 +503,16 @@ export default function FinancialReview() {
                                                                             ? 'التزام ناقص'
                                                                             : item.classification === 'date_range_mismatch'
                                                                                 ? 'اختلاف فلتر التاريخ'
-                                                                            : item.classification === 'orphan_obligation'
-                                                                                ? 'التزام دون قيمة رسمية'
-                                                                                : 'اختلاف مبلغ'}
+                                                                                : item.classification === 'orphan_obligation'
+                                                                                    ? 'التزام دون قيمة رسمية'
+                                                                                    : 'اختلاف مبلغ'}
                                                                     </td>
-                                                                    <td className="px-3 py-2 font-bold text-red-700">{money(item.difference)}</td>
+                                                                    <td className="px-3 py-2 tabular-nums font-bold text-rose-700">{money(item.difference)}</td>
                                                                 </tr>
                                                             ))}
                                                             {row.orderDifferences.length === 0 && (
                                                                 <tr>
-                                                                    <td colSpan={8} className="px-3 py-5 text-center text-amber-700">
+                                                                    <td colSpan={8} className="px-3 py-5 text-center text-amber-800">
                                                                         الفرق ليس مرتبطًا بأوردر واحد داخل النطاق ويحتاج مراجعة تاريخ أو رصيد افتتاحي.
                                                                     </td>
                                                                 </tr>
@@ -471,15 +527,15 @@ export default function FinancialReview() {
                         </>
                     )}
 
-                    <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-                        <h2 className="font-bold text-gray-900">النسخ المحفوظة داخل Supabase</h2>
-                        <div className="mt-4 space-y-3">
+                    <section className="rounded-2xl border border-[#dce1e6] bg-white p-5">
+                        <h2 className="text-sm font-bold text-[#1f2e3c]">النسخ المحفوظة للمراجعة</h2>
+                        <div className="mt-3 space-y-2.5">
                             {snapshots.map(snapshot => (
-                                <div key={snapshot.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-100 p-4">
+                                <div key={snapshot.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dce1e6] bg-[#f6f9fc] p-4">
                                     <div>
-                                        <p className="font-bold text-gray-900">{snapshot.label}</p>
-                                        <p className="mt-1 text-xs text-gray-500">
-                                            {formatStoredRange(snapshot.periodStart, snapshot.periodEnd)} · {snapshot.formulaVersion}
+                                        <p className="font-bold text-sm text-[#1f2e3c]">{snapshot.label}</p>
+                                        <p className="mt-1 text-xs text-[#42565a]">
+                                            {formatStoredRange(snapshot.periodStart, snapshot.periodEnd)}
                                         </p>
                                         <div className="mt-2 flex gap-2 text-xs">
                                             <Badge danger={snapshot.criticalIssueCount > 0}>حرج: {snapshot.criticalIssueCount}</Badge>
@@ -487,21 +543,22 @@ export default function FinancialReview() {
                                         </div>
                                     </div>
                                     <div className="flex items-center gap-2">
-                                        <span className={`rounded-full px-3 py-1 text-xs font-bold ${
+                                        <span className={clsx(
+                                            'rounded-full border px-3 py-1 text-xs font-bold',
                                             snapshot.status === 'approved'
-                                                ? 'bg-emerald-100 text-emerald-800'
+                                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
                                                 : snapshot.status === 'corrective'
-                                                    ? 'bg-purple-100 text-purple-800'
-                                                    : 'bg-gray-100 text-gray-700'
-                                        }`}>
-                                            {snapshot.status}
+                                                    ? 'border-[#c9ddf0] bg-[#f0f6fb] text-[#2a70ab]'
+                                                    : 'border-[#dce1e6] bg-white text-[#42565a]'
+                                        )}>
+                                            {statusLabel[snapshot.status] ?? snapshot.status}
                                         </span>
                                         {isAdmin && snapshot.status === 'draft' && (
                                             <button
                                                 type="button"
-                                                onClick={() => approve(snapshot)}
+                                                onClick={() => handleApproveClick(snapshot)}
                                                 disabled={loading || snapshot.criticalIssueCount > 0}
-                                                className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-40"
+                                                className="rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40 transition-colors"
                                             >
                                                 اعتماد
                                             </button>
@@ -509,7 +566,7 @@ export default function FinancialReview() {
                                     </div>
                                 </div>
                             ))}
-                            {snapshots.length === 0 && <p className="py-5 text-center text-sm text-gray-500">لا توجد نسخ محفوظة بعد.</p>}
+                            {snapshots.length === 0 && <p className="py-5 text-center text-xs text-[#42565a]">لا توجد نسخ محفوظة بعد.</p>}
                         </div>
                     </section>
                 </>
@@ -517,38 +574,35 @@ export default function FinancialReview() {
 
             {activeTab === 'reconciliation_flags' && (
                 <section className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-                        <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#dce1e6] bg-white p-4">
+                        <div className="inline-flex rounded-xl border border-[#dce1e6] bg-[#eef3f7] p-0.5 text-xs font-semibold gap-0.5">
                             <button
                                 type="button"
                                 onClick={() => setFlagFilter('open')}
-                                className={`rounded-xl px-4 py-2 text-xs font-bold transition-all ${
-                                    flagFilter === 'open'
-                                        ? 'bg-red-600 text-white shadow-sm'
-                                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                                }`}
+                                className={clsx(
+                                    'rounded-lg px-3.5 py-1.5 transition-colors tabular-nums',
+                                    flagFilter === 'open' ? 'bg-[#1f2e3c] text-white font-bold' : 'text-[#42565a] hover:text-[#1f2e3c]'
+                                )}
                             >
                                 المعلّقة ({openFlagsCount})
                             </button>
                             <button
                                 type="button"
                                 onClick={() => setFlagFilter('resolved')}
-                                className={`rounded-xl px-4 py-2 text-xs font-bold transition-all ${
-                                    flagFilter === 'resolved'
-                                        ? 'bg-emerald-600 text-white shadow-sm'
-                                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                                }`}
+                                className={clsx(
+                                    'rounded-lg px-3.5 py-1.5 transition-colors tabular-nums',
+                                    flagFilter === 'resolved' ? 'bg-[#1f2e3c] text-white font-bold' : 'text-[#42565a] hover:text-[#1f2e3c]'
+                                )}
                             >
-                                التي تم حلها ({reconciliationFlags.filter(f => f.status === 'resolved').length})
+                                تم الحل ({reconciliationFlags.filter(f => f.status === 'resolved').length})
                             </button>
                             <button
                                 type="button"
                                 onClick={() => setFlagFilter('all')}
-                                className={`rounded-xl px-4 py-2 text-xs font-bold transition-all ${
-                                    flagFilter === 'all'
-                                        ? 'bg-gray-900 text-white shadow-sm'
-                                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                                }`}
+                                className={clsx(
+                                    'rounded-lg px-3.5 py-1.5 transition-colors tabular-nums',
+                                    flagFilter === 'all' ? 'bg-[#1f2e3c] text-white font-bold' : 'text-[#42565a] hover:text-[#1f2e3c]'
+                                )}
                             >
                                 الكل ({reconciliationFlags.length})
                             </button>
@@ -557,25 +611,25 @@ export default function FinancialReview() {
                             type="button"
                             onClick={refreshFlags}
                             disabled={flagLoading}
-                            className="rounded-xl border border-gray-200 bg-white px-4 py-2 text-xs font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-[#dce1e6] bg-white px-3.5 py-2 text-xs font-bold text-[#1f2e3c] hover:bg-[#f6f9fc] disabled:opacity-50"
                         >
+                            <RefreshCw size={14} className={clsx(flagLoading && 'animate-spin')} />
                             {flagLoading ? 'جاري التحديث...' : 'تحديث القائمة'}
                         </button>
                     </div>
 
-                    <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-                        <div className="border-b border-gray-100 p-5">
-                            <h2 className="font-bold text-gray-900">سجل استثناءات التسوية والاستحقاقات المعلّقة</h2>
-                            <p className="mt-1 text-sm text-gray-500">
-                                توثيق فوري لأي أخطاء أو التزامات يتيمة لم يتم تسويتها آليًا لمراجعتها والتحقق منها.
+                    <div className="overflow-hidden rounded-2xl border border-[#dce1e6] bg-white">
+                        <div className="border-b border-[#dce1e6] px-5 py-4">
+                            <h2 className="text-sm font-bold text-[#1f2e3c]">سجل استثناءات التسوية والاستحقاقات المعلّقة</h2>
+                            <p className="mt-1 text-xs text-[#42565a]">
+                                توثيق لأي استثناءات أو التزامات تحتاج مراجعة يدوية.
                             </p>
                         </div>
                         <div className="overflow-x-auto">
-                            <table className="min-w-full text-sm">
-                                <thead className="bg-gray-50 text-gray-600">
+                            <table className="min-w-full text-xs">
+                                <thead className="bg-[#f6f9fc] text-[#42565a] font-bold border-b border-[#dce1e6]">
                                     <tr>
                                         <th className="px-4 py-3 text-right">التاريخ</th>
-                                        <th className="px-4 py-3 text-right">نوع الفلاج</th>
                                         <th className="px-4 py-3 text-right">الأوردر / الطرف</th>
                                         <th className="px-4 py-3 text-right">الدرجة</th>
                                         <th className="px-4 py-3 text-right">الرسالة والتفاصيل</th>
@@ -583,73 +637,69 @@ export default function FinancialReview() {
                                         <th className="px-4 py-3 text-center">الإجراء</th>
                                     </tr>
                                 </thead>
-                                <tbody className="divide-y divide-gray-100">
+                                <tbody className="divide-y divide-[#eef3f7]">
                                     {filteredFlags.map(flag => (
                                         <tr key={flag.id} className={flag.status === 'open' ? 'bg-rose-50/20' : ''}>
-                                            <td className="px-4 py-3 whitespace-nowrap text-xs text-gray-500">
-                                                {new Date(flag.createdAt).toLocaleString('ar-EG', {
-                                                    dateStyle: 'short',
-                                                    timeStyle: 'short',
-                                                })}
+                                            <td className="px-4 py-3 whitespace-nowrap text-[#42565a] tabular-nums" dir="ltr">
+                                                {formatAppDateTime(flag.createdAt)}
                                             </td>
-                                            <td className="px-4 py-3 font-mono text-xs font-bold text-gray-800">
-                                                {flag.flagType}
-                                            </td>
-                                            <td className="px-4 py-3 text-xs">
-                                                {flag.orderId && <div className="font-mono text-gray-600">أوردر: {flag.orderId.slice(0, 8)}...</div>}
+                                            <td className="px-4 py-3">
+                                                {flag.orderId && <div className="tabular-nums font-semibold text-[#1f2e3c]">أوردر: {flag.orderId.slice(0, 8)}</div>}
                                                 {flag.entityType && (
-                                                    <div className="text-gray-500">
+                                                    <div className="text-[#42565a]">
                                                         {entityLabel[flag.entityType] || flag.entityType}
                                                     </div>
                                                 )}
-                                                {!flag.orderId && !flag.entityType && <span className="text-gray-400">—</span>}
+                                                {!flag.orderId && !flag.entityType && <span className="text-[#42565a]/40">—</span>}
                                             </td>
-                                            <td className="px-4 py-3">
-                                                <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                                            <td className="px-4 py-3 whitespace-nowrap">
+                                                <span className={clsx(
+                                                    'rounded-full border px-2.5 py-0.5 text-[11px] font-bold',
                                                     flag.severity === 'error'
-                                                        ? 'bg-red-100 text-red-800'
-                                                        : 'bg-amber-100 text-amber-800'
-                                                }`}>
+                                                        ? 'border-rose-200 bg-rose-50 text-rose-700'
+                                                        : 'border-amber-200 bg-amber-50 text-amber-800'
+                                                )}>
                                                     {flag.severity === 'error' ? 'حرج' : 'تحذير'}
                                                 </span>
                                             </td>
-                                            <td className="px-4 py-3 text-xs">
-                                                <p className="font-medium text-gray-900">{flag.message}</p>
+                                            <td className="px-4 py-3">
+                                                <p className="font-semibold text-[#1f2e3c]">{flag.message}</p>
                                                 {flag.resolutionNotes && (
-                                                    <p className="mt-1 text-emerald-800 bg-emerald-50 p-1.5 rounded-lg border border-emerald-100">
+                                                    <p className="mt-1 text-emerald-800 bg-emerald-50 p-2 rounded-lg border border-emerald-200">
                                                         <span className="font-bold">ملاحظة الحل:</span> {flag.resolutionNotes}
                                                     </p>
                                                 )}
                                             </td>
-                                            <td className="px-4 py-3">
-                                                <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                                            <td className="px-4 py-3 whitespace-nowrap">
+                                                <span className={clsx(
+                                                    'rounded-full border px-2.5 py-0.5 text-[11px] font-bold',
                                                     flag.status === 'resolved'
-                                                        ? 'bg-emerald-100 text-emerald-800'
-                                                        : 'bg-rose-100 text-rose-800'
-                                                }`}>
+                                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                                        : 'border-rose-200 bg-rose-50 text-rose-700'
+                                                )}>
                                                     {flag.status === 'resolved' ? 'تم الحل' : 'معلّق'}
                                                 </span>
                                             </td>
-                                            <td className="px-4 py-3 text-center">
+                                            <td className="px-4 py-3 text-center whitespace-nowrap">
                                                 {flag.status === 'open' && isAccountantOrAdmin && (
                                                     <button
                                                         type="button"
-                                                        onClick={() => handleResolveFlag(flag)}
+                                                        onClick={() => setNoteModal({ kind: 'resolve', flag, note: '' })}
                                                         disabled={resolvingId === flag.id}
-                                                        className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                                                        className="rounded-lg border border-[#c9ddf0] bg-[#f0f6fb] px-3 py-1.5 text-xs font-bold text-[#2a70ab] hover:bg-[#e3eff9] disabled:opacity-50"
                                                     >
                                                         {resolvingId === flag.id ? 'جاري...' : 'تم الحل'}
                                                     </button>
                                                 )}
                                                 {flag.status === 'resolved' && (
-                                                    <span className="text-xs text-gray-400">مكتمل</span>
+                                                    <span className="text-[#42565a]">مكتمل</span>
                                                 )}
                                             </td>
                                         </tr>
                                     ))}
                                     {filteredFlags.length === 0 && (
                                         <tr>
-                                            <td colSpan={7} className="px-4 py-8 text-center text-gray-500">
+                                            <td colSpan={6} className="px-4 py-8 text-center text-[#42565a]">
                                                 {flagLoading ? 'جاري تحميل البيانات...' : 'لا توجد تسويات في هذا الفلتر.'}
                                             </td>
                                         </tr>
@@ -660,24 +710,84 @@ export default function FinancialReview() {
                     </div>
                 </section>
             )}
+
+            {activeTab === 'balance_snapshot' && <BalanceSnapshot embedded />}
+
+            {/* Inline Note Modal (replaces window.prompt) */}
+            {noteModal && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1f2e3c]/45 backdrop-blur-sm"
+                    onClick={e => { if (e.target === e.currentTarget) setNoteModal(null); }}
+                >
+                    <form
+                        onSubmit={handleConfirmNoteModal}
+                        className="bg-white border border-[#dce1e6] rounded-2xl w-full max-w-md overflow-hidden shadow-xl"
+                    >
+                        <div className="px-5 py-4 border-b border-[#dce1e6] bg-[#f6f9fc] flex items-center justify-between gap-2">
+                            <h3 className="text-sm font-bold text-[#1f2e3c]">
+                                {noteModal.kind === 'approve' ? 'اعتماد نسخة المراجعة' : 'معالجة تسوية معلّقة'}
+                            </h3>
+                            <button
+                                type="button"
+                                onClick={() => setNoteModal(null)}
+                                aria-label="إغلاق"
+                                className="grid h-8 w-8 place-items-center rounded-lg text-[#42565a] hover:bg-[#eef3f7]"
+                            >
+                                <X size={16} />
+                            </button>
+                        </div>
+                        <div className="p-5 space-y-3">
+                            <p className="text-xs text-[#42565a]">
+                                {noteModal.kind === 'approve'
+                                    ? 'توجد تحذيرات غير حرجة. اكتب سبب الاعتماد للمتابعة.'
+                                    : 'ملاحظات معالجة التسوية (اختياري).'}
+                            </p>
+                            <textarea
+                                required={noteModal.kind === 'approve'}
+                                value={noteModal.note}
+                                onChange={e => setNoteModal({ ...noteModal, note: e.target.value })}
+                                rows={3}
+                                placeholder="اكتب الملاحظة هنا..."
+                                className="w-full rounded-xl border border-[#dce1e6] bg-white p-3 text-xs text-[#1f2e3c] focus:border-[#2a70ab] focus:outline-none"
+                            />
+                        </div>
+                        <div className="px-5 py-3 bg-[#f6f9fc] border-t border-[#dce1e6] flex justify-end gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setNoteModal(null)}
+                                className="px-4 py-2 rounded-xl border border-[#dce1e6] bg-white hover:bg-[#eef3f7] text-xs font-bold text-[#1f2e3c]"
+                            >
+                                إلغاء
+                            </button>
+                            <button
+                                type="submit"
+                                className="px-4 py-2 rounded-xl bg-[#2a70ab] hover:bg-[#255989] text-xs font-bold text-white"
+                            >
+                                {noteModal.kind === 'approve' ? 'تأكيد الاعتماد' : 'تم الحل'}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
         </div>
     );
 }
 
 function SummaryCard({ label, value, danger = false }: { label: string; value: string; danger?: boolean }) {
     return (
-        <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-            <p className="text-sm text-gray-500">{label}</p>
-            <p className={`mt-2 text-xl font-bold ${danger ? 'text-red-700' : 'text-gray-900'}`}>{value}</p>
+        <div className="rounded-2xl border border-[#dce1e6] bg-white p-4">
+            <p className="text-xs font-semibold text-[#42565a]">{label}</p>
+            <p className={clsx('mt-2 text-xl font-extrabold tabular-nums', danger ? 'text-rose-700' : 'text-[#1f2e3c]')}>{value}</p>
         </div>
     );
 }
 
 function Badge({ children, danger = false }: { children: React.ReactNode; danger?: boolean }) {
     return (
-        <span className={`rounded-full px-3 py-1 font-medium ${
-            danger ? 'bg-red-100 text-red-800' : 'bg-gray-100 text-gray-700'
-        }`}>
+        <span className={clsx(
+            'rounded-full border px-2.5 py-0.5 font-semibold tabular-nums',
+            danger ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-[#dce1e6] bg-[#eef3f7] text-[#42565a]'
+        )}>
             {children}
         </span>
     );

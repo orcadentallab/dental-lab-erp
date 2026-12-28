@@ -7,6 +7,7 @@
 import React, { useState } from 'react';
 import { ThumbsUp, ThumbsDown, TrendingUp, TrendingDown, Lightbulb, AlertTriangle, CheckCircle, Target, DollarSign, Settings, Zap } from 'lucide-react';
 import clsx from 'clsx';
+import { formatAppDate } from '../../utils/dateFormat';
 import { rateInsight } from '../../services/gemini';
 
 interface InsightCardProps {
@@ -89,7 +90,7 @@ function getRelativeTime(dateString: string): string {
     if (diffMinutes < 60) return `منذ ${diffMinutes} دقيقة`;
     if (diffHours < 24) return `منذ ${diffHours} ساعة`;
     if (diffDays < 7) return `منذ ${diffDays} يوم`;
-    return date.toLocaleDateString('ar-EG');
+    return formatAppDate(date);
 }
 
 const InsightCard = React.memo(function InsightCard({

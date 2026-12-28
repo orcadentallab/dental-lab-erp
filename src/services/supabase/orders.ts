@@ -3898,3 +3898,33 @@ export async function getOrderIssues(filters?: {
         };
     });
 }
+
+export async function getOrderIssuesByOrder(orderId: string): Promise<import('../db').OrderIssue[]> {
+    if (!orderId) return [];
+    const { data, error } = await supabase
+        .from('order_issues')
+        .select('*')
+        .eq('order_id', orderId)
+        .order('created_at', { ascending: false });
+    if (error) {
+        console.error('Failed to fetch order issues:', error);
+        return [];
+    }
+    return (data || []).map((r) => ({
+        id: r.id,
+        orderId: r.order_id,
+        issueType: r.issue_type,
+        causeCategory: r.cause_category,
+        responsibleStage: r.responsible_stage ?? null,
+        previousCauseCategory: r.previous_cause_category ?? null,
+        correctedAt: r.corrected_at ?? null,
+        correctionReason: r.correction_reason ?? null,
+        isVoided: r.is_voided ?? false,
+        notes: r.notes,
+        reporterId: r.reporter_id,
+        reporterName: r.reporter_name,
+        resolvedAt: r.resolved_at,
+        resolutionNotes: r.resolution_notes,
+        createdAt: r.created_at,
+    }));
+}

@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Megaphone, Search, Send, Users, X } from '
 import { supabase } from '../lib/supabase';
 import { db, type Doctor } from '../services/db';
 import { useToast } from '../context/ToastContext';
+import { formatAppDateTime } from '../utils/dateFormat';
 
 const TITLE_MAX = 80;
 const BODY_MAX = 180;
@@ -43,6 +44,58 @@ interface AnnouncementLogRow {
     failed_count: number;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
+}
+
+function toAnnouncementLogRow(row: unknown): AnnouncementLogRow | null {
+    if (!isRecord(row)) return null;
+    if (typeof row.id !== 'string' || typeof row.sent_at !== 'string') return null;
+    return {
+        id: row.id,
+        sent_at: row.sent_at,
+        title_en: typeof row.title_en === 'string' ? row.title_en : '',
+        title_ar: typeof row.title_ar === 'string' ? row.title_ar : '',
+        body_en: typeof row.body_en === 'string' ? row.body_en : '',
+        body_ar: typeof row.body_ar === 'string' ? row.body_ar : '',
+        audience_kind: typeof row.audience_kind === 'string' ? row.audience_kind : '',
+        audience_summary: typeof row.audience_summary === 'string' ? row.audience_summary : '',
+        recipient_count: typeof row.recipient_count === 'number' ? row.recipient_count : 0,
+        delivered_count: typeof row.delivered_count === 'number' ? row.delivered_count : 0,
+        failed_count: typeof row.failed_count === 'number' ? row.failed_count : 0,
+    };
+}
+
+function toPreviewResponse(value: unknown): PreviewResponse | null {
+    if (!isRecord(value)) return null;
+    const rawDoctors = Array.isArray(value.doctors) ? value.doctors : [];
+    const doctors: PreviewDoctor[] = rawDoctors.flatMap((d) => {
+        if (!isRecord(d) || typeof d.id !== 'string' || typeof d.name !== 'string') return [];
+        return [{
+            id: d.id,
+            name: d.name,
+            subscription_count: typeof d.subscription_count === 'number' ? d.subscription_count : 0,
+        }];
+    });
+    const rawRecent = value.recent_all_send;
+    const recent_all_send: RecentAllSend | null = isRecord(rawRecent)
+        && typeof rawRecent.id === 'string'
+        && typeof rawRecent.sent_at === 'string'
+        ? {
+            id: rawRecent.id,
+            sent_at: rawRecent.sent_at,
+            title_ar: typeof rawRecent.title_ar === 'string' ? rawRecent.title_ar : '',
+            title_en: typeof rawRecent.title_en === 'string' ? rawRecent.title_en : '',
+            recipient_count: typeof rawRecent.recipient_count === 'number' ? rawRecent.recipient_count : 0,
+        }
+        : null;
+    return {
+        recipient_count: typeof value.recipient_count === 'number' ? value.recipient_count : 0,
+        doctors,
+        recent_all_send,
+    };
+}
+
 export default function Announcements() {
     const { success, error: toastError } = useToast();
 
@@ -73,7 +126,7 @@ export default function Announcements() {
                 .order('sent_at', { ascending: false })
                 .limit(30);
             if (!error && data) {
-                setLogs(data as AnnouncementLogRow[]);
+                setLogs(data.map(toAnnouncementLogRow).filter((item): item is AnnouncementLogRow => item !== null));
             }
         } finally {
             setLogsLoading(false);
@@ -144,7 +197,9 @@ export default function Announcements() {
                 p_doctor_ids: doctorIds,
             });
             if (error) throw new Error(error.message);
-            setPreview(data as PreviewResponse);
+            const parsed = toPreviewResponse(data);
+            if (!parsed) throw new Error('استجابة غير صالحة من الخادم');
+            setPreview(parsed);
         } catch (err) {
             toastError(err instanceof Error ? err.message : 'تعذر حساب المستلمين');
         } finally {
@@ -169,8 +224,9 @@ export default function Announcements() {
                 },
             });
             if (error) throw new Error(error.message);
-            const res = data as { delivered_count?: number; recipient_count?: number } | null;
-            success(`تم إرسال الإعلان (${res?.delivered_count ?? 0} من ${res?.recipient_count ?? preview.recipient_count})`);
+            const deliveredCount = isRecord(data) && typeof data.delivered_count === 'number' ? data.delivered_count : 0;
+            const recipientCount = isRecord(data) && typeof data.recipient_count === 'number' ? data.recipient_count : preview.recipient_count;
+            success(`تم إرسال الإعلان (${deliveredCount} من ${recipientCount})`);
             setPreview(null);
             setTitleAr('');
             setTitleEn('');
@@ -393,7 +449,7 @@ export default function Announcements() {
                                 <div>
                                     <p className="font-bold">تنبيه: تم إرسال إعلان جماعي خلال آخر 24 ساعة</p>
                                     <p className="mt-0.5">
-                                        &laquo;{preview.recent_all_send.title_ar}&raquo; ({new Date(preview.recent_all_send.sent_at).toLocaleString('ar-EG')})
+                                        &laquo;{preview.recent_all_send.title_ar}&raquo; (<span dir="ltr">{formatAppDateTime(preview.recent_all_send.sent_at)}</span>)
                                     </p>
                                 </div>
                             </div>
@@ -468,7 +524,7 @@ export default function Announcements() {
                                     {row.failed_count > 0 && (
                                         <span className="text-rose-700 dark:text-rose-400">فشل: <strong>{row.failed_count}</strong></span>
                                     )}
-                                    <span className="text-slate-500">{new Date(row.sent_at).toLocaleString('ar-EG')}</span>
+                                    <span className="text-slate-500" dir="ltr">{formatAppDateTime(row.sent_at)}</span>
                                 </div>
                             </div>
                         ))}

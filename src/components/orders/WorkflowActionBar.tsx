@@ -92,9 +92,10 @@ interface Props {
     showLegacyFallback?: boolean;
     disabled?: boolean;
     managedByProduction?: boolean;
+    hero?: boolean;
 }
 
-export default function WorkflowActionBar({ order, userRole, onStatusChange, onRedo, showLegacyFallback, disabled, managedByProduction }: Props) {
+export default function WorkflowActionBar({ order, userRole, onStatusChange, onRedo, showLegacyFallback, disabled, managedByProduction, hero = false }: Props) {
     const [confirmAction, setConfirmAction] = useState<WorkflowAction | null>(null);
     const [showIssueMenu, setShowIssueMenu] = useState(false);
     const [issueCorrection, setIssueCorrection] = useState<'choose' | 'accept' | null>(null);
@@ -292,27 +293,26 @@ export default function WorkflowActionBar({ order, userRole, onStatusChange, onR
 
     return (
         <>
-            <div className="flex flex-wrap items-center gap-1.5">
-                {/* Current Status Pill */}
-                {!managedByProduction && <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold bg-surface-100 border border-surface-300 text-surface-600 dark:bg-surface-800 dark:border-surface-600 dark:text-surface-300 shrink-0 select-none">
-                    {currentStatusLabel}
-                </span>}
+            <div className={clsx('flex flex-wrap items-center gap-1.5', hero && 'justify-between gap-2 w-full')}>
+                {hero ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                        {forwardActions.map(renderActionButton)}
+                    </div>
+                ) : (
+                    <>
+                        {/* Current Status Pill */}
+                        {!managedByProduction && <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold bg-surface-100 border border-surface-300 text-surface-600 dark:bg-surface-800 dark:border-surface-600 dark:text-surface-300 shrink-0 select-none">
+                            {currentStatusLabel}
+                        </span>}
 
-                {/* The "ابدأ الإنتاج" button used to live here. It is gone
-                    because the chain now builds itself: 20260827000000 puts a
-                    trigger on the order that starts the case and keeps its
-                    stages level with production_status. Leaving the button
-                    would be a second way to do what already happened -- and on
-                    a case older than the measurement cutoff it would build a
-                    chain stamped with today's clock, which reads as a case that
-                    took no time at all. */}
+                        {!managedByProduction && (forwardActions.length > 0 || hasIssueOptions || blockedOnDesignUpload) && (
+                            <span className="text-surface-300 text-xs select-none">←</span>
+                        )}
 
-                {!managedByProduction && (forwardActions.length > 0 || hasIssueOptions || blockedOnDesignUpload) && (
-                    <span className="text-surface-300 text-xs select-none">←</span>
+                        {/* Forward Actions */}
+                        {forwardActions.map(renderActionButton)}
+                    </>
                 )}
-
-                {/* Forward Actions */}
-                {forwardActions.map(renderActionButton)}
 
                 {canCorrectIssue && issueState === 'lab_rejected' && !order.isDeleted && (
                     <button
