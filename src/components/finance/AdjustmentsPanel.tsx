@@ -364,29 +364,33 @@ export default function AdjustmentsPanel({
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <div>
-                                    <label className="block text-xs font-semibold text-[#42565a] mb-1.5">المبلغ (ج.م)</label>
+                            <div className="rounded-xl border border-[#dce1e6] bg-[#f6f9fc] px-4 py-3 focus-within:border-[#2a70ab] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#2a70ab]/15 transition-colors">
+                                <label htmlFor="adj-amount" className="block text-xs font-semibold text-[#42565a]">المبلغ</label>
+                                <div className="mt-1 flex items-center gap-2">
                                     <input
+                                        id="adj-amount"
                                         type="number"
                                         value={newAdj.amount}
                                         onChange={e => setNewAdj(prev => ({ ...prev, amount: e.target.value }))}
                                         required
                                         min="0"
                                         step="0.01"
+                                        inputMode="decimal"
                                         placeholder="0.00"
-                                        className="h-10 w-full rounded-xl border border-[#dce1e6] bg-white px-3 text-sm font-bold tabular-nums text-[#1f2e3c] focus:border-[#2a70ab] focus:outline-none"
+                                        className="w-full bg-transparent py-0.5 text-2xl font-extrabold tabular-nums text-[#1f2e3c] placeholder:text-[#42565a]/40 focus:outline-none"
                                     />
+                                    <span className="shrink-0 rounded-lg border border-[#dce1e6] bg-white px-2.5 py-1 text-xs font-bold text-[#42565a]">ج.م</span>
                                 </div>
-                                <div>
-                                    <label className="block text-xs font-semibold text-[#42565a] mb-1.5">التاريخ</label>
-                                    <DateField
-                                        value={newAdj.date}
-                                        onChange={date => setNewAdj(prev => ({ ...prev, date }))}
-                                        ariaLabel="التاريخ"
-                                        required
-                                    />
-                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-semibold text-[#42565a] mb-1.5">التاريخ</label>
+                                <DateField
+                                    value={newAdj.date}
+                                    onChange={date => setNewAdj(prev => ({ ...prev, date }))}
+                                    ariaLabel="التاريخ"
+                                    required
+                                />
                             </div>
 
                             <div>
