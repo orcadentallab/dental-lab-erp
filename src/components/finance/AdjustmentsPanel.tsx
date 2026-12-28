@@ -1,56 +1,55 @@
 /* eslint-disable @typescript-eslint/consistent-type-assertions */
-import { useState, useEffect, useRef } from 'react';
-import { Card } from '../../components/ui/Card';
-import { Button } from '../../components/ui/Button';
-import { Input } from '../../components/ui/Input';
+import { useState, useEffect, useMemo } from 'react';
 import DateField from '../../components/ui/DateField';
 import { financeService, type Adjustment } from '../../services/financeService';
-import { db, type Doctor, type Supplier, type User } from '../../services/db';
+import { db, type Doctor, type Supplier, type User, type Order, type Transaction } from '../../services/db';
 import { useAuth } from '../../context/AuthContext';
-import { Calculator, ArrowRightLeft, Save, Search, Pencil, Trash2, X } from 'lucide-react';
+import { useToast } from '../../context/ToastContext';
+import { Calculator, ArrowRightLeft, Save, Search, Pencil, Trash2, X, Plus } from 'lucide-react';
+import clsx from 'clsx';
 import { isDesignerUser } from '../../lib/userRoles';
+import { EntitySearchSelect, type EntitySearchItem } from './EntitySearchSelect';
+import { AccountInfoPanel } from './AccountInfoPanel';
+import { DateFilter, filterEntries, type FilterType } from './FinanceFilters';
 
-export default function AdjustmentsPanel() {
+interface AdjustmentsPanelProps {
+    orders?: Order[];
+    transactions?: Transaction[];
+    onChanged?: () => void;
+}
+
+export default function AdjustmentsPanel({
+    orders: propOrders,
+    transactions: propTransactions,
+    onChanged,
+}: AdjustmentsPanelProps = {}) {
     const { user } = useAuth();
+    const { success: toastSuccess, error: toastError } = useToast();
     const isAllowed = ['admin', 'accountant'].includes(user?.role || '');
 
     const [adjustments, setAdjustments] = useState<Adjustment[]>([]);
     const [doctors, setDoctors] = useState<Doctor[]>([]);
     const [suppliers, setSuppliers] = useState<Supplier[]>([]);
     const [designers, setDesigners] = useState<User[]>([]);
+    const [localOrders, setLocalOrders] = useState<Order[]>([]);
+    const [localTransactions, setLocalTransactions] = useState<Transaction[]>([]);
     const [searchQuery, setSearchQuery] = useState('');
-    const [doctorSearchQuery, setDoctorSearchQuery] = useState('');
-    const [designerSearchQuery, setDesignerSearchQuery] = useState('');
-    const [showDoctorDropdown, setShowDoctorDropdown] = useState(false);
-    const [showDesignerDropdown, setShowDesignerDropdown] = useState(false);
-    const doctorDropdownRef = useRef<HTMLDivElement>(null);
-    const designerDropdownRef = useRef<HTMLDivElement>(null);
+    const [dateFilter, setDateFilter] = useState<FilterType>('month');
+    const [formOpen, setFormOpen] = useState(true);
+    const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
-    // Close dropdowns when clicking outside
-    useEffect(() => {
-        function handleClickOutside(e: MouseEvent) {
-            if (doctorDropdownRef.current && !doctorDropdownRef.current.contains(e.target as Node)) {
-                setShowDoctorDropdown(false);
-            }
-            if (designerDropdownRef.current && !designerDropdownRef.current.contains(e.target as Node)) {
-                setShowDesignerDropdown(false);
-            }
-        }
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, []);
-
-    // Edit state
     const [editingId, setEditingId] = useState<string | null>(null);
-
     const [newAdj, setNewAdj] = useState({
-        entityType: 'doctor', // 'doctor' | 'supplier' | 'designer'
+        entityType: 'doctor' as 'doctor' | 'supplier' | 'designer',
         entityId: '',
         amount: '',
-        type: 'charge', // 'charge' (+ to Debt) | 'credit' (- from Debt)
+        type: 'charge' as 'charge' | 'credit',
         date: new Date().toISOString().split('T')[0],
-        reason: ''
+        reason: '',
     });
+
+    const orders = propOrders ?? localOrders;
+    const transactions = propTransactions ?? localTransactions;
 
     async function loadData() {
         try {
@@ -58,12 +57,18 @@ export default function AdjustmentsPanel() {
                 financeService.getAdjustments(),
                 db.getDoctors(),
                 db.getSuppliers(),
-                db.getUsers()
+                db.getUsers(),
             ]);
             setAdjustments(adjs);
             setDoctors(docs);
             setSuppliers(sups);
             setDesigners((usrs || []).filter(isDesignerUser));
+            if (!propOrders) {
+                db.getAllOrdersUnpaginated().then(setLocalOrders).catch(console.error);
+            }
+            if (!propTransactions) {
+                db.getTransactions().then(setLocalTransactions).catch(console.error);
+            }
         } catch (e) {
             console.error(e);
         }
@@ -75,97 +80,29 @@ export default function AdjustmentsPanel() {
                 loadData().catch(console.error);
             });
         }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isAllowed]);
 
-    if (!isAllowed) return <div className="p-8 text-center text-red-500">غير مصرح لك بدخول هذه الصفحة</div>;
+    useEffect(() => {
+        if (!pendingDeleteId) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setPendingDeleteId(null);
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [pendingDeleteId]);
 
-    async function handleAdd(e: React.FormEvent) {
-        e.preventDefault();
-        if (!newAdj.entityId) {
-            alert('يرجى اختيار الطبيب أو المورد أو المصمم');
-            return;
+    const entityItems: EntitySearchItem[] = useMemo(() => {
+        if (newAdj.entityType === 'doctor') {
+            return doctors
+                .filter(d => !d.mergedInto)
+                .map(d => ({ id: d.id, name: d.name, code: d.doctorCode }));
         }
-        try {
-            if (editingId) {
-                await financeService.updateAdjustment(editingId, {
-                    entity_type: newAdj.entityType as 'doctor' | 'supplier' | 'designer',
-                    entity_id: newAdj.entityId,
-                    amount: parseFloat(newAdj.amount),
-                    type: newAdj.type as 'charge' | 'credit',
-                    date: newAdj.date,
-                    reason: newAdj.reason
-                });
-                setEditingId(null);
-                alert('تم تعديل القيد بنجاح');
-            } else {
-                await financeService.addAdjustment({
-                    entity_type: newAdj.entityType as 'doctor' | 'supplier' | 'designer',
-                    entity_id: newAdj.entityId,
-                    amount: parseFloat(newAdj.amount),
-                    type: newAdj.type as 'charge' | 'credit',
-                    date: newAdj.date,
-                    reason: newAdj.reason
-                });
-                alert('تم إضافة القيد بنجاح');
-            }
-            setNewAdj({ ...newAdj, amount: '', reason: '', entityId: '' });
-            setDoctorSearchQuery('');
-            setDesignerSearchQuery('');
-            loadData();
-        } catch (error) {
-            console.error(error);
-            const msg = (error as { message?: string })?.message;
-            alert(msg || 'حدث خطأ أثناء الحفظ');
+        if (newAdj.entityType === 'supplier') {
+            return suppliers.map(s => ({ id: s.id, name: s.name, code: s.supplierCode }));
         }
-    }
-
-    function handleEdit(adj: Adjustment) {
-        setEditingId(adj.id);
-        setNewAdj({
-            entityType: adj.entity_type,
-            entityId: adj.entity_id,
-            amount: adj.amount.toString(),
-            type: adj.type,
-            date: adj.date,
-            reason: adj.reason || ''
-        });
-        if (adj.entity_type === 'doctor') {
-            const doc = doctors.find(d => d.id === adj.entity_id);
-            setDoctorSearchQuery(doc ? `${doc.name}${doc.doctorCode ? ` (${doc.doctorCode})` : ''}` : '');
-            setDesignerSearchQuery('');
-        } else if (adj.entity_type === 'designer') {
-            const des = designers.find(d => d.id === adj.entity_id);
-            setDesignerSearchQuery(des ? des.name : '');
-            setDoctorSearchQuery('');
-        } else {
-            setDoctorSearchQuery('');
-            setDesignerSearchQuery('');
-        }
-    }
-
-    function handleCancelEdit() {
-        setEditingId(null);
-        setDoctorSearchQuery('');
-        setDesignerSearchQuery('');
-        setNewAdj({ entityType: 'doctor', entityId: '', amount: '', type: 'charge', date: new Date().toISOString().split('T')[0], reason: '' });
-    }
-
-    async function handleDelete(id: string) {
-        if (user?.role !== 'admin') {
-            alert('عفواً، صلاحية حذف القيود والتسويات المالية مقتصرة على المسؤول (Admin) فقط.');
-            return;
-        }
-        if (!confirm('هل تريد حذف هذا القيد؟ سيتم تحديث رصيد الحساب تلقائياً.')) return;
-        try {
-            await financeService.deleteAdjustment(id);
-            loadData();
-            alert('تم حذف القيد بنجاح');
-        } catch (error) {
-            console.error(error);
-            const msg = (error as { message?: string })?.message;
-            alert(msg || 'حدث خطأ أثناء الحذف');
-        }
-    }
+        return designers.map(d => ({ id: d.id, name: d.name, code: d.username }));
+    }, [newAdj.entityType, doctors, suppliers, designers]);
 
     const getEntityName = (type: string, id: string) => {
         if (type === 'doctor') return doctors.find(d => d.id === id)?.name || 'طبيب غير معروف';
@@ -176,358 +113,419 @@ export default function AdjustmentsPanel() {
 
     const getEntityCode = (type: string, id: string) => {
         if (type === 'doctor') return doctors.find(d => d.id === id)?.doctorCode || '';
+        if (type === 'supplier') return suppliers.find(s => s.id === id)?.supplierCode || '';
+        if (type === 'designer') return designers.find(d => d.id === id)?.username || '';
         return '';
     };
 
-    // Filter doctors for searchable combobox
-    const filteredDoctors = doctors.filter(d => {
-        if (!doctorSearchQuery) return true;
-        const q = doctorSearchQuery.toLowerCase();
-        return d.name.toLowerCase().includes(q) || (d.doctorCode || '').toLowerCase().includes(q);
-    });
+    const filteredAdjustments = useMemo(() => {
+        const dated = filterEntries(adjustments, dateFilter);
+        if (!searchQuery.trim()) return dated;
+        const q = searchQuery.trim().toLowerCase();
+        return dated.filter(adj => {
+            const name = getEntityName(adj.entity_type, adj.entity_id).toLowerCase();
+            const code = getEntityCode(adj.entity_type, adj.entity_id).toLowerCase();
+            const reason = (adj.reason || '').toLowerCase();
+            return name.includes(q) || code.includes(q) || reason.includes(q);
+        });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [adjustments, dateFilter, searchQuery, doctors, suppliers, designers]);
 
-    // Filter designers for searchable combobox
-    const filteredDesigners = designers.filter(d => {
-        if (!designerSearchQuery) return true;
-        const q = designerSearchQuery.toLowerCase();
-        return d.name.toLowerCase().includes(q) || (d.username || '').toLowerCase().includes(q);
-    });
+    if (!isAllowed) {
+        return <div className="p-8 text-center text-rose-700 font-semibold">غير مصرح لك بدخول هذه الصفحة</div>;
+    }
 
-    // Filter adjustments based on search query (by entity name or doctor code)
-    const filteredAdjustments = adjustments.filter(adj => {
-        if (!searchQuery) return true;
-        const q = searchQuery.toLowerCase();
-        const name = getEntityName(adj.entity_type, adj.entity_id).toLowerCase();
-        const code = getEntityCode(adj.entity_type, adj.entity_id).toLowerCase();
-        return name.includes(q) || code.includes(q);
-    });
+    async function handleAdd(e: React.FormEvent) {
+        e.preventDefault();
+        if (!newAdj.entityId) {
+            toastError('يرجى اختيار الطبيب أو المورد أو المصمم');
+            return;
+        }
+        try {
+            if (editingId) {
+                await financeService.updateAdjustment(editingId, {
+                    entity_type: newAdj.entityType,
+                    entity_id: newAdj.entityId,
+                    amount: parseFloat(newAdj.amount),
+                    type: newAdj.type,
+                    date: newAdj.date,
+                    reason: newAdj.reason,
+                });
+                setEditingId(null);
+                toastSuccess('تم تعديل القيد بنجاح');
+            } else {
+                await financeService.addAdjustment({
+                    entity_type: newAdj.entityType,
+                    entity_id: newAdj.entityId,
+                    amount: parseFloat(newAdj.amount),
+                    type: newAdj.type,
+                    date: newAdj.date,
+                    reason: newAdj.reason,
+                });
+                toastSuccess('تم إضافة القيد بنجاح');
+            }
+            setNewAdj(prev => ({ ...prev, amount: '', reason: '', entityId: '' }));
+            await loadData();
+            onChanged?.();
+        } catch (error) {
+            console.error(error);
+            const msg = (error as { message?: string })?.message;
+            toastError(msg || 'حدث خطأ أثناء الحفظ');
+        }
+    }
+
+    function handleEdit(adj: Adjustment) {
+        setEditingId(adj.id);
+        setFormOpen(true);
+        setNewAdj({
+            entityType: adj.entity_type as 'doctor' | 'supplier' | 'designer',
+            entityId: adj.entity_id,
+            amount: adj.amount.toString(),
+            type: adj.type as 'charge' | 'credit',
+            date: adj.date,
+            reason: adj.reason || '',
+        });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function handleCancelEdit() {
+        setEditingId(null);
+        setNewAdj({
+            entityType: 'doctor',
+            entityId: '',
+            amount: '',
+            type: 'charge',
+            date: new Date().toISOString().split('T')[0],
+            reason: '',
+        });
+    }
+
+    async function confirmDelete() {
+        if (!pendingDeleteId) return;
+        if (user?.role !== 'admin') {
+            toastError('عفواً، صلاحية حذف القيود والتسويات المالية مقتصرة على المسؤول (Admin) فقط.');
+            setPendingDeleteId(null);
+            return;
+        }
+        try {
+            await financeService.deleteAdjustment(pendingDeleteId);
+            setPendingDeleteId(null);
+            await loadData();
+            onChanged?.();
+            toastSuccess('تم حذف القيد بنجاح');
+        } catch (error) {
+            console.error(error);
+            const msg = (error as { message?: string })?.message;
+            toastError(msg || 'حدث خطأ أثناء الحذف');
+        }
+    }
+
+    const selectedEntityName = newAdj.entityId ? getEntityName(newAdj.entityType, newAdj.entityId) : '';
+    const selectedEntityCode = newAdj.entityId ? getEntityCode(newAdj.entityType, newAdj.entityId) : '';
 
     return (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            {/* Form */}
-            <Card className="p-6 lg:col-span-1 h-fit">
-                <h2 className="text-xl font-bold mb-6 flex items-center gap-2">
-                    <Calculator className="text-blue-600" />
-                    {editingId ? 'تعديل القيد' : 'إضافة قيد / تسوية'}
-                </h2>
+        <div className="space-y-5">
+            {/* Collapsible Toolbar */}
+            <div className="flex items-center justify-between">
+                <button
+                    type="button"
+                    onClick={() => setFormOpen(prev => !prev)}
+                    className="inline-flex items-center gap-2 rounded-xl border border-[#dce1e6] bg-white px-3.5 py-2 text-xs font-bold text-[#1f2e3c] hover:border-[#2a70ab] hover:text-[#2a70ab] transition-colors"
+                >
+                    {formOpen ? <X size={15} /> : <Plus size={15} />}
+                    <span>{formOpen ? 'إخفاء نموذج التسجيل' : 'إضافة قيد جديد'}</span>
+                </button>
+            </div>
 
-                {editingId && (
-                    <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-center justify-between">
-                        <span className="text-amber-700 text-sm font-bold">✏️ وضع التعديل</span>
-                        <button onClick={handleCancelEdit} className="text-amber-600 hover:text-amber-800 transition-colors" title="إلغاء التعديل">
-                            <X size={18} />
-                        </button>
-                    </div>
-                )}
-
-                <form onSubmit={handleAdd} className="space-y-4">
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">الجهة</label>
-                        <select
-                            className="w-full p-2 border border-gray-200 rounded-lg"
-                            value={newAdj.entityType}
-                            onChange={e => setNewAdj({ ...newAdj, entityType: e.target.value, entityId: '' })}
-                            title="اختر الجهة"
-                        >
-                            <option value="doctor">طبيب</option>
-                            <option value="supplier">مورد</option>
-                            <option value="designer">مصمم</option>
-                        </select>
-                    </div>
-
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">الاسم</label>
-                        {newAdj.entityType === 'doctor' ? (
-                            <div className="relative" ref={doctorDropdownRef}>
-                                <div className="relative">
-                                    <Search className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
-                                    <input
-                                        type="text"
-                                        placeholder="ابحث بالاسم أو الكود..."
-                                        value={doctorSearchQuery}
-                                        onChange={e => {
-                                            setDoctorSearchQuery(e.target.value);
-                                            setShowDoctorDropdown(true);
-                                            // Clear selection if user types
-                                            if (newAdj.entityId) {
-                                                setNewAdj({ ...newAdj, entityId: '' });
-                                            }
-                                        }}
-                                        onFocus={() => setShowDoctorDropdown(true)}
-                                        className="w-full pl-3 pr-10 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-100 focus:border-blue-300 text-sm"
-                                    />
-                                </div>
-                                {showDoctorDropdown && (
-                                    <div className="absolute z-20 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
-                                        {filteredDoctors.length === 0 ? (
-                                            <div className="p-3 text-sm text-gray-400 text-center">لا توجد نتائج</div>
-                                        ) : (
-                                            filteredDoctors.map(d => (
-                                                <button
-                                                    key={d.id}
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setNewAdj({ ...newAdj, entityId: d.id });
-                                                        setDoctorSearchQuery(`${d.name}${d.doctorCode ? ` (${d.doctorCode})` : ''}`);
-                                                        setShowDoctorDropdown(false);
-                                                    }}
-                                                    className={`w-full text-right px-3 py-2 text-sm hover:bg-blue-50 transition-colors flex items-center justify-between ${newAdj.entityId === d.id ? 'bg-blue-50 text-blue-700' : 'text-gray-700'}`}
-                                                >
-                                                    <span className="font-medium">{d.name}</span>
-                                                    {d.doctorCode && <span className="text-xs text-gray-400 font-mono">{d.doctorCode}</span>}
-                                                </button>
-                                            ))
-                                        )}
-                                    </div>
-                                )}
-                                {/* Hidden required input for form validation */}
-                                <input type="hidden" value={newAdj.entityId} required />
-                            </div>
-                        ) : newAdj.entityType === 'designer' ? (
-                            <div className="relative" ref={designerDropdownRef}>
-                                <div className="relative">
-                                    <Search className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
-                                    <input
-                                        type="text"
-                                        placeholder="ابحث باسم المصمم..."
-                                        value={designerSearchQuery}
-                                        onChange={e => {
-                                            setDesignerSearchQuery(e.target.value);
-                                            setShowDesignerDropdown(true);
-                                            if (newAdj.entityId) {
-                                                setNewAdj({ ...newAdj, entityId: '' });
-                                            }
-                                        }}
-                                        onFocus={() => setShowDesignerDropdown(true)}
-                                        className="w-full pl-3 pr-10 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-100 focus:border-blue-300 text-sm"
-                                    />
-                                </div>
-                                {showDesignerDropdown && (
-                                    <div className="absolute z-20 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
-                                        {filteredDesigners.length === 0 ? (
-                                            <div className="p-3 text-sm text-gray-400 text-center">لا توجد نتائج</div>
-                                        ) : (
-                                            filteredDesigners.map(d => (
-                                                <button
-                                                    key={d.id}
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setNewAdj({ ...newAdj, entityId: d.id });
-                                                        setDesignerSearchQuery(d.name);
-                                                        setShowDesignerDropdown(false);
-                                                    }}
-                                                    className={`w-full text-right px-3 py-2 text-sm hover:bg-blue-50 transition-colors flex items-center justify-between ${newAdj.entityId === d.id ? 'bg-blue-50 text-blue-700' : 'text-gray-700'}`}
-                                                >
-                                                    <span className="font-medium">{d.name}</span>
-                                                </button>
-                                            ))
-                                        )}
-                                    </div>
-                                )}
-                                <input type="hidden" value={newAdj.entityId} required />
-                            </div>
-                        ) : (
-                            <select
-                                className="w-full p-2 border border-gray-200 rounded-lg"
-                                value={newAdj.entityId}
-                                onChange={e => setNewAdj({ ...newAdj, entityId: e.target.value })}
-                                required
-                                title="اختر المورد"
-                            >
-                                <option value="">اختر...</option>
-                                {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                            </select>
-                        )}
-                    </div>
-
-                    <div className="p-4 bg-gray-50 rounded-lg border border-gray-200">
-                        <label className="block text-sm font-medium text-gray-700 mb-2">نوع الحركة</label>
-                        <div className="flex flex-col gap-2.5">
-                            <label className="flex items-center gap-2 cursor-pointer">
-                                <input
-                                    type="radio"
-                                    name="adjType"
-                                    checked={newAdj.type === 'charge'}
-                                    onChange={() => setNewAdj({ ...newAdj, type: 'charge' })}
-                                />
-                                <span className="text-red-700 font-bold text-sm">
-                                    {newAdj.entityType === 'doctor'
-                                        ? 'إضافة مديونية على الطبيب (مدين +)'
-                                        : newAdj.entityType === 'supplier'
-                                        ? 'خصم من مستحقات المورد (مدين -)'
-                                        : 'خصم من مستحقات المصمم (مدين -)'}
+            {formOpen && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                    {/* Form */}
+                    <section className="lg:col-span-6 bg-white rounded-2xl border border-[#dce1e6] overflow-hidden">
+                        <header className="px-5 py-4 border-b border-[#dce1e6] flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-3">
+                                <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#eef3f7] text-[#2a70ab] border border-[#dce1e6]">
+                                    <Calculator size={18} aria-hidden="true" />
                                 </span>
-                            </label>
-                            <label className="flex items-center gap-2 cursor-pointer">
-                                <input
-                                    type="radio"
-                                    name="adjType"
-                                    checked={newAdj.type === 'credit'}
-                                    onChange={() => setNewAdj({ ...newAdj, type: 'credit' })}
-                                />
-                                <span className="text-green-700 font-bold text-sm">
-                                    {newAdj.entityType === 'doctor'
-                                        ? 'خصم من حساب الطبيب (دائن -)'
-                                        : newAdj.entityType === 'supplier'
-                                        ? 'إضافة لمستحقات المورد (دائن +)'
-                                        : 'إضافة لمستحقات المصمم (دائن +)'}
-                                </span>
-                            </label>
-                        </div>
-                        <p className="text-xs text-gray-500 mt-3 border-t border-gray-200 pt-2 font-medium leading-relaxed">
-                            {newAdj.entityType === 'doctor' ? (
-                                newAdj.type === 'charge'
-                                    ? 'تزيد المبلغ المستحق عليه للمعمل (مثال: غرامة، شحن إضافي، خدمات إضافية غير مسجلة)'
-                                    : 'تقلل المبلغ المستحق عليه للمعمل (مثال: خصم خاص، تعويض حالة تالفة، رصيد دائن)'
-                            ) : newAdj.entityType === 'supplier' ? (
-                                newAdj.type === 'charge'
-                                    ? 'تقلل مستحقات المورد المطلوب دفعها له (مثال: جزاء تأخير، خصم متفق عليه، خصم مرتجعات)'
-                                    : 'تزيد مستحقات المورد المطلوب دفعها له (مثال: تكلفة إضافية لخدمة، رصيد افتتاحى دائن)'
-                            ) : (
-                                newAdj.type === 'charge'
-                                    ? 'تقلل مستحقات المصمم المطلوب دفعها له (مثال: جزاء تأخير، خصم إعادة عمل حالة)'
-                                    : 'تزيد مستحقات المصمم المطلوب دفعها له (مثال: حافز إضافي، عمولة استثنائية، رصيد افتتاحى دائن)'
+                                <div>
+                                    <h2 className="text-sm font-bold text-[#1f2e3c]">
+                                        {editingId ? 'تعديل القيد' : 'إضافة قيد / تسوية'}
+                                    </h2>
+                                    <p className="text-xs text-[#42565a]">قيد دفتري على الحساب فقط — لا يؤثر على رصيد الخزينة</p>
+                                </div>
+                            </div>
+                            {editingId && (
+                                <button
+                                    type="button"
+                                    onClick={handleCancelEdit}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-[#dce1e6] bg-[#eef3f7] px-2.5 py-1 text-xs font-bold text-[#42565a] hover:text-[#1f2e3c]"
+                                >
+                                    <X size={14} />
+                                    إلغاء التعديل
+                                </button>
                             )}
-                        </p>
-                    </div>
+                        </header>
 
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">المبلغ</label>
-                        <Input
-                            type="number"
-                            value={newAdj.amount}
-                            onChange={e => setNewAdj({ ...newAdj, amount: e.target.value })}
-                            required
-                            min="0"
-                            step="0.01"
+                        {editingId && (
+                            <div className="px-5 py-2.5 bg-[#f0f6fb] border-b border-[#c9ddf0] text-xs font-bold text-[#2a70ab] flex items-center gap-2">
+                                <Pencil size={14} aria-hidden="true" />
+                                <span>أنت الآن في وضع تعديل قيد مسجل</span>
+                            </div>
+                        )}
+
+                        <form onSubmit={handleAdd} className="p-5 space-y-4">
+                            <div>
+                                <label className="block text-xs font-semibold text-[#42565a] mb-1.5">نوع الحساب</label>
+                                <div className="inline-flex p-1 rounded-xl bg-[#eef3f7] border border-[#dce1e6] gap-1">
+                                    {([
+                                        { id: 'doctor', label: 'طبيب' },
+                                        { id: 'supplier', label: 'مورد' },
+                                        { id: 'designer', label: 'مصمم' },
+                                    ] as const).map(opt => (
+                                        <button
+                                            key={opt.id}
+                                            type="button"
+                                            onClick={() => setNewAdj(prev => ({ ...prev, entityType: opt.id, entityId: '' }))}
+                                            className={clsx(
+                                                'px-3.5 py-1.5 rounded-lg text-xs transition-colors',
+                                                newAdj.entityType === opt.id
+                                                    ? 'bg-[#1f2e3c] text-white font-bold'
+                                                    : 'text-[#42565a] font-semibold hover:text-[#1f2e3c]'
+                                            )}
+                                        >
+                                            {opt.label}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-semibold text-[#42565a] mb-1.5">
+                                    {newAdj.entityType === 'doctor' ? 'الطبيب (بحث بالاسم أو الكود)' : newAdj.entityType === 'supplier' ? 'المورد (بحث بالاسم أو الكود)' : 'المصمم (بحث بالاسم أو الكود)'}
+                                </label>
+                                <EntitySearchSelect
+                                    items={entityItems}
+                                    value={newAdj.entityId}
+                                    onChange={id => setNewAdj(prev => ({ ...prev, entityId: id }))}
+                                    placeholder="اختر الحساب..."
+                                    ariaLabel="اختر الحساب"
+                                    required
+                                />
+                            </div>
+
+                            <div className="space-y-2">
+                                <label className="block text-xs font-semibold text-[#42565a]">نوع الحركة وتأثيرها على الحساب</label>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => setNewAdj(prev => ({ ...prev, type: 'charge' }))}
+                                        className={clsx(
+                                            'text-right p-3 rounded-xl border transition-colors',
+                                            newAdj.type === 'charge'
+                                                ? 'border-[#2a70ab] bg-[#f0f6fb]'
+                                                : 'border-[#dce1e6] bg-white hover:bg-[#eef3f7]/50'
+                                        )}
+                                    >
+                                        <div className="text-xs font-bold text-rose-700">
+                                            {newAdj.entityType === 'doctor'
+                                                ? 'إضافة مديونية على الطبيب (مدين +)'
+                                                : newAdj.entityType === 'supplier'
+                                                    ? 'خصم من مستحقات المورد (مدين -)'
+                                                    : 'خصم من مستحقات المصمم (مدين -)'}
+                                        </div>
+                                        <div className="text-[11px] text-[#42565a] mt-1 leading-relaxed">
+                                            {newAdj.entityType === 'doctor'
+                                                ? 'تزيد المبلغ المستحق عليه للمعمل'
+                                                : 'تقلل المستحقات المطلوب دفعها له'}
+                                        </div>
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setNewAdj(prev => ({ ...prev, type: 'credit' }))}
+                                        className={clsx(
+                                            'text-right p-3 rounded-xl border transition-colors',
+                                            newAdj.type === 'credit'
+                                                ? 'border-[#2a70ab] bg-[#f0f6fb]'
+                                                : 'border-[#dce1e6] bg-white hover:bg-[#eef3f7]/50'
+                                        )}
+                                    >
+                                        <div className="text-xs font-bold text-emerald-700">
+                                            {newAdj.entityType === 'doctor'
+                                                ? 'خصم من حساب الطبيب (دائن -)'
+                                                : newAdj.entityType === 'supplier'
+                                                    ? 'إضافة لمستحقات المورد (دائن +)'
+                                                    : 'إضافة لمستحقات المصمم (دائن +)'}
+                                        </div>
+                                        <div className="text-[11px] text-[#42565a] mt-1 leading-relaxed">
+                                            {newAdj.entityType === 'doctor'
+                                                ? 'تقلل المبلغ المستحق عليه للمعمل'
+                                                : 'تزيد المستحقات المطلوب دفعها له'}
+                                        </div>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block text-xs font-semibold text-[#42565a] mb-1.5">المبلغ (ج.م)</label>
+                                    <input
+                                        type="number"
+                                        value={newAdj.amount}
+                                        onChange={e => setNewAdj(prev => ({ ...prev, amount: e.target.value }))}
+                                        required
+                                        min="0"
+                                        step="0.01"
+                                        placeholder="0.00"
+                                        className="h-10 w-full rounded-xl border border-[#dce1e6] bg-white px-3 text-sm font-bold tabular-nums text-[#1f2e3c] focus:border-[#2a70ab] focus:outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-semibold text-[#42565a] mb-1.5">التاريخ</label>
+                                    <DateField
+                                        value={newAdj.date}
+                                        onChange={date => setNewAdj(prev => ({ ...prev, date }))}
+                                        ariaLabel="التاريخ"
+                                        required
+                                    />
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-semibold text-[#42565a] mb-1.5">السبب / البيان</label>
+                                <input
+                                    type="text"
+                                    value={newAdj.reason}
+                                    onChange={e => setNewAdj(prev => ({ ...prev, reason: e.target.value }))}
+                                    required
+                                    placeholder="سبب القيد..."
+                                    className="h-10 w-full rounded-xl border border-[#dce1e6] bg-white px-3 text-sm text-[#1f2e3c] focus:border-[#2a70ab] focus:outline-none"
+                                />
+                            </div>
+
+                            <button
+                                type="submit"
+                                className="w-full h-11 rounded-xl bg-[#2a70ab] hover:bg-[#255989] text-white text-sm font-bold flex items-center justify-center gap-2 transition-colors"
+                            >
+                                <Save size={16} aria-hidden="true" />
+                                <span>{editingId ? 'حفظ التعديل' : 'حفظ القيد'}</span>
+                            </button>
+                        </form>
+                    </section>
+
+                    {/* Live Account Summary */}
+                    <div className="lg:col-span-6">
+                        <AccountInfoPanel
+                            entityId={newAdj.entityId}
+                            entityName={selectedEntityName}
+                            entityCode={selectedEntityCode}
+                            entityType={newAdj.entityType}
+                            transactions={transactions}
+                            orders={orders}
+                            adjustments={adjustments}
+                            doctors={doctors}
+                            designers={designers}
                         />
                     </div>
+                </div>
+            )}
 
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">التاريخ</label>
-                        <DateField
-                            value={newAdj.date}
-                            onChange={date => setNewAdj({ ...newAdj, date })}
-                            ariaLabel="التاريخ"
-                            required
-                        />
+            {/* History Table */}
+            <section className="bg-white rounded-2xl border border-[#dce1e6] overflow-hidden">
+                <div className="p-4 border-b border-[#dce1e6] flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                        <ArrowRightLeft size={17} className="text-[#42565a]" aria-hidden="true" />
+                        <h3 className="text-sm font-bold text-[#1f2e3c]">سجل القيود والتسويات</h3>
+                        <span className="text-xs font-semibold tabular-nums text-[#42565a] bg-[#eef3f7] px-2 py-0.5 rounded-full border border-[#dce1e6]">
+                            {filteredAdjustments.length} قيد
+                        </span>
                     </div>
-
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">السبب / البيان</label>
-                        <Input
-                            value={newAdj.reason}
-                            onChange={e => setNewAdj({ ...newAdj, reason: e.target.value })}
-                            required
-                            placeholder="سبب القيد..."
-                        />
-                    </div>
-
-                    <Button type="submit" variant="primary" className="w-full">
-                        <Save size={16} className="ml-2" /> {editingId ? 'حفظ التعديل' : 'حفظ القيد'}
-                    </Button>
-                </form>
-            </Card>
-
-            {/* List */}
-            <Card className="lg:col-span-2 overflow-hidden">
-                <div className="p-6 border-b border-gray-100">
-                    <div className="flex justify-between items-center mb-4">
-                        <h2 className="text-xl font-bold flex items-center gap-2">
-                            <ArrowRightLeft className="text-gray-500" />
-                            سجل القيود والتسويات
-                        </h2>
-                        <span className="text-sm text-gray-400">{filteredAdjustments.length} قيد</span>
-                    </div>
-
-                    {/* Search */}
-                    <div className="relative">
-                        <Search className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-                        <input
-                            type="text"
-                            placeholder="بحث بالاسم أو كود الطبيب..."
-                            value={searchQuery}
-                            onChange={e => setSearchQuery(e.target.value)}
-                            className="w-full pl-4 pr-10 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-100 focus:border-blue-300 text-sm font-medium transition-all"
-                        />
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        <div className="relative">
+                            <Search className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#42565a]" size={14} aria-hidden="true" />
+                            <input
+                                type="search"
+                                placeholder="بحث بالاسم أو الكود أو البيان..."
+                                value={searchQuery}
+                                onChange={e => setSearchQuery(e.target.value)}
+                                className="h-9 w-52 sm:w-60 rounded-lg border border-[#dce1e6] bg-[#eef3f7]/55 pr-8 pl-2.5 text-xs text-[#1f2e3c] placeholder:text-[#42565a]/60 focus:bg-white focus:border-[#2a70ab] focus:outline-none"
+                            />
+                        </div>
+                        <DateFilter activeFilter={dateFilter} onFilterChange={setDateFilter} rollingPeriods />
                     </div>
                 </div>
 
                 <div className="overflow-x-auto">
-                    <table className="w-full text-right">
-                        <thead className="bg-gray-50 text-xs uppercase text-gray-500 font-bold">
+                    <table className="w-full text-right text-sm">
+                        <thead className="bg-[#f6f9fc] text-xs text-[#42565a] font-bold border-b border-[#dce1e6]">
                             <tr>
-                                <th className="p-4">التاريخ</th>
-                                <th className="p-4">الجهة</th>
-                                <th className="p-4">النوع</th>
-                                <th className="p-4">البيان</th>
-                                <th className="p-4">المبلغ</th>
-                                <th className="p-4 w-24">إجراءات</th>
+                                <th className="p-3.5">التاريخ</th>
+                                <th className="p-3.5">الجهة</th>
+                                <th className="p-3.5">النوع</th>
+                                <th className="p-3.5">البيان</th>
+                                <th className="p-3.5">المبلغ</th>
+                                <th className="p-3.5 w-24 text-center">إجراءات</th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-gray-100">
+                        <tbody className="divide-y divide-[#eef3f7]">
                             {filteredAdjustments.map(adj => (
-                                <tr key={adj.id} className="hover:bg-gray-50">
-                                    <td className="p-4 text-sm text-gray-600 font-mono">{adj.date}</td>
-                                    <td className="p-4 font-bold text-gray-800">
+                                <tr key={adj.id} className="hover:bg-[#eef3f7]/55 transition-colors">
+                                    <td className="p-3.5 text-xs text-[#42565a] tabular-nums whitespace-nowrap">{adj.date}</td>
+                                    <td className="p-3.5 font-bold text-[#1f2e3c]">
                                         {getEntityName(adj.entity_type, adj.entity_id)}
-                                        <span className="block text-xs text-gray-400 font-normal">
+                                        <span className="block text-[11px] text-[#42565a] font-normal">
                                             {adj.entity_type === 'doctor' ? 'طبيب' : adj.entity_type === 'supplier' ? 'مورد' : 'مصمم'}
                                             {getEntityCode(adj.entity_type, adj.entity_id) && (
-                                                <span className="mr-1 font-mono">({getEntityCode(adj.entity_type, adj.entity_id)})</span>
+                                                <span className="ms-1 tabular-nums">({getEntityCode(adj.entity_type, adj.entity_id)})</span>
                                             )}
                                         </span>
                                     </td>
-                                    <td className="p-4">
+                                    <td className="p-3.5 whitespace-nowrap">
                                         {adj.type === 'charge' ? (
-                                            adj.entity_type === 'doctor' ? (
-                                                <span className="bg-red-100 text-red-700 px-2 py-1 rounded text-xs font-bold">مدين (+)</span>
-                                            ) : (
-                                                <span className="bg-red-100 text-red-700 px-2 py-1 rounded text-xs font-bold">مدين (-)</span>
-                                            )
+                                            <span className="bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 rounded-md text-xs font-bold">
+                                                {adj.entity_type === 'doctor' ? 'مدين (+)' : 'مدين (-)'}
+                                            </span>
                                         ) : (
-                                            adj.entity_type === 'doctor' ? (
-                                                <span className="bg-green-100 text-green-700 px-2 py-1 rounded text-xs font-bold">دائن (-)</span>
-                                            ) : (
-                                                <span className="bg-green-100 text-green-700 px-2 py-1 rounded text-xs font-bold">دائن (+)</span>
-                                            )
+                                            <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-md text-xs font-bold">
+                                                {adj.entity_type === 'doctor' ? 'دائن (-)' : 'دائن (+)'}
+                                            </span>
                                         )}
                                     </td>
-                                    <td className="p-4 text-sm text-gray-600">
+                                    <td className="p-3.5 text-sm text-[#42565a]">
                                         {adj.reason}
                                         {adj.lab_month_event_id && (
-                                            <span className="mt-1 inline-block rounded bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-700 border border-teal-200">
+                                            <span className="ms-1.5 inline-block rounded bg-[#f0f6fb] px-2 py-0.5 text-[11px] font-semibold text-[#2a70ab] border border-[#c9ddf0]">
                                                 تسوية مطالبة معمل
                                             </span>
                                         )}
                                     </td>
-                                    <td className={`p-4 font-bold font-mono ${adj.type === 'charge' ? 'text-red-600' : 'text-green-600'}`}>
+                                    <td className={clsx('p-3.5 font-bold tabular-nums whitespace-nowrap', adj.type === 'charge' ? 'text-rose-700' : 'text-emerald-700')}>
                                         {adj.amount.toLocaleString()}
                                     </td>
-                                    <td className="p-4">
+                                    <td className="p-3.5 text-center whitespace-nowrap">
                                         {adj.lab_month_event_id ? (
-                                            <span
-                                                className="text-xs text-gray-400"
-                                                title="يتم الإلغاء من شاشة مطالبات المعامل"
-                                            >
+                                            <span className="text-xs text-[#42565a]" title="يتم الإلغاء من شاشة مطالبات المعامل">
                                                 من مطالبات المعامل
                                             </span>
                                         ) : (
-                                            <div className="flex items-center gap-1">
+                                            <div className="inline-flex items-center gap-1">
                                                 <button
+                                                    type="button"
                                                     onClick={() => handleEdit(adj)}
-                                                    className="p-1.5 rounded-lg text-blue-500 hover:bg-blue-50 transition-colors"
+                                                    className="p-1.5 rounded-lg text-[#2a70ab] hover:bg-[#f0f6fb] transition-colors"
                                                     title="تعديل"
+                                                    aria-label="تعديل"
                                                 >
-                                                    <Pencil size={16} />
+                                                    <Pencil size={15} />
                                                 </button>
                                                 {user?.role === 'admin' && (
                                                     <button
-                                                        onClick={() => handleDelete(adj.id)}
-                                                        className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 transition-colors"
+                                                        type="button"
+                                                        onClick={() => setPendingDeleteId(adj.id)}
+                                                        className="p-1.5 rounded-lg text-[#42565a] hover:text-rose-700 hover:bg-rose-50 transition-colors"
                                                         title="حذف"
+                                                        aria-label="حذف"
                                                     >
-                                                        <Trash2 size={16} />
+                                                        <Trash2 size={15} />
                                                     </button>
                                                 )}
                                             </div>
@@ -537,7 +535,7 @@ export default function AdjustmentsPanel() {
                             ))}
                             {filteredAdjustments.length === 0 && (
                                 <tr>
-                                    <td colSpan={6} className="p-8 text-center text-gray-400">
+                                    <td colSpan={6} className="p-8 text-center text-xs text-[#42565a]">
                                         {searchQuery ? 'لا توجد نتائج مطابقة للبحث' : 'لا توجد قيود مسجلة'}
                                     </td>
                                 </tr>
@@ -545,7 +543,48 @@ export default function AdjustmentsPanel() {
                         </tbody>
                     </table>
                 </div>
-            </Card>
+            </section>
+
+            {/* ORCA Delete Confirmation Modal */}
+            {pendingDeleteId && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1f2e3c]/40"
+                    role="dialog"
+                    aria-modal="true"
+                    onClick={e => { if (e.target === e.currentTarget) setPendingDeleteId(null); }}
+                >
+                    <div className="bg-white border border-[#dce1e6] rounded-2xl w-full max-w-md overflow-hidden shadow-xl">
+                        <div className="px-5 py-4 border-b border-[#dce1e6] flex items-center gap-3">
+                            <span className="grid h-9 w-9 place-items-center rounded-xl bg-rose-50 text-rose-700 border border-rose-200">
+                                <Trash2 size={16} aria-hidden="true" />
+                            </span>
+                            <div>
+                                <h3 className="text-sm font-bold text-[#1f2e3c]">تأكيد حذف القيد</h3>
+                                <p className="text-xs text-[#42565a]">سيتم تحديث رصيد الحساب تلقائياً</p>
+                            </div>
+                        </div>
+                        <div className="p-5 text-sm text-[#1f2e3c]">
+                            هل تريد حذف هذا القيد نهائياً؟ لا يمكن التراجع عن هذا الإجراء.
+                        </div>
+                        <div className="px-5 py-3 bg-[#eef3f7]/65 border-t border-[#dce1e6] flex justify-end gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setPendingDeleteId(null)}
+                                className="px-4 py-2 rounded-xl border border-[#dce1e6] bg-white hover:bg-[#eef3f7] text-xs font-bold text-[#1f2e3c]"
+                            >
+                                إلغاء
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => void confirmDelete()}
+                                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-xs font-bold text-white"
+                            >
+                                تأكيد الحذف
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

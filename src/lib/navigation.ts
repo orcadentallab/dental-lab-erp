@@ -110,40 +110,36 @@ export const WORKSPACES: Record<string, WorkspaceTab[]> = {
     // tab it cannot open.
     finance: [
         {
-            id: 'finance.transactions', labelAr: 'المصروفات والإيرادات', labelEn: 'Expenses & Revenue',
-            path: '/finance/transactions', capability: 'view_finance',
-            // Bare /finance is the old address for this whole page; it keeps
-            // resolving here so old links and bookmarks still land somewhere.
-            matches: ['/finance'],
-            aliases: ['المصروفات', 'الايرادات', 'المعاملات اليومية', 'expenses', 'revenue'],
+            id: 'finance.expenses', labelAr: 'المصروفات', labelEn: 'Expenses',
+            path: '/finance/expenses', capability: 'view_finance',
+            matches: ['/finance', '/finance/transactions'],
+            aliases: ['المصروفات', 'المعاملات اليومية', 'expenses'],
         },
         {
-            id: 'finance.ledgers', labelAr: 'حركات تحصيل وسداد', labelEn: 'Collections & Payments',
-            path: '/finance/ledgers', capability: 'view_finance',
-            aliases: ['حسابات الأطباء', 'حسابات الموردين', 'حسابات المصممين', 'التحصيل', 'السداد', 'ledgers', 'collections', 'payments'],
+            id: 'finance.doctors', labelAr: 'تحصيل الأطباء', labelEn: 'Doctor Collections',
+            path: '/finance/doctors', capability: 'view_finance',
+            matches: ['/finance/ledgers'],
+            aliases: ['حسابات الأطباء', 'التحصيل', 'collections'],
         },
         {
-            id: 'finance.cashboxes', labelAr: 'الخزينة', labelEn: 'Cash Boxes',
-            path: '/finance/cashboxes', capability: 'view_cashboxes',
-            aliases: ['الخزائن', 'الصناديق', 'cashbox', 'treasury'],
+            id: 'finance.suppliers', labelAr: 'سداد الموردين', labelEn: 'Supplier Payments',
+            path: '/finance/suppliers', capability: 'view_payable_ledgers',
+            aliases: ['حسابات الموردين', 'السداد', 'suppliers', 'payments'],
         },
         {
-            id: 'finance.capital', labelAr: 'رأس المال والأصول', labelEn: 'Capital & Assets',
-            path: '/finance/capital', capability: 'view_capital',
-            aliases: ['رأس المال', 'الأصول', 'capital', 'assets'],
+            id: 'finance.designers', labelAr: 'سداد المصممين', labelEn: 'Designer Payments',
+            path: '/finance/designers', capability: 'view_payable_ledgers',
+            aliases: ['حسابات المصممين', 'المصممين', 'designers'],
         },
         {
-            id: 'finance.labClaims', labelAr: 'مطالبات المعامل', labelEn: 'Lab Claims',
-            path: '/lab-claims', capability: 'manage_lab_claims',
-            aliases: ['فواتير المعامل', 'مراجعة مطالبات الموردين', 'lab claims'],
+            id: 'finance.adjustments', labelAr: 'القيود والتسويات', labelEn: 'Adjustments',
+            path: '/finance/adjustments', capability: 'view_payable_ledgers',
+            aliases: ['القيود', 'التسويات', 'adjustments'],
         },
         {
-            id: 'finance.review', labelAr: 'المراجعة', labelEn: 'Review',
-            path: '/financial-review', capability: 'view_finance',
-            // Balance Snapshot was authorised but unreachable from the menu.
-            // It is a sibling view of the review, so it rides the same tab.
-            matches: ['/balance-snapshot'],
-            aliases: ['المراجعة المالية', 'لقطة الأرصدة', 'الأرصدة', 'reconciliation', 'snapshot'],
+            id: 'finance.revenue', labelAr: 'الإيرادات', labelEn: 'Revenue',
+            path: '/finance/revenue', capability: 'view_finance',
+            aliases: ['الايرادات', 'revenue'],
         },
         ...(LEGACY_EXTERNAL_REGISTRATION_ENABLED ? [{
             id: 'finance.caseRegistration', labelAr: 'الحالات غير المسجلة', labelEn: 'Unregistered Cases',
@@ -151,6 +147,24 @@ export const WORKSPACES: Record<string, WorkspaceTab[]> = {
             badge: 'unregisteredCases',
             aliases: ['تسجيل الحالات', 'غير مسجلة', 'unregistered', 'case registration'],
         } satisfies WorkspaceTab] : []),
+    ],
+    review: [
+        {
+            id: 'finance.cashboxes', labelAr: 'الخزينة', labelEn: 'Cash Boxes',
+            path: '/finance/cashboxes', capability: 'view_cashboxes',
+            aliases: ['الخزائن', 'الصناديق', 'cashbox', 'treasury'],
+        },
+        {
+            id: 'finance.labClaims', labelAr: 'مطالبات المعامل', labelEn: 'Lab Claims',
+            path: '/lab-claims', capability: 'manage_lab_claims',
+            aliases: ['فواتير المعامل', 'مراجعة مطالبات الموردين', 'lab claims'],
+        },
+        {
+            id: 'finance.review', labelAr: 'المراجعة ولقطة الأرصدة', labelEn: 'Review & Snapshot',
+            path: '/financial-review', capability: 'view_finance',
+            matches: ['/balance-snapshot'],
+            aliases: ['المراجعة المالية', 'لقطة الأرصدة', 'الأرصدة', 'reconciliation', 'snapshot'],
+        },
     ],
     // The client-side counterpart to Finance: everything about a doctor's
     // account rather than the lab's own money. Split out on its own so
@@ -171,11 +185,6 @@ export const WORKSPACES: Record<string, WorkspaceTab[]> = {
             path: '/aging-report', capability: 'view_client_accounts',
             aliases: ['التحصيل', 'المتأخرات', 'aging', 'debt', 'collections'],
         },
-        {
-            id: 'doctors.retention', labelAr: 'المتابعة والتنشيط', labelEn: 'Retention',
-            path: '/doctors/retention', capability: 'view_doctor_retention',
-            aliases: ['الاستبقاء', 'تنشيط الأطباء', 'retention', 'reactivation'],
-        },
     ],
     // The address book used to be three sidebar rows -- Doctors, Staff and
     // Suppliers -- for three lists nobody opens in the same minute. As tabs
@@ -192,23 +201,17 @@ export const WORKSPACES: Record<string, WorkspaceTab[]> = {
             aliases: ['العملاء', 'doctors', 'clients'],
         },
         {
-            id: 'employees', labelAr: 'الموظفين', labelEn: 'Staff',
-            path: '/employees', capability: 'view_staff',
-            matches: ['/employees/:id', '/staff'],
-            aliases: ['الفريق', 'شؤون العاملين', 'staff', 'employees', 'team'],
-        },
-        {
-            id: 'suppliers', labelAr: 'الموردين', labelEn: 'Suppliers',
-            path: '/suppliers', capability: 'view_suppliers',
-            aliases: ['الموردون', 'المعامل', 'suppliers', 'vendors'],
-        },
-        {
             id: 'directory.doctorChat', labelAr: 'محادثات الأطباء', labelEn: 'Doctor chat',
             path: '/directory/doctor-chat', capability: 'view_doctor_chat', badge: 'doctorChat',
         },
         {
             id: 'directory.doctorChatLog', labelAr: 'سجل نهاية اليوم', labelEn: 'End-of-day log',
             path: '/directory/doctor-chat-log', capability: 'view_doctor_chat_log',
+        },
+        {
+            id: 'doctors.retention', labelAr: 'المتابعة والتنشيط', labelEn: 'Retention',
+            path: '/doctors/retention', capability: 'view_doctor_retention',
+            aliases: ['الاستبقاء', 'تنشيط الأطباء', 'retention', 'reactivation'],
         },
     ],
     // Services, Users, Routes and the calendar were four more permanent rows
@@ -246,6 +249,22 @@ export const WORKSPACES: Record<string, WorkspaceTab[]> = {
             id: 'system.announcements', labelAr: 'الإعلانات', labelEn: 'Announcements',
             path: '/announcements', capability: 'manage_announcements',
             aliases: ['إعلانات', 'عروض', 'إشعارات', 'announcements', 'promo'],
+        },
+        {
+            id: 'employees', labelAr: 'الموظفين', labelEn: 'Staff',
+            path: '/employees', capability: 'view_staff',
+            matches: ['/employees/:id', '/staff'],
+            aliases: ['الفريق', 'شؤون العاملين', 'staff', 'employees', 'team'],
+        },
+        {
+            id: 'suppliers', labelAr: 'الموردين', labelEn: 'Suppliers',
+            path: '/suppliers', capability: 'view_suppliers',
+            aliases: ['الموردون', 'المعامل', 'suppliers', 'vendors'],
+        },
+        {
+            id: 'finance.capital', labelAr: 'رأس المال والأصول', labelEn: 'Capital & Assets',
+            path: '/finance/capital', capability: 'view_capital',
+            aliases: ['رأس المال', 'الأصول', 'capital', 'assets'],
         },
     ],
 };
@@ -349,9 +368,15 @@ export const SIDEBAR: SidebarEntry[] = [
     },
     {
         id: 'finance', labelAr: 'المالية', labelEn: 'Finance',
-        path: '/finance/transactions', capability: 'view_finance', section: 'operations',
+        path: '/finance/expenses', capability: 'view_finance', section: 'operations',
         workspace: 'finance', badge: 'unregisteredCases',
         aliases: ['الخزنة', 'المصروفات', 'finance', 'accounting'],
+    },
+    {
+        id: 'review', labelAr: 'المراجعة', labelEn: 'Review',
+        path: '/financial-review', capability: 'view_finance', section: 'operations',
+        workspace: 'review',
+        aliases: ['الخزينة', 'مطالبات المعامل', 'المراجعة المالية', 'لقطة الأرصدة', 'review', 'cashbox', 'claims'],
     },
     {
         // The client-side counterpart to Finance. Every internal role that
@@ -388,10 +413,10 @@ export const SIDEBAR: SidebarEntry[] = [
         // three tab capabilities, so the entry appears for anyone who can
         // open any of the lists and the resolver links it to the first one
         // they may actually open.
-        id: 'directory', labelAr: 'الدليل', labelEn: 'Directory',
+        id: 'directory', labelAr: 'الأطباء', labelEn: 'Doctors',
         path: '/doctors', capability: 'view_directory', section: 'management', badge: 'doctorChat',
         workspace: 'directory',
-        aliases: ['الأطباء', 'العملاء', 'الموظفين', 'الموردين', 'doctors', 'staff', 'suppliers'],
+        aliases: ['الأطباء', 'العملاء', 'المتابعة والتنشيط', 'doctors', 'clients', 'retention'],
     },
     {
         id: 'reports', labelAr: 'التقارير', labelEn: 'Reports',
@@ -636,7 +661,7 @@ export function getLandingRoute(user: User | null | undefined): string {
         case 'lab':
             return '/orders';
         case 'accountant':
-            return '/finance/transactions';
+            return '/finance/expenses';
         case 'designer':
             return '/dashboard';
         default:
@@ -676,7 +701,7 @@ export const QUICK_ACTIONS: QuickAction[] = [
         // is the payments/collections tab, closer to the verb than the
         // Expenses & Revenue tab that /finance used to redirect to.
         id: 'action.recordPayment', labelAr: 'تسجيل دفعة', labelEn: 'Record Payment',
-        path: '/finance/ledgers', capability: 'view_finance', groupAr: 'المالية',
+        path: '/finance/doctors', capability: 'view_finance', groupAr: 'المالية',
     },
     ...(LEGACY_EXTERNAL_REGISTRATION_ENABLED ? [{
         id: 'action.registerCase', labelAr: 'تسجيل حالة', labelEn: 'Register Case',

@@ -55,6 +55,12 @@ const ROUTE_ROLES: Record<string, Role[]> = {
     '/accounts': ['admin', 'accountant', 'coordinator', 'lab', 'technician', 'production_manager', 'representative', 'designer'],
     '/settings': ['admin', 'accountant', 'coordinator', 'lab', 'technician', 'production_manager', 'representative'],
     '/employees': ['admin', 'accountant', 'coordinator', 'representative'],
+    '/finance/expenses': ['admin', 'accountant', 'coordinator'],
+    '/finance/doctors': ['admin', 'accountant', 'coordinator'],
+    '/finance/suppliers': ['admin', 'accountant'],
+    '/finance/designers': ['admin', 'accountant'],
+    '/finance/adjustments': ['admin', 'accountant'],
+    '/finance/revenue': ['admin', 'accountant', 'coordinator'],
     '/finance/transactions': ['admin', 'accountant', 'coordinator'],
     '/finance/ledgers': ['admin', 'accountant', 'coordinator'],
     '/finance/cashboxes': ['admin'],
@@ -195,13 +201,13 @@ describe('visibility never disagrees with authorization', () => {
 
     it('balance snapshot is reachable -- it used to be authorised but hidden', () => {
         const caps = getCapabilities(makeUser('accountant'));
-        const review = WORKSPACES.finance.find(tab => tab.id === 'finance.review');
+        const review = WORKSPACES.review.find(tab => tab.id === 'finance.review');
         expect(review?.matches).toContain('/balance-snapshot');
         expect(caps.has(review!.capability)).toBe(true);
     });
 
     it('doctor retention is admin-only, and the rep keeps its own accounts tab', () => {
-        const retention = WORKSPACES.accounts.find(tab => tab.id === 'doctors.retention');
+        const retention = WORKSPACES.directory.find(tab => tab.id === 'doctors.retention');
         const rep = getCapabilities(makeUser('representative'));
         expect(rep.has(retention!.capability)).toBe(false);
         expect(rep.has('view_accounts')).toBe(true);
@@ -213,11 +219,10 @@ describe('visibility never disagrees with authorization', () => {
             .filter(tab => getCapabilities(makeUser(role)).has(tab.capability))
             .map(tab => tab.id);
 
-        expect(tabsFor('admin')).toEqual(['doctors', 'employees', 'suppliers', 'directory.doctorChat', 'directory.doctorChatLog']);
-        expect(tabsFor('coordinator')).toEqual(['doctors', 'employees', 'suppliers', 'directory.doctorChat']);
-        // The rep has no suppliers; the accountant no doctors.
-        expect(tabsFor('representative')).toEqual(['doctors', 'employees']);
-        expect(tabsFor('accountant')).toEqual(['employees', 'suppliers']);
+        expect(tabsFor('admin')).toEqual(['doctors', 'directory.doctorChat', 'directory.doctorChatLog', 'doctors.retention']);
+        expect(tabsFor('coordinator')).toEqual(['doctors', 'directory.doctorChat']);
+        expect(tabsFor('representative')).toEqual(['doctors']);
+        expect(tabsFor('accountant')).toEqual([]);
         expect(tabsFor('designer')).toEqual([]);
     });
 
@@ -227,16 +232,15 @@ describe('visibility never disagrees with authorization', () => {
 
         expect(entryFor('admin')?.path).toBe('/doctors');
         expect(entryFor('representative')?.path).toBe('/doctors');
-        // The accountant cannot open /doctors, so the area must not link there.
-        expect(entryFor('accountant')?.path).toBe('/employees');
+        expect(entryFor('accountant')).toBeUndefined();
         expect(entryFor('designer')).toBeUndefined();
     });
 });
 
 describe('active state', () => {
     it('an employee detail page keeps the Staff tab and its area selected', () => {
-        expect(activeSidebarEntry('/employees/42')?.id).toBe('directory');
-        expect(activeSidebarEntry('/employees')?.id).toBe('directory');
+        expect(activeSidebarEntry('/employees/42')?.id).toBe('system');
+        expect(activeSidebarEntry('/employees')?.id).toBe('system');
         expect(activeWorkspace('/employees/42')?.tab.id).toBe('employees');
     });
 
@@ -249,10 +253,10 @@ describe('active state', () => {
         // Aging, Balance Snapshot and Retention moved from Finance/Directory
         // into the Accounts workspace.
         expect(activeSidebarEntry('/aging-report')?.id).toBe('accounts');
-        expect(activeSidebarEntry('/balance-snapshot')?.id).toBe('finance');
+        expect(activeSidebarEntry('/balance-snapshot')?.id).toBe('review');
         expect(activeSidebarEntry('/production/my-tasks')?.id).toBe('production');
-        expect(activeSidebarEntry('/suppliers')?.id).toBe('directory');
-        expect(activeSidebarEntry('/doctors/retention')?.id).toBe('accounts');
+        expect(activeSidebarEntry('/suppliers')?.id).toBe('system');
+        expect(activeSidebarEntry('/doctors/retention')?.id).toBe('directory');
         expect(activeSidebarEntry('/settings/work-calendar')?.id).toBe('system');
         expect(activeSidebarEntry('/users')?.id).toBe('system');
         expect(activeSidebarEntry('/services')?.id).toBe('system');
@@ -287,7 +291,7 @@ describe('landing routes', () => {
 
     it('the coordinator lands on the production board and the accountant lands on finance', () => {
         expect(getLandingRoute(makeUser('coordinator'))).toBe('/production/board');
-        expect(getLandingRoute(makeUser('accountant'))).toBe('/finance/transactions');
+        expect(getLandingRoute(makeUser('accountant'))).toBe('/finance/expenses');
     });
 
     it('the doctor and the profile-only employee keep their own landings', () => {
@@ -352,11 +356,9 @@ describe('capabilities', () => {
 });
 
 describe('the sidebar stays small', () => {
-    it('an admin sees at most 8 entries, down from 28', () => {
-        // Was 7 before the Accounts workspace split off of Finance -- one
-        // more top-level area, still nowhere near the original 28.
+    it('an admin sees at most 9 entries, down from 28', () => {
         const caps = getCapabilities(makeUser('admin'));
-        expect(visibleSidebarEntries(caps).length).toBeLessThanOrEqual(8);
+        expect(visibleSidebarEntries(caps).length).toBeLessThanOrEqual(9);
     });
 
     it('the Directory area is one entry, not one per list', () => {
@@ -366,9 +368,7 @@ describe('the sidebar stays small', () => {
         for (const gone of ['doctors', 'employees', 'suppliers']) {
             expect(ids).not.toContain(gone);
         }
-        // ...and every one of those lists is still reachable as a tab.
-        // Retention lives in the accounts workspace now, not here.
-        expect(WORKSPACES.directory.filter(tab => caps.has(tab.capability))).toHaveLength(5);
+        expect(WORKSPACES.directory.filter(tab => caps.has(tab.capability))).toHaveLength(4);
     });
 
     it('the System area is one entry, not one per admin page', () => {
@@ -378,12 +378,11 @@ describe('the sidebar stays small', () => {
         for (const gone of ['services', 'users', 'productionRoutes', 'settings']) {
             expect(ids).not.toContain(gone);
         }
-        // ...and every one of those pages is still reachable as a tab.
-        expect(WORKSPACES.system.filter(tab => caps.has(tab.capability))).toHaveLength(6);
+        expect(WORKSPACES.system.filter(tab => caps.has(tab.capability))).toHaveLength(9);
     });
 
     it('a role with only Settings gets the area but no tab bar', () => {
-        for (const role of ['lab', 'technician', 'accountant', 'representative'] as Role[]) {
+        for (const role of ['lab', 'technician'] as Role[]) {
             const caps = getCapabilities(makeUser(role));
             const system = visibleSidebarEntries(caps).find(entry => entry.id === 'system');
             expect(system?.path, role).toBe('/settings');

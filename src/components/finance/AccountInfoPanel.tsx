@@ -13,6 +13,7 @@ import {
 interface AccountInfoPanelProps {
     entityId: string;
     entityName: string;
+    entityCode?: string;
     entityType: 'doctor' | 'supplier' | 'designer';
     transactions: Transaction[];
     orders: Order[]; // For doctors (revenue) and suppliers/designers (cost)
@@ -25,6 +26,7 @@ interface AccountInfoPanelProps {
 export function AccountInfoPanel({
     entityId,
     entityName,
+    entityCode,
     entityType,
     transactions,
     orders,
@@ -35,13 +37,13 @@ export function AccountInfoPanel({
 }: AccountInfoPanelProps) {
     if (!entityId) {
         return (
-            <div className={clsx("bg-gray-50 rounded-2xl border-2 border-dashed border-gray-200 flex flex-col items-center justify-center p-8 text-center h-full min-h-[300px]", className)}>
-                <div className="bg-gray-100 p-4 rounded-full mb-4">
-                    <Wallet className="w-8 h-8 text-gray-400" />
+            <div className={clsx("bg-white rounded-2xl border border-dashed border-[#dce1e6] flex flex-col items-center justify-center p-8 text-center h-full min-h-[280px]", className)}>
+                <div className="bg-[#eef3f7] p-3.5 rounded-xl mb-3 border border-[#dce1e6]">
+                    <Wallet className="w-7 h-7 text-[#2a70ab]" />
                 </div>
-                <h3 className="text-gray-900 font-medium mb-1">تفاصيل الحساب</h3>
-                <p className="text-sm text-gray-500 max-w-[200px]">
-                    اختر {entityType === 'doctor' ? 'طبيباً' : entityType === 'supplier' ? 'مورداً' : 'مسمماً'} لعرض كشف الحساب والرصيد الحالي
+                <h3 className="text-[#1f2e3c] font-bold text-sm mb-1">تفاصيل الحساب</h3>
+                <p className="text-xs text-[#42565a] max-w-[220px]">
+                    اختر {entityType === 'doctor' ? 'طبيباً' : entityType === 'supplier' ? 'مورداً' : 'مصمماً'} لعرض الرصيد الحالي وآخر الحركات
                 </p>
             </div>
         );
@@ -167,72 +169,90 @@ export function AccountInfoPanel({
     }
 
     return (
-        <div className={clsx("bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden flex flex-col h-full", className)}>
+        <div className={clsx("bg-white rounded-2xl border border-[#dce1e6] overflow-hidden flex flex-col h-full", className)}>
             {/* Header */}
-            <div className="bg-gradient-to-br from-gray-50 to-white p-6 border-b border-gray-100">
-                <div className="flex items-center justify-between mb-4">
+            <div className="p-5 border-b border-[#dce1e6]">
+                <div className="flex items-center justify-between gap-3 mb-4">
                     <div>
-                        <h3 className="font-bold text-lg text-gray-900">{entityName}</h3>
-                        <span className="text-xs text-gray-500 bg-gray-100 px-2 py-1 rounded-full border border-gray-200">
+                        <span className="text-[11px] font-semibold text-[#42565a]">تفاصيل الحساب المختار</span>
+                        <h3 className="font-bold text-base text-[#1f2e3c] mt-0.5">{entityName}</h3>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                        {entityCode && (
+                            <span className="text-xs font-bold tabular-nums text-[#42565a] bg-[#eef3f7] px-2.5 py-1 rounded-full border border-[#dce1e6]">
+                                {entityCode}
+                            </span>
+                        )}
+                        <span className="text-xs font-semibold text-[#42565a] bg-[#eef3f7] px-2.5 py-1 rounded-full border border-[#dce1e6]">
                             {entityType === 'doctor' ? 'طبيب' : entityType === 'supplier' ? 'مورد' : 'مصمم'}
                         </span>
                     </div>
-                    <div className={clsx("w-10 h-10 rounded-full flex items-center justify-center", balance > 0 ? "bg-red-50 text-red-600" : "bg-green-50 text-green-600")}>
-                        <Wallet size={20} />
-                    </div>
                 </div>
 
-                <div className="space-y-1">
-                    <p className="text-sm text-gray-500 font-medium">{balanceLabel}</p>
-                    <div className="flex items-baseline gap-1">
-                        <span className={clsx("text-3xl font-bold tracking-tight", balanceColor)}>
-                            {Math.abs(balance).toLocaleString()}
-                        </span>
-                        <span className="text-sm text-gray-400 font-medium">{currencyLabel}</span>
+                {/* Prominent Hero Balance */}
+                <div className="rounded-xl border border-[#cddbe8] bg-gradient-to-br from-[#f5f9fc] to-[#eaf2f9] p-4 flex items-center justify-between gap-3">
+                    <div>
+                        <p className="text-xs text-[#42565a] font-semibold">الرصيد الحالي</p>
+                        <div className="flex items-baseline gap-1.5 mt-1">
+                            <span className={clsx("text-3xl font-extrabold tracking-tight tabular-nums", balanceColor)}>
+                                {Math.abs(balance).toLocaleString()}
+                            </span>
+                            <span className="text-xs text-[#42565a] font-bold">{currencyLabel}</span>
+                        </div>
                     </div>
+                    <span className={clsx(
+                        "px-3 py-1 rounded-full text-xs font-bold border",
+                        balance === 0
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : entityType === 'doctor'
+                                ? (balance > 0 ? "bg-[#f0f6fb] text-[#2a70ab] border-[#c9ddf0]" : "bg-emerald-50 text-emerald-700 border-emerald-200")
+                                : (balance > 0 ? "bg-rose-50 text-rose-700 border-rose-200" : "bg-emerald-50 text-emerald-700 border-emerald-200")
+                    )}>
+                        {balanceLabel}
+                    </span>
                 </div>
             </div>
 
-            {/* Stats Grid */}
-            <div className="grid grid-cols-2 divide-x divide-x-reverse divide-gray-100 border-b border-gray-100">
-                <div className="p-4 bg-gray-50/50">
-                    <p className="text-xs text-gray-500 mb-1 flex items-center gap-1">
-                        <ArrowUpRight size={14} className="text-blue-500" />
-                        إجمالي العمل
+            {/* Quiet Secondary Stats */}
+            <div className="grid grid-cols-2 divide-x divide-x-reverse divide-[#dce1e6] border-b border-[#dce1e6] bg-[#eef3f7]/35">
+                <div className="p-3.5">
+                    <p className="text-[11px] text-[#42565a] mb-0.5 flex items-center gap-1">
+                        <ArrowUpRight size={13} className="text-[#2a70ab]" />
+                        إجمالي الشغل
                     </p>
-                    <p className="font-bold text-gray-900">{totalWork.toLocaleString()}</p>
+                    <p className="font-bold text-sm text-[#1f2e3c] tabular-nums">{totalWork.toLocaleString()} {currencyLabel}</p>
                 </div>
-                <div className="p-4 bg-gray-50/50">
-                    <p className="text-xs text-gray-500 mb-1 flex items-center gap-1">
-                        <ArrowDownLeft size={14} className="text-green-500" />
-                        المدفوعات
+                <div className="p-3.5">
+                    <p className="text-[11px] text-[#42565a] mb-0.5 flex items-center gap-1">
+                        <ArrowDownLeft size={13} className="text-emerald-600" />
+                        إجمالي المسدد
                     </p>
-                    <p className="font-bold text-gray-900">{totalPaid.toLocaleString()}</p>
+                    <p className="font-bold text-sm text-[#1f2e3c] tabular-nums">{totalPaid.toLocaleString()} {currencyLabel}</p>
                 </div>
             </div>
 
             {/* Recent Transactions */}
             <div className="p-4 flex-1 bg-white">
-                <h4 className="text-sm font-bold text-gray-800 mb-3 flex items-center gap-2">
-                    <History size={16} className="text-gray-400" />
+                <h4 className="text-xs font-bold text-[#42565a] mb-2.5 flex items-center gap-1.5">
+                    <History size={14} className="text-[#42565a]" />
                     آخر المعاملات
                 </h4>
 
-                <div className="space-y-3">
+                <div className="space-y-2">
                     {recentTransactions.length > 0 ? (
                         recentTransactions.map((tx) => (
-                            <div key={tx.id} className="flex items-center justify-between text-sm p-2 hover:bg-gray-50 rounded-lg transition-colors border border-transparent hover:border-gray-100">
-                                <div className="flex flex-col">
-                                    <span className="font-medium text-gray-900">{tx.description}</span>
-                                    <span className="text-xs text-gray-400">{new Date(tx.date).toLocaleDateString()}</span>
+                            <div key={tx.id} className="flex items-center justify-between text-xs p-2 hover:bg-[#eef3f7]/60 rounded-lg transition-colors">
+                                <div className="flex flex-col min-w-0">
+                                    <span className="font-semibold text-[#1f2e3c] truncate">{tx.description}</span>
+                                    <span className="text-[11px] text-[#42565a] tabular-nums">{new Date(tx.date).toLocaleDateString()}</span>
                                 </div>
-                                <span className={clsx("font-bold font-mono", tx.type === 'income' ? "text-green-600" : "text-red-600")}>
+                                <span className={clsx("font-bold tabular-nums shrink-0 ms-2", tx.type === 'income' ? "text-emerald-700" : "text-rose-700")}>
                                     {tx.type === 'income' ? '+' : '-'}{tx.amount.toLocaleString()}
                                 </span>
                             </div>
                         ))
                     ) : (
-                        <div className="text-center py-8 text-gray-400 text-sm">
+                        <div className="text-center py-6 text-[#42565a] text-xs">
                             لا توجد معاملات سابقة
                         </div>
                     )}

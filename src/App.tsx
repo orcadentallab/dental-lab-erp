@@ -214,9 +214,17 @@ function App() {
                           guard below rather than sharing this one -- a route
                           guard that let the accountant in would disagree with
                           the registry capability WorkspaceTabs checks. */}
-                      <Route path="/finance" element={<Navigate to="/finance/transactions" replace />} />
+                      <Route path="/finance" element={<Navigate to="/finance/expenses" replace />} />
+                      <Route path="/finance/expenses" element={<Finance />} />
+                      <Route path="/finance/doctors" element={<Finance />} />
+                      <Route path="/finance/revenue" element={<Finance />} />
                       <Route path="/finance/transactions" element={<Finance />} />
                       <Route path="/finance/ledgers" element={<Finance />} />
+                      <Route element={<ProtectedRoute allowedRoles={['admin', 'accountant']} />}>
+                        <Route path="/finance/suppliers" element={<Finance />} />
+                        <Route path="/finance/designers" element={<Finance />} />
+                        <Route path="/finance/adjustments" element={<Finance />} />
+                      </Route>
                       <Route path="/suppliers" element={<Suppliers />} />
                       <Route path="/case-registration" element={LEGACY_EXTERNAL_REGISTRATION_ENABLED ? <CaseRegistration /> : <Navigate to="/finance/ledgers" replace />} />
                       <Route path="/balance-snapshot" element={<BalanceSnapshot />} />

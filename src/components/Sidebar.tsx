@@ -16,7 +16,7 @@ import { useAuth } from '../context/AuthContext';
 import {
     LayoutDashboard, ShoppingBag, Users, DollarSign, LogOut, X, Factory,
     FileText, Settings as SettingsIcon, BarChart3, Layers,
-    Truck, Star, History, PanelRightClose, PanelRightOpen,
+    Truck, Star, History, PanelRightClose, PanelRightOpen, ClipboardCheck,
 } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -36,6 +36,7 @@ const ICONS: Record<string, LucideIcon> = {
     orders: ShoppingBag,
     production: Factory,
     finance: DollarSign,
+    review: ClipboardCheck,
     accounts: FileText,
     externalWork: Truck,
     directory: Users,

@@ -12,25 +12,26 @@ interface DateFilterProps {
 }
 
 export const DateFilter: React.FC<DateFilterProps> = ({ activeFilter, onFilterChange, rollingPeriods = false }) => {
+    const currentMonthName = new Intl.DateTimeFormat('ar-EG', { month: 'long' }).format(new Date());
     const filters: { id: FilterType; label: string }[] = [
         { id: rollingPeriods ? 'last7' : 'day', label: rollingPeriods ? 'آخر 7 أيام' : 'يوم' },
         { id: rollingPeriods ? 'last30' : 'week', label: rollingPeriods ? 'آخر 30 يوم' : 'أسبوع' },
-        { id: 'month', label: 'شهر' },
-        { id: 'year', label: 'سنة' },
+        { id: 'month', label: currentMonthName },
         { id: 'all', label: 'الكل' },
     ];
 
     return (
-        <div className="flex flex-wrap items-center gap-2 bg-gray-50 p-1 rounded-lg w-fit">
+        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[#dce1e6] bg-[#eef3f7] p-0.5 w-fit">
             {filters.map(f => (
                 <button
                     key={f.id}
+                    type="button"
                     onClick={() => onFilterChange(f.id)}
                     className={clsx(
-                        "px-3 py-1 text-xs font-bold rounded-md transition-all",
+                        'px-2.5 py-1 text-xs rounded-md transition-colors',
                         activeFilter === f.id
-                            ? "bg-white text-blue-600 shadow-sm ring-1 ring-gray-200"
-                            : "text-gray-500 hover:text-gray-900 hover:bg-gray-100"
+                            ? 'bg-white text-[#2a70ab] font-bold border border-[#dce1e6]'
+                            : 'text-[#42565a] font-semibold hover:text-[#1f2e3c]'
                     )}
                 >
                     {f.label}
