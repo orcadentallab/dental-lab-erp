@@ -110,7 +110,9 @@ export function SupplierPaymentConfirmation({preview,disabled,onConfirm}:{
                 </li>)}
             </ul>
             {preview.blocked && <p className="font-semibold text-amber-900">
-                التخصيص متوقف عند <bdi>{preview.blocked.label}</bdi> بسبب {preview.blocked.reason==='locked'?'إقفال الشهر':'عدم تسجيل تاريخ التسليم'}.
+                التخصيص متوقف عند <bdi>{preview.blocked.label}</bdi> بسبب {preview.blocked.reason==='locked'
+                    ? <>إقفال الفترة المحاسبية{preview.blocked.date ? <> (<bdi>{formatMonthAr(preview.blocked.date)}</bdi>)</> : null}</>
+                    : 'عدم تسجيل تاريخ التسليم'}.
             </p>}
             {preview.reused>0 && <p>من الرصيد السابق {formatEgp(preview.reused)}</p>}
             {preview.unallocated>0 && <p>هيفضل غير مخصص {formatEgp(preview.unallocated)}</p>}

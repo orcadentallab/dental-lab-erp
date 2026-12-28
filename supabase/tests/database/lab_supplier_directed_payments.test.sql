@@ -1,6 +1,6 @@
 begin;
 set local search_path=public,extensions;
-select plan(24);
+select plan(25);
 
 create function pg_temp.ref(n integer) returns uuid language sql immutable as $$
     select ('abe50000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid;
@@ -55,7 +55,12 @@ select is(pg_temp.plan_for(2,'general',null,'{}',1300)->'blocked','null'::jsonb,
 select is((pg_temp.plan_for(2,'general',null,'{}',1300)->>'applied')::numeric,1300::numeric,
     'general payment allocates oldest-first across closed November and December');
 
+insert into public.accounting_closed_months(month) values ('2026-08-01') on conflict do nothing;
+update public.financial_obligations set trigger_date = '2026-08-20'
+where order_id = pg_temp.ref(11) and entity_id = pg_temp.ref(2);
+
 create temp table claim_plan as select pg_temp.plan_for(2,'claim',30,'{}',1300) as data;
+select is((select data->'blocked' from claim_plan),'null'::jsonb,'an earlier closed trigger_date does not block an order delivered in an open month');
 select is((select data#>>'{allocations,0,amount}' from claim_plan)::numeric,300::numeric,'closed November obligation is payable by claim');
 select is((select data#>>'{allocations,1,amount}' from claim_plan)::numeric,1000::numeric,'December delivery is allocated to its November claim');
 select throws_ok($$select pg_temp.record_for(34,2,'claim',30,'{}',1300,'{}')$$,'P0001',
