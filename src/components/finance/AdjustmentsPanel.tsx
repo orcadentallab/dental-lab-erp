@@ -1,11 +1,11 @@
 /* eslint-disable @typescript-eslint/consistent-type-assertions */
 import { useState, useEffect, useMemo } from 'react';
 import DateField from '../../components/ui/DateField';
-import { financeService, type Adjustment } from '../../services/financeService';
+import { financeService, type Adjustment, type CashboxAdjustment, type CashboxSummaryRow } from '../../services/financeService';
 import { db, type Doctor, type Supplier, type User, type Order, type Transaction } from '../../services/db';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { Calculator, ArrowRightLeft, Save, Search, Pencil, Trash2, X, Plus } from 'lucide-react';
+import { Calculator, ArrowRightLeft, Save, Search, Pencil, Trash2, X, Plus, Wallet } from 'lucide-react';
 import clsx from 'clsx';
 import { isDesignerUser } from '../../lib/userRoles';
 import { EntitySearchSelect, type EntitySearchItem } from './EntitySearchSelect';
@@ -19,6 +19,19 @@ interface AdjustmentsPanelProps {
     onChanged?: () => void;
 }
 
+type UnifiedAdjustmentRow = {
+    id: string;
+    sourceKind: 'entity' | 'cashbox';
+    entityType: 'doctor' | 'supplier' | 'designer' | 'cashbox';
+    entityId: string;
+    amount: number;
+    type: 'charge' | 'credit';
+    date: string;
+    reason: string;
+    labMonthEventId?: string | null;
+    reconciliationId?: string | null;
+};
+
 export default function AdjustmentsPanel({
     orders: propOrders,
     transactions: propTransactions,
@@ -29,6 +42,8 @@ export default function AdjustmentsPanel({
     const isAllowed = ['admin', 'accountant'].includes(user?.role || '');
 
     const [adjustments, setAdjustments] = useState<Adjustment[]>([]);
+    const [cashboxAdjustments, setCashboxAdjustments] = useState<CashboxAdjustment[]>([]);
+    const [cashboxRows, setCashboxRows] = useState<CashboxSummaryRow[]>([]);
     const [doctors, setDoctors] = useState<Doctor[]>([]);
     const [suppliers, setSuppliers] = useState<Supplier[]>([]);
     const [designers, setDesigners] = useState<User[]>([]);
@@ -37,11 +52,11 @@ export default function AdjustmentsPanel({
     const [searchQuery, setSearchQuery] = useState('');
     const [dateFilter, setDateFilter] = useState<FilterType>('month');
     const [formOpen, setFormOpen] = useState(true);
-    const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+    const [pendingDelete, setPendingDelete] = useState<{ id: string; sourceKind: 'entity' | 'cashbox' } | null>(null);
 
-    const [editingId, setEditingId] = useState<string | null>(null);
+    const [editingTarget, setEditingTarget] = useState<{ id: string; sourceKind: 'entity' | 'cashbox' } | null>(null);
     const [newAdj, setNewAdj] = useState({
-        entityType: 'doctor' as 'doctor' | 'supplier' | 'designer',
+        entityType: 'doctor' as 'doctor' | 'supplier' | 'designer' | 'cashbox',
         entityId: '',
         amount: '',
         type: 'charge' as 'charge' | 'credit',
@@ -54,16 +69,24 @@ export default function AdjustmentsPanel({
 
     async function loadData() {
         try {
-            const [adjs, docs, sups, usrs] = await Promise.all([
+            const [adjs, docs, sups, usrs, cbSummary] = await Promise.all([
                 financeService.getAdjustments(),
                 db.getDoctors(),
                 db.getSuppliers(),
                 db.getUsers(),
+                financeService.getCashboxSummary().catch(err => {
+                    console.error('Error loading cashbox summary for adjustments:', err);
+                    return null;
+                }),
             ]);
             setAdjustments(adjs);
             setDoctors(docs);
             setSuppliers(sups);
             setDesigners((usrs || []).filter(isDesignerUser));
+            if (cbSummary) {
+                setCashboxRows(cbSummary.rows);
+                setCashboxAdjustments(cbSummary.cashboxAdjustments ?? []);
+            }
             if (!propOrders) {
                 db.getAllOrdersUnpaginated().then(setLocalOrders).catch(console.error);
             }
@@ -85,13 +108,13 @@ export default function AdjustmentsPanel({
     }, [isAllowed]);
 
     useEffect(() => {
-        if (!pendingDeleteId) return;
+        if (!pendingDelete) return;
         const onKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') setPendingDeleteId(null);
+            if (e.key === 'Escape') setPendingDelete(null);
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [pendingDeleteId]);
+    }, [pendingDelete]);
 
     const entityItems: EntitySearchItem[] = useMemo(() => {
         if (newAdj.entityType === 'doctor') {
@@ -102,13 +125,19 @@ export default function AdjustmentsPanel({
         if (newAdj.entityType === 'supplier') {
             return suppliers.map(s => ({ id: s.id, name: s.name }));
         }
+        if (newAdj.entityType === 'cashbox') {
+            return cashboxRows
+                .filter(r => r.cashbox.isActive)
+                .map(r => ({ id: r.cashbox.id, name: r.cashbox.name }));
+        }
         return designers.map(d => ({ id: d.id, name: d.name }));
-    }, [newAdj.entityType, doctors, suppliers, designers]);
+    }, [newAdj.entityType, doctors, suppliers, designers, cashboxRows]);
 
     const getEntityName = (type: string, id: string) => {
         if (type === 'doctor') return doctors.find(d => d.id === id)?.name || 'طبيب غير معروف';
-        if (type === 'supplier') return suppliers.find(s => s.id === id)?.name || 'مورد غير معروف';
+        if (type === 'supplier') return suppliers.find(d => d.id === id)?.name || 'مورد غير معروف';
         if (type === 'designer') return designers.find(d => d.id === id)?.name || 'مصمم غير معروف';
+        if (type === 'cashbox') return cashboxRows.find(r => r.cashbox.id === id)?.cashbox.name || 'صندوق غير معروف';
         return 'غير معروف';
     };
 
@@ -117,18 +146,49 @@ export default function AdjustmentsPanel({
         return '';
     };
 
+    const unifiedRows: UnifiedAdjustmentRow[] = useMemo(() => {
+        const entityList: UnifiedAdjustmentRow[] = adjustments.map(a => ({
+            id: a.id,
+            sourceKind: 'entity',
+            entityType: a.entity_type,
+            entityId: a.entity_id,
+            amount: a.amount,
+            type: a.type,
+            date: a.date,
+            reason: a.reason || '',
+            labMonthEventId: a.lab_month_event_id ?? null,
+        }));
+        const cbList: UnifiedAdjustmentRow[] = cashboxAdjustments.map(a => ({
+            id: a.id,
+            sourceKind: 'cashbox',
+            entityType: 'cashbox',
+            entityId: a.cashboxId,
+            amount: a.amount,
+            type: a.type === 'increase' ? 'charge' : 'credit',
+            date: a.date,
+            reason: a.reason,
+            reconciliationId: a.reconciliationId ?? null,
+        }));
+        return [...entityList, ...cbList].sort((a, b) => b.date.localeCompare(a.date));
+    }, [adjustments, cashboxAdjustments]);
+
     const filteredAdjustments = useMemo(() => {
-        const dated = filterEntries(adjustments, dateFilter);
+        const dated = filterEntries(unifiedRows, dateFilter);
         if (!searchQuery.trim()) return dated;
         const q = searchQuery.trim().toLowerCase();
         return dated.filter(adj => {
-            const name = getEntityName(adj.entity_type, adj.entity_id).toLowerCase();
-            const code = getEntityCode(adj.entity_type, adj.entity_id).toLowerCase();
+            const name = getEntityName(adj.entityType, adj.entityId).toLowerCase();
+            const code = getEntityCode(adj.entityType, adj.entityId).toLowerCase();
             const reason = (adj.reason || '').toLowerCase();
             return name.includes(q) || code.includes(q) || reason.includes(q);
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [adjustments, dateFilter, searchQuery, doctors, suppliers, designers]);
+    }, [unifiedRows, dateFilter, searchQuery, doctors, suppliers, designers, cashboxRows]);
+
+    const visibleTotal = useMemo(
+        () => filteredAdjustments.reduce((sum, item) => sum + Number(item.amount || 0), 0),
+        [filteredAdjustments]
+    );
 
     if (!isAllowed) {
         return <div className="p-8 text-center text-rose-700 font-semibold">غير مصرح لك بدخول هذه الصفحة</div>;
@@ -137,26 +197,54 @@ export default function AdjustmentsPanel({
     async function handleAdd(e: React.FormEvent) {
         e.preventDefault();
         if (!newAdj.entityId) {
-            toastError('يرجى اختيار الطبيب أو المورد أو المصمم');
+            toastError('يرجى اختيار الحساب أو الصندوق');
+            return;
+        }
+        const parsedAmount = parseFloat(newAdj.amount);
+        if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+            toastError('يرجى إدخال مبلغ صحيح أكبر من صفر');
             return;
         }
         try {
-            if (editingId) {
-                await financeService.updateAdjustment(editingId, {
+            if (newAdj.entityType === 'cashbox') {
+                const cbType = newAdj.type === 'charge' ? 'increase' : 'decrease';
+                if (editingTarget?.sourceKind === 'cashbox') {
+                    await financeService.updateCashboxAdjustment(editingTarget.id, {
+                        cashboxId: newAdj.entityId,
+                        amount: parsedAmount,
+                        type: cbType,
+                        date: newAdj.date,
+                        reason: newAdj.reason.trim(),
+                    });
+                    setEditingTarget(null);
+                    toastSuccess('تم تعديل قيد الصندوق بنجاح');
+                } else {
+                    await financeService.addCashboxAdjustment({
+                        cashboxId: newAdj.entityId,
+                        amount: parsedAmount,
+                        type: cbType,
+                        date: newAdj.date,
+                        reason: newAdj.reason.trim(),
+                        createdBy: user?.id ?? null,
+                    });
+                    toastSuccess('تم تسجيل قيد تسوية الصندوق بنجاح');
+                }
+            } else if (editingTarget?.sourceKind === 'entity') {
+                await financeService.updateAdjustment(editingTarget.id, {
                     entity_type: newAdj.entityType,
                     entity_id: newAdj.entityId,
-                    amount: parseFloat(newAdj.amount),
+                    amount: parsedAmount,
                     type: newAdj.type,
                     date: newAdj.date,
                     reason: newAdj.reason,
                 });
-                setEditingId(null);
+                setEditingTarget(null);
                 toastSuccess('تم تعديل القيد بنجاح');
             } else {
                 await financeService.addAdjustment({
                     entity_type: newAdj.entityType,
                     entity_id: newAdj.entityId,
-                    amount: parseFloat(newAdj.amount),
+                    amount: parsedAmount,
                     type: newAdj.type,
                     date: newAdj.date,
                     reason: newAdj.reason,
@@ -173,22 +261,22 @@ export default function AdjustmentsPanel({
         }
     }
 
-    function handleEdit(adj: Adjustment) {
-        setEditingId(adj.id);
+    function handleEdit(row: UnifiedAdjustmentRow) {
+        setEditingTarget({ id: row.id, sourceKind: row.sourceKind });
         setFormOpen(true);
         setNewAdj({
-            entityType: adj.entity_type as 'doctor' | 'supplier' | 'designer',
-            entityId: adj.entity_id,
-            amount: adj.amount.toString(),
-            type: adj.type as 'charge' | 'credit',
-            date: adj.date,
-            reason: adj.reason || '',
+            entityType: row.entityType,
+            entityId: row.entityId,
+            amount: row.amount.toString(),
+            type: row.type,
+            date: row.date,
+            reason: row.reason || '',
         });
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     function handleCancelEdit() {
-        setEditingId(null);
+        setEditingTarget(null);
         setNewAdj({
             entityType: 'doctor',
             entityId: '',
@@ -200,15 +288,19 @@ export default function AdjustmentsPanel({
     }
 
     async function confirmDelete() {
-        if (!pendingDeleteId) return;
+        if (!pendingDelete) return;
         if (user?.role !== 'admin') {
             toastError('عفواً، صلاحية حذف القيود والتسويات المالية مقتصرة على المسؤول (Admin) فقط.');
-            setPendingDeleteId(null);
+            setPendingDelete(null);
             return;
         }
         try {
-            await financeService.deleteAdjustment(pendingDeleteId);
-            setPendingDeleteId(null);
+            if (pendingDelete.sourceKind === 'cashbox') {
+                await financeService.deleteCashboxAdjustment(pendingDelete.id);
+            } else {
+                await financeService.deleteAdjustment(pendingDelete.id);
+            }
+            setPendingDelete(null);
             await loadData();
             onChanged?.();
             toastSuccess('تم حذف القيد بنجاح');
@@ -221,6 +313,12 @@ export default function AdjustmentsPanel({
 
     const selectedEntityName = newAdj.entityId ? getEntityName(newAdj.entityType, newAdj.entityId) : '';
     const selectedEntityCode = newAdj.entityId ? getEntityCode(newAdj.entityType, newAdj.entityId) : '';
+    const selectedCashboxRow = newAdj.entityType === 'cashbox'
+        ? cashboxRows.find(r => r.cashbox.id === newAdj.entityId) ?? null
+        : null;
+    const previewDelta = parseFloat(newAdj.amount) > 0
+        ? (newAdj.type === 'charge' ? parseFloat(newAdj.amount) : -parseFloat(newAdj.amount))
+        : 0;
 
     return (
         <div className="space-y-5">
@@ -247,12 +345,16 @@ export default function AdjustmentsPanel({
                                 </span>
                                 <div>
                                     <h2 className="text-sm font-bold text-[#1f2e3c]">
-                                        {editingId ? 'تعديل القيد' : 'إضافة قيد / تسوية'}
+                                        {editingTarget ? 'تعديل القيد' : 'إضافة قيد / تسوية'}
                                     </h2>
-                                    <p className="text-xs text-[#42565a]">قيد دفتري على الحساب فقط — لا يؤثر على رصيد الخزينة</p>
+                                    <p className="text-xs text-[#42565a]">
+                                        {newAdj.entityType === 'cashbox'
+                                            ? 'تعديل الرصيد الدفتري للصندوق فقط — لا يؤثر على الأرباح والخسائر'
+                                            : 'قيد دفتري على الحساب فقط — لا يؤثر على رصيد الخزينة'}
+                                    </p>
                                 </div>
                             </div>
-                            {editingId && (
+                            {editingTarget && (
                                 <button
                                     type="button"
                                     onClick={handleCancelEdit}
@@ -264,7 +366,7 @@ export default function AdjustmentsPanel({
                             )}
                         </header>
 
-                        {editingId && (
+                        {editingTarget && (
                             <div className="px-5 py-2.5 bg-[#f0f6fb] border-b border-[#c9ddf0] text-xs font-bold text-[#2a70ab] flex items-center gap-2">
                                 <Pencil size={14} aria-hidden="true" />
                                 <span>أنت الآن في وضع تعديل قيد مسجل</span>
@@ -274,18 +376,20 @@ export default function AdjustmentsPanel({
                         <form onSubmit={handleAdd} className="p-5 space-y-4">
                             <div>
                                 <label className="block text-xs font-semibold text-[#42565a] mb-1.5">نوع الحساب</label>
-                                <div className="inline-flex p-1 rounded-xl bg-[#eef3f7] border border-[#dce1e6] gap-1">
+                                <div className="inline-flex flex-wrap p-1 rounded-xl bg-[#eef3f7] border border-[#dce1e6] gap-1">
                                     {([
                                         { id: 'doctor', label: 'طبيب' },
                                         { id: 'supplier', label: 'مورد' },
                                         { id: 'designer', label: 'مصمم' },
+                                        { id: 'cashbox', label: 'صندوق / خزينة' },
                                     ] as const).map(opt => (
                                         <button
                                             key={opt.id}
                                             type="button"
+                                            disabled={!!editingTarget && editingTarget.sourceKind !== (opt.id === 'cashbox' ? 'cashbox' : 'entity')}
                                             onClick={() => setNewAdj(prev => ({ ...prev, entityType: opt.id, entityId: '' }))}
                                             className={clsx(
-                                                'px-3.5 py-1.5 rounded-lg text-xs transition-colors',
+                                                'px-3.5 py-1.5 rounded-lg text-xs transition-colors disabled:opacity-45',
                                                 newAdj.entityType === opt.id
                                                     ? 'bg-[#1f2e3c] text-white font-bold'
                                                     : 'text-[#42565a] font-semibold hover:text-[#1f2e3c]'
@@ -299,14 +403,20 @@ export default function AdjustmentsPanel({
 
                             <div>
                                 <label className="block text-xs font-semibold text-[#42565a] mb-1.5">
-                                    {newAdj.entityType === 'doctor' ? 'الطبيب (بحث بالاسم أو الكود)' : newAdj.entityType === 'supplier' ? 'المورد' : 'المصمم'}
+                                    {newAdj.entityType === 'doctor'
+                                        ? 'الطبيب (بحث بالاسم أو الكود)'
+                                        : newAdj.entityType === 'supplier'
+                                            ? 'المورد'
+                                            : newAdj.entityType === 'cashbox'
+                                                ? 'الصندوق / الخزينة'
+                                                : 'المصمم'}
                                 </label>
                                 <EntitySearchSelect
                                     items={entityItems}
                                     value={newAdj.entityId}
                                     onChange={id => setNewAdj(prev => ({ ...prev, entityId: id }))}
-                                    placeholder="اختر الحساب..."
-                                    ariaLabel="اختر الحساب"
+                                    placeholder={newAdj.entityType === 'cashbox' ? 'اختر الصندوق...' : 'اختر الحساب...'}
+                                    ariaLabel={newAdj.entityType === 'cashbox' ? 'اختر الصندوق' : 'اختر الحساب'}
                                     required
                                 />
                             </div>
@@ -324,17 +434,21 @@ export default function AdjustmentsPanel({
                                                 : 'border-[#dce1e6] bg-white hover:bg-[#eef3f7]/50'
                                         )}
                                     >
-                                        <div className="text-xs font-bold text-rose-700">
-                                            {newAdj.entityType === 'doctor'
-                                                ? 'إضافة مديونية على الطبيب (مدين +)'
-                                                : newAdj.entityType === 'supplier'
-                                                    ? 'خصم من مستحقات المورد (مدين -)'
-                                                    : 'خصم من مستحقات المصمم (مدين -)'}
+                                        <div className={clsx('text-xs font-bold', newAdj.entityType === 'cashbox' ? 'text-emerald-700' : 'text-rose-700')}>
+                                            {newAdj.entityType === 'cashbox'
+                                                ? 'زيادة رصيد الصندوق (+)'
+                                                : newAdj.entityType === 'doctor'
+                                                    ? 'إضافة مديونية على الطبيب (مدين +)'
+                                                    : newAdj.entityType === 'supplier'
+                                                        ? 'خصم من مستحقات المورد (مدين -)'
+                                                        : 'خصم من مستحقات المصمم (مدين -)'}
                                         </div>
                                         <div className="text-[11px] text-[#42565a] mt-1 leading-relaxed">
-                                            {newAdj.entityType === 'doctor'
-                                                ? 'تزيد المبلغ المستحق عليه للمعمل'
-                                                : 'تقلل المستحقات المطلوب دفعها له'}
+                                            {newAdj.entityType === 'cashbox'
+                                                ? 'ترفع الرصيد الدفتري للصندوق (فائض جرد أو تسوية موجبة)'
+                                                : newAdj.entityType === 'doctor'
+                                                    ? 'تزيد المبلغ المستحق عليه للمعمل'
+                                                    : 'تقلل المستحقات المطلوب دفعها له'}
                                         </div>
                                     </button>
 
@@ -348,17 +462,21 @@ export default function AdjustmentsPanel({
                                                 : 'border-[#dce1e6] bg-white hover:bg-[#eef3f7]/50'
                                         )}
                                     >
-                                        <div className="text-xs font-bold text-emerald-700">
-                                            {newAdj.entityType === 'doctor'
-                                                ? 'خصم من حساب الطبيب (دائن -)'
-                                                : newAdj.entityType === 'supplier'
-                                                    ? 'إضافة لمستحقات المورد (دائن +)'
-                                                    : 'إضافة لمستحقات المصمم (دائن +)'}
+                                        <div className={clsx('text-xs font-bold', newAdj.entityType === 'cashbox' ? 'text-rose-700' : 'text-emerald-700')}>
+                                            {newAdj.entityType === 'cashbox'
+                                                ? 'تخفيض رصيد الصندوق (-)'
+                                                : newAdj.entityType === 'doctor'
+                                                    ? 'خصم من حساب الطبيب (دائن -)'
+                                                    : newAdj.entityType === 'supplier'
+                                                        ? 'إضافة لمستحقات المورد (دائن +)'
+                                                        : 'إضافة لمستحقات المصمم (دائن +)'}
                                         </div>
                                         <div className="text-[11px] text-[#42565a] mt-1 leading-relaxed">
-                                            {newAdj.entityType === 'doctor'
-                                                ? 'تقلل المبلغ المستحق عليه للمعمل'
-                                                : 'تزيد المستحقات المطلوب دفعها له'}
+                                            {newAdj.entityType === 'cashbox'
+                                                ? 'تخفض الرصيد الدفتري للصندوق (عجز جرد أو تسوية سالبة)'
+                                                : newAdj.entityType === 'doctor'
+                                                    ? 'تقلل المبلغ المستحق عليه للمعمل'
+                                                    : 'تزيد المستحقات المطلوب دفعها له'}
                                         </div>
                                     </button>
                                 </div>
@@ -410,24 +528,91 @@ export default function AdjustmentsPanel({
                                 className="w-full h-11 rounded-xl bg-[#2a70ab] hover:bg-[#255989] text-white text-sm font-bold flex items-center justify-center gap-2 transition-colors"
                             >
                                 <Save size={16} aria-hidden="true" />
-                                <span>{editingId ? 'حفظ التعديل' : 'حفظ القيد'}</span>
+                                <span>{editingTarget ? 'حفظ التعديل' : 'حفظ القيد'}</span>
                             </button>
                         </form>
                     </section>
 
-                    {/* Live Account Summary */}
+                    {/* Live Account / Cashbox Summary */}
                     <div className="lg:col-span-6">
-                        <AccountInfoPanel
-                            entityId={newAdj.entityId}
-                            entityName={selectedEntityName}
-                            entityCode={selectedEntityCode}
-                            entityType={newAdj.entityType}
-                            transactions={transactions}
-                            orders={orders}
-                            adjustments={adjustments}
-                            doctors={doctors}
-                            designers={designers}
-                        />
+                        {newAdj.entityType === 'cashbox' ? (
+                            <section className="bg-white rounded-2xl border border-[#dce1e6] h-full flex flex-col justify-between overflow-hidden">
+                                <header className="px-5 py-4 border-b border-[#dce1e6] flex items-center gap-3">
+                                    <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#eef3f7] text-[#2a70ab] border border-[#dce1e6]">
+                                        <Wallet size={18} aria-hidden="true" />
+                                    </span>
+                                    <div>
+                                        <h3 className="text-sm font-bold text-[#1f2e3c]">ملخص الصندوق المختار</h3>
+                                        <p className="text-xs text-[#42565a]">معاينة أثر القيد على الرصيد الدفتري قبل الحفظ</p>
+                                    </div>
+                                </header>
+                                {selectedCashboxRow ? (
+                                    <div className="p-5 space-y-4 flex-1">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <div className="text-base font-extrabold text-[#1f2e3c]">{selectedCashboxRow.cashbox.name}</div>
+                                            <div className="flex items-center gap-1.5">
+                                                <span className="rounded-full border border-[#dce1e6] bg-[#eef3f7] px-2.5 py-0.5 text-[11px] font-bold text-[#42565a]">
+                                                    {selectedCashboxRow.cashbox.type === 'cash' ? 'نقدي' : selectedCashboxRow.cashbox.type === 'bank' ? 'حساب بنكي' : selectedCashboxRow.cashbox.type === 'wallet' ? 'محفظة' : 'أخرى'}
+                                                </span>
+                                                {selectedCashboxRow.cashbox.isSaving && (
+                                                    <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">ادخار</span>
+                                                )}
+                                            </div>
+                                        </div>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                            <div className="rounded-xl border border-[#dce1e6] bg-[#f6f9fc] p-4">
+                                                <span className="block text-xs font-semibold text-[#42565a]">الرصيد الدفتري الحالي</span>
+                                                <div className="mt-1 text-xl font-extrabold tabular-nums text-[#1f2e3c]">
+                                                    {selectedCashboxRow.expectedBalance.toLocaleString()} <span className="text-xs font-semibold text-[#42565a]">ج.م</span>
+                                                </div>
+                                            </div>
+                                            <div className={clsx(
+                                                'rounded-xl border p-4',
+                                                previewDelta > 0
+                                                    ? 'border-emerald-200 bg-emerald-50/60'
+                                                    : previewDelta < 0
+                                                        ? 'border-rose-200 bg-rose-50/60'
+                                                        : 'border-[#dce1e6] bg-[#f6f9fc]'
+                                            )}>
+                                                <span className="block text-xs font-semibold text-[#42565a]">الرصيد الدفتري بعد القيد</span>
+                                                <div className={clsx(
+                                                    'mt-1 text-xl font-extrabold tabular-nums',
+                                                    previewDelta > 0 ? 'text-emerald-700' : previewDelta < 0 ? 'text-rose-700' : 'text-[#1f2e3c]'
+                                                )}>
+                                                    {(selectedCashboxRow.expectedBalance + previewDelta).toLocaleString()} <span className="text-xs font-semibold opacity-75">ج.م</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div className="rounded-xl border border-[#dce1e6] bg-white p-3.5 text-xs text-[#42565a] flex flex-wrap items-center justify-between gap-2">
+                                            <span>
+                                                آخر مطابقة: <strong className="text-[#1f2e3c] tabular-nums" dir="ltr">{selectedCashboxRow.lastReconciliation ? formatAppDate(selectedCashboxRow.lastReconciliation.date) : 'لم تُطابق بعد'}</strong>
+                                            </span>
+                                            <span>لا يؤثر على تقرير الأرباح والخسائر</span>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="p-8 flex-1 flex flex-col items-center justify-center text-center text-[#42565a]">
+                                        <span className="grid h-12 w-12 place-items-center rounded-2xl bg-[#eef3f7] border border-[#dce1e6] text-[#2a70ab] mb-3">
+                                            <Wallet size={22} aria-hidden="true" />
+                                        </span>
+                                        <p className="text-sm font-bold text-[#1f2e3c]">اختر صندوقاً</p>
+                                        <p className="text-xs mt-1">سيظهر الرصيد الدفتري الحالي والرصيد المتوقع بعد القيد</p>
+                                    </div>
+                                )}
+                            </section>
+                        ) : (
+                            <AccountInfoPanel
+                                entityId={newAdj.entityId}
+                                entityName={selectedEntityName}
+                                entityCode={selectedEntityCode}
+                                entityType={newAdj.entityType}
+                                transactions={transactions}
+                                orders={orders}
+                                adjustments={adjustments}
+                                doctors={doctors}
+                                designers={designers}
+                            />
+                        )}
                     </div>
                 </div>
             )}
@@ -471,41 +656,61 @@ export default function AdjustmentsPanel({
                         </thead>
                         <tbody className="divide-y divide-[#eef3f7]">
                             {filteredAdjustments.map(adj => (
-                                <tr key={adj.id} className="hover:bg-[#eef3f7]/55 transition-colors">
+                                <tr key={`${adj.sourceKind}-${adj.id}`} className="hover:bg-[#eef3f7]/55 transition-colors">
                                     <td className="p-3.5 text-xs text-[#42565a] tabular-nums whitespace-nowrap" dir="ltr">{formatAppDate(adj.date)}</td>
                                     <td className="p-3.5 font-bold text-[#1f2e3c]">
-                                        {getEntityName(adj.entity_type, adj.entity_id)}
+                                        {getEntityName(adj.entityType, adj.entityId)}
                                         <span className="block text-[11px] text-[#42565a] font-normal">
-                                            {adj.entity_type === 'doctor' ? 'طبيب' : adj.entity_type === 'supplier' ? 'مورد' : 'مصمم'}
-                                            {getEntityCode(adj.entity_type, adj.entity_id) && (
-                                                <span className="ms-1 tabular-nums">({getEntityCode(adj.entity_type, adj.entity_id)})</span>
+                                            {adj.entityType === 'doctor' ? 'طبيب' : adj.entityType === 'supplier' ? 'مورد' : adj.entityType === 'cashbox' ? 'صندوق / خزينة' : 'مصمم'}
+                                            {getEntityCode(adj.entityType, adj.entityId) && (
+                                                <span className="ms-1 tabular-nums">({getEntityCode(adj.entityType, adj.entityId)})</span>
                                             )}
                                         </span>
                                     </td>
                                     <td className="p-3.5 whitespace-nowrap">
-                                        {adj.type === 'charge' ? (
+                                        {adj.entityType === 'cashbox' ? (
+                                            adj.type === 'charge' ? (
+                                                <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-md text-xs font-bold">
+                                                    زيادة رصيد (+)
+                                                </span>
+                                            ) : (
+                                                <span className="bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 rounded-md text-xs font-bold">
+                                                    تخفيض رصيد (-)
+                                                </span>
+                                            )
+                                        ) : adj.type === 'charge' ? (
                                             <span className="bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 rounded-md text-xs font-bold">
-                                                {adj.entity_type === 'doctor' ? 'مدين (+)' : 'مدين (-)'}
+                                                {adj.entityType === 'doctor' ? 'مدين (+)' : 'مدين (-)'}
                                             </span>
                                         ) : (
                                             <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-md text-xs font-bold">
-                                                {adj.entity_type === 'doctor' ? 'دائن (-)' : 'دائن (+)'}
+                                                {adj.entityType === 'doctor' ? 'دائن (-)' : 'دائن (+)'}
                                             </span>
                                         )}
                                     </td>
                                     <td className="p-3.5 text-sm text-[#42565a]">
                                         {adj.reason}
-                                        {adj.lab_month_event_id && (
+                                        {adj.labMonthEventId && (
                                             <span className="ms-1.5 inline-block rounded bg-[#f0f6fb] px-2 py-0.5 text-[11px] font-semibold text-[#2a70ab] border border-[#c9ddf0]">
                                                 تسوية مطالبة معمل
                                             </span>
                                         )}
+                                        {adj.reconciliationId && (
+                                            <span className="ms-1.5 inline-block rounded bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 border border-amber-200">
+                                                تسوية مطابقة
+                                            </span>
+                                        )}
                                     </td>
-                                    <td className={clsx('p-3.5 font-bold tabular-nums whitespace-nowrap', adj.type === 'charge' ? 'text-rose-700' : 'text-emerald-700')}>
+                                    <td className={clsx(
+                                        'p-3.5 font-bold tabular-nums whitespace-nowrap',
+                                        adj.entityType === 'cashbox'
+                                            ? (adj.type === 'charge' ? 'text-emerald-700' : 'text-rose-700')
+                                            : (adj.type === 'charge' ? 'text-rose-700' : 'text-emerald-700')
+                                    )}>
                                         {adj.amount.toLocaleString()}
                                     </td>
                                     <td className="p-3.5 text-center whitespace-nowrap">
-                                        {adj.lab_month_event_id ? (
+                                        {adj.labMonthEventId ? (
                                             <span className="text-xs text-[#42565a]" title="يتم الإلغاء من شاشة مطالبات المعامل">
                                                 من مطالبات المعامل
                                             </span>
@@ -523,7 +728,7 @@ export default function AdjustmentsPanel({
                                                 {user?.role === 'admin' && (
                                                     <button
                                                         type="button"
-                                                        onClick={() => setPendingDeleteId(adj.id)}
+                                                        onClick={() => setPendingDelete({ id: adj.id, sourceKind: adj.sourceKind })}
                                                         className="p-1.5 rounded-lg text-[#42565a] hover:text-rose-700 hover:bg-rose-50 transition-colors"
                                                         title="حذف"
                                                         aria-label="حذف"
@@ -544,17 +749,26 @@ export default function AdjustmentsPanel({
                                 </tr>
                             )}
                         </tbody>
+                        {filteredAdjustments.length > 0 && (
+                            <tfoot className="bg-[#f6f9fc] border-t border-[#dce1e6] text-xs font-extrabold text-[#1f2e3c]">
+                                <tr>
+                                    <td colSpan={4} className="p-3.5">إجمالي المعروض ({filteredAdjustments.length} قيد)</td>
+                                    <td className="p-3.5 tabular-nums whitespace-nowrap">{visibleTotal.toLocaleString()} ج.م</td>
+                                    <td className="p-3.5" />
+                                </tr>
+                            </tfoot>
+                        )}
                     </table>
                 </div>
             </section>
 
             {/* ORCA Delete Confirmation Modal */}
-            {pendingDeleteId && (
+            {pendingDelete && (
                 <div
                     className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1f2e3c]/40"
                     role="dialog"
                     aria-modal="true"
-                    onClick={e => { if (e.target === e.currentTarget) setPendingDeleteId(null); }}
+                    onClick={e => { if (e.target === e.currentTarget) setPendingDelete(null); }}
                 >
                     <div className="bg-white border border-[#dce1e6] rounded-2xl w-full max-w-md overflow-hidden shadow-xl">
                         <div className="px-5 py-4 border-b border-[#dce1e6] flex items-center gap-3">
@@ -563,7 +777,7 @@ export default function AdjustmentsPanel({
                             </span>
                             <div>
                                 <h3 className="text-sm font-bold text-[#1f2e3c]">تأكيد حذف القيد</h3>
-                                <p className="text-xs text-[#42565a]">سيتم تحديث رصيد الحساب تلقائياً</p>
+                                <p className="text-xs text-[#42565a]">سيتم تحديث الرصيد تلقائياً</p>
                             </div>
                         </div>
                         <div className="p-5 text-sm text-[#1f2e3c]">
@@ -572,7 +786,7 @@ export default function AdjustmentsPanel({
                         <div className="px-5 py-3 bg-[#eef3f7]/65 border-t border-[#dce1e6] flex justify-end gap-2">
                             <button
                                 type="button"
-                                onClick={() => setPendingDeleteId(null)}
+                                onClick={() => setPendingDelete(null)}
                                 className="px-4 py-2 rounded-xl border border-[#dce1e6] bg-white hover:bg-[#eef3f7] text-xs font-bold text-[#1f2e3c]"
                             >
                                 إلغاء

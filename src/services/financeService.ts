@@ -82,12 +82,46 @@ export interface CashboxReconciliation {
     createdAt?: string;
 }
 
+export interface CashboxAdjustment {
+    id: string;
+    cashboxId: string;
+    amount: number;
+    type: 'increase' | 'decrease';
+    date: string;
+    reason: string;
+    reconciliationId?: string | null;
+    createdBy?: string | null;
+    createdAt?: string;
+}
+
+export function computeCashboxExpectedBalance(params: {
+    openingBalance: number;
+    income: number;
+    expenses: number;
+    transferIn: number;
+    transferOut: number;
+    adjustmentIncrease?: number;
+    adjustmentDecrease?: number;
+}): number {
+    const raw =
+        params.openingBalance +
+        params.income -
+        params.expenses +
+        params.transferIn -
+        params.transferOut +
+        (params.adjustmentIncrease ?? 0) -
+        (params.adjustmentDecrease ?? 0);
+    return Math.round(raw * 100) / 100;
+}
+
 export interface CashboxSummaryRow {
     cashbox: Cashbox;
     income: number;
     expenses: number;
     transferIn: number;
     transferOut: number;
+    adjustmentIncrease: number;
+    adjustmentDecrease: number;
     expectedBalance: number;
     lastReconciliation?: CashboxReconciliation | null;
     daysSinceLastReconciliation: number | null;
@@ -110,13 +144,14 @@ export interface CashboxSummary {
     allActiveReconciled: boolean;
     hasNeverReconciledActive: boolean;
     transfers: CashboxTransfer[];
+    cashboxAdjustments: CashboxAdjustment[];
 }
 
 export interface CashboxStatementItem {
     id: string;
     date: string;
     createdAt?: string;
-    type: 'opening' | 'income' | 'expense' | 'transfer_in' | 'transfer_out' | 'reconciliation';
+    type: 'opening' | 'income' | 'expense' | 'transfer_in' | 'transfer_out' | 'adjustment_in' | 'adjustment_out' | 'reconciliation';
     title: string;
     description?: string;
     entityName?: string;
@@ -139,6 +174,7 @@ export interface CashboxStatement {
     totalInflow: number;
     totalOutflow: number;
     netTransfers: number;
+    netAdjustments: number;
     currentExpectedBalance: number;
     lastReconciliation: CashboxReconciliation | null;
     items: CashboxStatementItem[];
@@ -555,6 +591,103 @@ export const financeService = {
         } as CashboxReconciliation;
     },
 
+    async getCashboxAdjustments(cashboxId?: string): Promise<CashboxAdjustment[]> {
+        let query = supabase
+            .from('cashbox_adjustments')
+            .select('*')
+            .order('date', { ascending: false })
+            .order('created_at', { ascending: false });
+
+        if (cashboxId) {
+            query = query.eq('cashbox_id', cashboxId);
+        }
+
+        const { data, error } = await query;
+        if (error) throw error;
+        return (data ?? []).map((row: Record<string, unknown>) => ({
+            id: String(row.id),
+            cashboxId: String(row.cashbox_id),
+            amount: Number(row.amount),
+            type: row.type === 'decrease' ? 'decrease' : 'increase',
+            date: String(row.date),
+            reason: String(row.reason ?? ''),
+            reconciliationId: row.reconciliation_id ? String(row.reconciliation_id) : null,
+            createdBy: row.created_by ? String(row.created_by) : null,
+            createdAt: row.created_at ? String(row.created_at) : undefined
+        }));
+    },
+
+    async addCashboxAdjustment(adjustment: Omit<CashboxAdjustment, 'id' | 'createdAt'>): Promise<CashboxAdjustment> {
+        const { data, error } = await supabase
+            .from('cashbox_adjustments')
+            .insert({
+                cashbox_id: adjustment.cashboxId,
+                amount: adjustment.amount,
+                type: adjustment.type,
+                date: adjustment.date,
+                reason: adjustment.reason,
+                reconciliation_id: adjustment.reconciliationId ?? null,
+                created_by: adjustment.createdBy ?? null
+            })
+            .select()
+            .single();
+
+        if (error) throw error;
+        return {
+            id: String(data.id),
+            cashboxId: String(data.cashbox_id),
+            amount: Number(data.amount),
+            type: data.type === 'decrease' ? 'decrease' : 'increase',
+            date: String(data.date),
+            reason: String(data.reason ?? ''),
+            reconciliationId: data.reconciliation_id ? String(data.reconciliation_id) : null,
+            createdBy: data.created_by ? String(data.created_by) : null,
+            createdAt: data.created_at ? String(data.created_at) : undefined
+        };
+    },
+
+    async updateCashboxAdjustment(
+        id: string,
+        updates: Partial<Omit<CashboxAdjustment, 'id' | 'createdAt'>>
+    ): Promise<CashboxAdjustment> {
+        const payload: Record<string, unknown> = {};
+        if (updates.cashboxId !== undefined) payload.cashbox_id = updates.cashboxId;
+        if (updates.amount !== undefined) payload.amount = updates.amount;
+        if (updates.type !== undefined) payload.type = updates.type;
+        if (updates.date !== undefined) payload.date = updates.date;
+        if (updates.reason !== undefined) payload.reason = updates.reason;
+        if (updates.reconciliationId !== undefined) payload.reconciliation_id = updates.reconciliationId;
+
+        const { data, error } = await supabase
+            .from('cashbox_adjustments')
+            .update(payload)
+            .eq('id', id)
+            .select()
+            .single();
+
+        if (error) throw error;
+        return {
+            id: String(data.id),
+            cashboxId: String(data.cashbox_id),
+            amount: Number(data.amount),
+            type: data.type === 'decrease' ? 'decrease' : 'increase',
+            date: String(data.date),
+            reason: String(data.reason ?? ''),
+            reconciliationId: data.reconciliation_id ? String(data.reconciliation_id) : null,
+            createdBy: data.created_by ? String(data.created_by) : null,
+            createdAt: data.created_at ? String(data.created_at) : undefined
+        };
+    },
+
+    async deleteCashboxAdjustment(id: string): Promise<void> {
+        const { error } = await supabase
+            .from('cashbox_adjustments')
+            .delete()
+            .eq('id', id);
+
+        if (error) throw error;
+    },
+
     calculateCashboxFee(cashbox: Cashbox | undefined, amount: number): number {
         if (!cashbox || !cashbox.feeEnabled || amount <= 0) return 0;
         let fee = (amount * cashbox.feePercentage) / 100;
@@ -593,11 +726,12 @@ export const financeService = {
             return all;
         };
 
-        const [cashboxes, transfers, reconciliations, rawTransactions] = await Promise.all([
+        const [cashboxes, transfers, reconciliations, rawTransactions, cashboxAdjustments] = await Promise.all([
             this.getCashboxes(true),
             this.getCashboxTransfers(),
             this.getCashboxReconciliations(),
-            fetchAllTransactions()
+            fetchAllTransactions(),
+            this.getCashboxAdjustments()
         ]);
 
         const transactions = rawTransactions.filter(t => {
@@ -634,7 +768,22 @@ export const financeService = {
                 .filter(t => t.fromCashboxId === cashbox.id)
                 .reduce((sum, t) => sum + t.amount, 0);
 
-            const expectedBalance = cashbox.openingBalance + income - expenses + transferIn - transferOut;
+            const adjustmentIncrease = cashboxAdjustments
+                .filter(a => a.cashboxId === cashbox.id && a.type === 'increase')
+                .reduce((sum, a) => sum + a.amount, 0);
+            const adjustmentDecrease = cashboxAdjustments
+                .filter(a => a.cashboxId === cashbox.id && a.type === 'decrease')
+                .reduce((sum, a) => sum + a.amount, 0);
+
+            const expectedBalance = computeCashboxExpectedBalance({
+                openingBalance: cashbox.openingBalance,
+                income,
+                expenses,
+                transferIn,
+                transferOut,
+                adjustmentIncrease,
+                adjustmentDecrease
+            });
             totalExpected += expectedBalance;
             openingBalancesTotal += cashbox.openingBalance;
 
@@ -660,6 +809,8 @@ export const financeService = {
                 expenses,
                 transferIn,
                 transferOut,
+                adjustmentIncrease,
+                adjustmentDecrease,
                 expectedBalance,
                 lastReconciliation: lastRec,
                 daysSinceLastReconciliation: daysSinceReconciliation,
@@ -729,7 +880,8 @@ export const financeService = {
             oldestReconciliationDate,
             allActiveReconciled,
             hasNeverReconciledActive,
-            transfers
+            transfers,
+            cashboxAdjustments
         };
     },
 
@@ -797,7 +949,7 @@ export const financeService = {
             return all;
         };
 
-        const [txList, transfersRes, recsRes, allCashboxesRes, docsRes, suppsRes, usersRes] = await Promise.all([
+        const [txList, transfersRes, recsRes, adjRes, allCashboxesRes, docsRes, suppsRes, usersRes] = await Promise.all([
             fetchCashboxTransactions(),
             supabase
                 .from('cashbox_transfers')
@@ -811,6 +963,12 @@ export const financeService = {
                 .eq('cashbox_id', cashboxId)
                 .order('date', { ascending: true })
                 .order('created_at', { ascending: true }),
+            supabase
+                .from('cashbox_adjustments')
+                .select('*')
+                .eq('cashbox_id', cashboxId)
+                .order('date', { ascending: true })
+                .order('created_at', { ascending: true }),
             supabase.from('cashboxes').select('id, name'),
             supabase.from('doctors').select('id, name'),
             supabase.from('suppliers').select('id, name'),
@@ -819,6 +977,7 @@ export const financeService = {
 
         if (transfersRes.error) throw transfersRes.error;
         if (recsRes.error) throw recsRes.error;
+        if (adjRes.error) throw adjRes.error;
 
         const cashboxNames = new Map<string, string>((allCashboxesRes.data ?? []).map(c => [c.id, c.name]));
         const doctorNames = new Map<string, string>((docsRes.data ?? []).map(d => [d.id, d.name]));
@@ -837,7 +996,7 @@ export const financeService = {
             id: string;
             date: string;
             createdAt?: string;
-            type: 'opening' | 'income' | 'expense' | 'transfer_in' | 'transfer_out' | 'reconciliation';
+            type: 'opening' | 'income' | 'expense' | 'transfer_in' | 'transfer_out' | 'adjustment_in' | 'adjustment_out' | 'reconciliation';
             title: string;
             description?: string;
             entityName?: string;
@@ -920,6 +1079,30 @@ export const financeService = {
             });
         });
 
+        // 4. Cashbox adjustments
+        type AdjRow = {
+            id: string;
+            type: string;
+            amount: number;
+            date: string;
+            reason: string;
+            created_at: string;
+        };
+        ((adjRes.data ?? []) as AdjRow[]).forEach(adj => {
+            const isIncrease = adj.type !== 'decrease';
+            const amt = Number(adj.amount || 0);
+            rawList.push({
+                id: `adj-${adj.id}`,
+                date: adj.date,
+                createdAt: adj.created_at,
+                type: isIncrease ? 'adjustment_in' : 'adjustment_out',
+                title: isIncrease ? 'قيد تسوية صندوق (زيادة)' : 'قيد تسوية صندوق (عجز)',
+                description: adj.reason || 'تسوية رصيد صندوق',
+                inAmount: isIncrease ? amt : 0,
+                outAmount: isIncrease ? 0 : amt
+            });
+        });
+
         // Sort chronologically: opening balance first, then date, then createdAt
         rawList.sort((a, b) => {
             if (a.type === 'opening') return -1;
@@ -934,6 +1117,7 @@ export const financeService = {
         let totalInflow = 0;
         let totalOutflow = 0;
         let netTransfers = 0;
+        let netAdjustments = 0;
 
         const items: CashboxStatementItem[] = rawList.map(item => {
             if (item.type === 'opening') {
@@ -950,6 +1134,12 @@ export const financeService = {
             } else if (item.type === 'transfer_out') {
                 runningBalance -= item.outAmount;
                 netTransfers -= item.outAmount;
+            } else if (item.type === 'adjustment_in') {
+                runningBalance += item.inAmount;
+                netAdjustments += item.inAmount;
+            } else if (item.type === 'adjustment_out') {
+                runningBalance -= item.outAmount;
+                netAdjustments -= item.outAmount;
             }
             return {
                 ...item,
@@ -988,6 +1178,7 @@ export const financeService = {
             totalInflow,
             totalOutflow,
             netTransfers,
+            netAdjustments: Math.round(netAdjustments * 100) / 100,
             currentExpectedBalance: Math.round(runningBalance * 100) / 100,
             lastReconciliation: latestRec,
             items
@@ -1022,7 +1213,17 @@ export const financeService = {
             .select();
 
         if (error) throw error;
-        return data;
+        return (data ?? []).map((row: Record<string, unknown>) => ({
+            id: String(row.id),
+            cashboxId: String(row.cashbox_id),
+            expectedBalance: Number(row.expected_balance),
+            actualBalance: Number(row.actual_balance),
+            difference: Number(row.difference),
+            date: String(row.date),
+            notes: row.notes ? String(row.notes) : null,
+            createdBy: row.created_by ? String(row.created_by) : null,
+            createdAt: row.created_at ? String(row.created_at) : undefined
+        })) as CashboxReconciliation[];
     },
 
     async getCashboxReconciliationHistory(cashboxId?: string) {

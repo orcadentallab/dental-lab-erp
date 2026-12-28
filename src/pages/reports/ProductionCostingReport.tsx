@@ -27,11 +27,13 @@ import { useToast } from '../../context/ToastContext';
 import DateField from '../../components/ui/DateField';
 import DateRangeField from '../../components/ui/DateRangeField';
 
-const physicalQcPhaseLabels = {
+const physicalQcPhaseLabels: Record<PhysicalQcCaseRound['phase'], string> = {
   trial: 'البروفة',
   final: 'النهائي',
   unclassified: 'مرحلة غير محددة',
-} as const;
+};
+
+const PHYSICAL_QC_PHASES: readonly PhysicalQcCaseRound['phase'][] = ['trial', 'final', 'unclassified'];
 
 export const ProductionCostingReport: React.FC = () => {
   const { success: toastSuccess, error: toastError } = useToast();
@@ -528,7 +530,7 @@ export const ProductionCostingReport: React.FC = () => {
             )}
             {physicalQcRounds !== null && (
               <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {(Object.keys(physicalQcPhaseLabels) as PhysicalQcCaseRound['phase'][]).map(phase => {
+                {PHYSICAL_QC_PHASES.map(phase => {
                   const row = physicalQcRounds.find(item => item.phase === phase);
                   if (!row || (phase === 'unclassified' && !row.inspected_rounds && !row.bypassed_rounds)) return null;
                   return (

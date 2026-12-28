@@ -1,5 +1,4 @@
-﻿/* eslint-disable @typescript-eslint/consistent-type-assertions */
-import { LEGACY_EXTERNAL_REGISTRATION_ENABLED } from '../constants/externalRegistration';
+﻿import { LEGACY_EXTERNAL_REGISTRATION_ENABLED } from '../constants/externalRegistration';
 import { useState, useEffect, useMemo, type FormEvent } from 'react';
 import { Banknote, Users, Truck, Megaphone, Coffee, Package, Trash2, Edit2, Car, Landmark, Building2, Wrench, Receipt, ChevronDown, Search, Plus, X, Pencil, ClipboardList, FileSpreadsheet, FolderKanban, FlaskConical, CreditCard } from 'lucide-react';
 import { EntitySearchSelect } from '../components/finance/EntitySearchSelect';
