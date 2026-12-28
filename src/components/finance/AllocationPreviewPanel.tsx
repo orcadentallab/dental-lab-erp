@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import clsx from 'clsx';
 import { db, type AllocationPreviewResult, type Doctor, type Supplier } from '../../services/db';
 import DateField from '../ui/DateField';
+import { formatAppDate } from '../../utils/dateFormat';
 
 type EntityType = 'doctor' | 'external_lab';
 
@@ -12,10 +13,7 @@ interface AllocationPreviewPanelProps {
 
 const formatMoney = (value: number) => `${value.toLocaleString()} ج.م`;
 
-const formatDate = (date?: string | null) => {
-    if (!date) return '-';
-    return new Date(date).toLocaleDateString('en-GB');
-};
+const formatDate = (date?: string | null) => formatAppDate(date, { fallback: '-' });
 
 const triggerTypeLabels: Record<string, string> = {
     doctor_delivered: 'تسليم نهائي للطبيب',

@@ -1,5 +1,6 @@
 import { ArrowDownLeft, ArrowUpRight, History, Wallet } from 'lucide-react';
 import clsx from 'clsx';
+import { formatAppDate } from '../../utils/dateFormat';
 import type { Transaction, Order, Doctor, User } from '../../services/db';
 import type { Adjustment } from '../../services/financeService';
 import { getDoctorReceivableAmount, isDoctorStatementIncluded } from '../../constants/orderLifecycle';
@@ -178,7 +179,7 @@ export function AccountInfoPanel({
                         <h3 className="font-bold text-base text-[#1f2e3c] mt-0.5">{entityName}</h3>
                     </div>
                     <div className="flex items-center gap-1.5">
-                        {entityCode && (
+                        {entityType === 'doctor' && entityCode && (
                             <span className="text-xs font-bold tabular-nums text-[#42565a] bg-[#eef3f7] px-2.5 py-1 rounded-full border border-[#dce1e6]">
                                 {entityCode}
                             </span>
@@ -244,7 +245,7 @@ export function AccountInfoPanel({
                             <div key={tx.id} className="flex items-center justify-between text-xs p-2 hover:bg-[#eef3f7]/60 rounded-lg transition-colors">
                                 <div className="flex flex-col min-w-0">
                                     <span className="font-semibold text-[#1f2e3c] truncate">{tx.description}</span>
-                                    <span className="text-[11px] text-[#42565a] tabular-nums">{new Date(tx.date).toLocaleDateString()}</span>
+                                    <span className="text-[11px] text-[#42565a] tabular-nums" dir="ltr">{formatAppDate(tx.date)}</span>
                                 </div>
                                 <span className={clsx("font-bold tabular-nums shrink-0 ms-2", tx.type === 'income' ? "text-emerald-700" : "text-rose-700")}>
                                     {tx.type === 'income' ? '+' : '-'}{tx.amount.toLocaleString()}

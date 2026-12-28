@@ -1,6 +1,7 @@
 ﻿import {useEffect,useState} from 'react';
 import {FileText,History,Save,ChevronDown,LoaderCircle} from 'lucide-react';
 import {supabase} from '../../lib/supabase';
+import {formatAppDate} from '../../utils/dateFormat';
 
 type Instruction={id?:string;version?:number;version_no?:number;paragraph:string;created_at?:string};
 const card='rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900';
@@ -29,6 +30,6 @@ export default function SupplierDesignInstructions({supplierId}:{supplierId:stri
    {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
    <div className="flex flex-wrap items-center justify-between gap-3"><span className="text-xs text-slate-500">{!ready?'جاري تحميل التعليمات…':saved?'تم حفظ التعليمات':rows.length?`النسخة الحالية ${rows[0].version_no}`:'لم تُسجل تعليمات بعد'}</span><button type="button" className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-[#2a70ab] px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-[#2a70ab] focus-visible:ring-2 focus-visible:ring-[#2a70ab] focus-visible:ring-offset-2 disabled:cursor-default disabled:opacity-50" disabled={!ready||busy||!changed||!paragraph.trim()} onClick={()=>void save()}>{busy?<LoaderCircle size={16} className="animate-spin motion-reduce:animate-none"/>:<Save size={16}/>}حفظ التعليمات</button></div>
   </div>
-  {rows.length>0&&<details className="border-t border-slate-100 px-4 py-3 dark:border-slate-800"><summary className="flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium text-slate-600 dark:text-slate-300"><History size={16}/>سجل التعليمات ({rows.length})<ChevronDown size={15} className="ms-auto"/></summary><div className="mt-2 space-y-3">{rows.map(r=><article key={r.id} className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800"><div className="mb-2 flex justify-between gap-2 text-xs text-slate-500"><strong>نسخة {r.version_no}</strong>{r.created_at&&<time>{new Date(r.created_at).toLocaleDateString('ar-EG')}</time>}</div><p className="whitespace-pre-wrap break-words text-sm leading-7 text-slate-700 dark:text-slate-200">{r.paragraph}</p></article>)}</div></details>}
+  {rows.length>0&&<details className="border-t border-slate-100 px-4 py-3 dark:border-slate-800"><summary className="flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium text-slate-600 dark:text-slate-300"><History size={16}/>سجل التعليمات ({rows.length})<ChevronDown size={15} className="ms-auto"/></summary><div className="mt-2 space-y-3">{rows.map(r=><article key={r.id} className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800"><div className="mb-2 flex justify-between gap-2 text-xs text-slate-500"><strong>نسخة {r.version_no}</strong>{r.created_at&&<time dir="ltr">{formatAppDate(r.created_at)}</time>}</div><p className="whitespace-pre-wrap break-words text-sm leading-7 text-slate-700 dark:text-slate-200">{r.paragraph}</p></article>)}</div></details>}
  </section>;
 }

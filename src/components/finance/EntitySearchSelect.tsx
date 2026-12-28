@@ -13,6 +13,7 @@ interface EntitySearchSelectProps {
     value: string;
     onChange: (id: string) => void;
     placeholder?: string;
+    searchPlaceholder?: string;
     emptyLabel?: string;
     ariaLabel?: string;
     required?: boolean;
@@ -23,6 +24,7 @@ export function EntitySearchSelect({
     value,
     onChange,
     placeholder = 'اختر من القائمة...',
+    searchPlaceholder,
     emptyLabel = 'لا توجد نتائج مطابقة',
     ariaLabel,
     required = false,
@@ -30,6 +32,8 @@ export function EntitySearchSelect({
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
     const containerRef = useRef<HTMLDivElement>(null);
+
+    const hasCodes = useMemo(() => items.some(item => Boolean(item.code)), [items]);
 
     const selected = useMemo(
         () => items.find(item => item.id === value) || null,
@@ -111,7 +115,7 @@ export function EntitySearchSelect({
                                 autoFocus
                                 value={query}
                                 onChange={e => setQuery(e.target.value)}
-                                placeholder="ابحث بالاسم أو الكود..."
+                                placeholder={searchPlaceholder ?? (hasCodes ? 'ابحث بالاسم أو الكود...' : 'ابحث بالاسم...')}
                                 className="h-9 w-full rounded-lg border border-[#dce1e6] bg-[#eef3f7]/60 pr-8 pl-2.5 text-xs text-[#1f2e3c] placeholder:text-[#42565a]/60 focus:bg-white focus:border-[#2a70ab] focus:outline-none"
                             />
                         </div>

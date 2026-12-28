@@ -8,6 +8,7 @@
  * turnaround and opens the next stage on its own.
  */
 import { useState, useEffect, useCallback } from 'react';
+import { formatAppDate } from '../../utils/dateFormat';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
 import { refreshNavBadges } from '../../hooks/useNavBadges';
@@ -386,7 +387,7 @@ export default function ExternalWorkOrders() {
                                     <div className="text-xs text-slate-400">
                                         د. {wo.doctorName} · {wo.units} وحدة
                                         {isAdmin && wo.agreedCost != null && ` · ${wo.agreedCost} ج.م`}
-                                        {wo.returnedAt && ` · استلمت في ${new Date(wo.returnedAt).toLocaleDateString('ar-EG')}`}
+                                        {wo.returnedAt && ` · استلمت في ${formatAppDate(wo.returnedAt)}`}
                                     </div>
                                 </div>
                                 {isAdmin && wo.canEditMixedPrice && <button type="button" onClick={() => void editPilotPrice(wo)} className="rounded-xl border px-3 py-2 text-sm font-semibold">عرض أو تعديل السعر</button>}

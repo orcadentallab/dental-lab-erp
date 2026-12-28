@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { formatAppDate } from '../../utils/dateFormat';
 import {
   DollarSign,
   Award,
@@ -799,7 +800,7 @@ export const ProductionCostingReport: React.FC = () => {
                         <td className="p-3 font-mono">{run.total_overhead.toLocaleString()} ج.م</td>
                         <td className="p-3 font-mono">{run.total_units.toLocaleString()}</td>
                         <td className="p-3 font-mono font-bold text-emerald-600">{run.rate_per_unit} ج.م / وحدة</td>
-                        <td className="p-3 text-slate-400">{new Date(run.frozen_at).toLocaleDateString('ar-EG')}</td>
+                        <td className="p-3 text-slate-400" dir="ltr">{formatAppDate(run.frozen_at)}</td>
                         <td className="p-3 text-slate-500">{run.notes || '—'}</td>
                       </tr>
                     ))

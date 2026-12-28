@@ -9,6 +9,7 @@ import { Calculator, ArrowRightLeft, Save, Search, Pencil, Trash2, X, Plus } fro
 import clsx from 'clsx';
 import { isDesignerUser } from '../../lib/userRoles';
 import { EntitySearchSelect, type EntitySearchItem } from './EntitySearchSelect';
+import { formatAppDate } from '../../utils/dateFormat';
 import { AccountInfoPanel } from './AccountInfoPanel';
 import { DateFilter, filterEntries, type FilterType } from './FinanceFilters';
 
@@ -99,9 +100,9 @@ export default function AdjustmentsPanel({
                 .map(d => ({ id: d.id, name: d.name, code: d.doctorCode }));
         }
         if (newAdj.entityType === 'supplier') {
-            return suppliers.map(s => ({ id: s.id, name: s.name, code: s.supplierCode }));
+            return suppliers.map(s => ({ id: s.id, name: s.name }));
         }
-        return designers.map(d => ({ id: d.id, name: d.name, code: d.username }));
+        return designers.map(d => ({ id: d.id, name: d.name }));
     }, [newAdj.entityType, doctors, suppliers, designers]);
 
     const getEntityName = (type: string, id: string) => {
@@ -113,8 +114,6 @@ export default function AdjustmentsPanel({
 
     const getEntityCode = (type: string, id: string) => {
         if (type === 'doctor') return doctors.find(d => d.id === id)?.doctorCode || '';
-        if (type === 'supplier') return suppliers.find(s => s.id === id)?.supplierCode || '';
-        if (type === 'designer') return designers.find(d => d.id === id)?.username || '';
         return '';
     };
 
@@ -300,7 +299,7 @@ export default function AdjustmentsPanel({
 
                             <div>
                                 <label className="block text-xs font-semibold text-[#42565a] mb-1.5">
-                                    {newAdj.entityType === 'doctor' ? 'الطبيب (بحث بالاسم أو الكود)' : newAdj.entityType === 'supplier' ? 'المورد (بحث بالاسم أو الكود)' : 'المصمم (بحث بالاسم أو الكود)'}
+                                    {newAdj.entityType === 'doctor' ? 'الطبيب (بحث بالاسم أو الكود)' : newAdj.entityType === 'supplier' ? 'المورد' : 'المصمم'}
                                 </label>
                                 <EntitySearchSelect
                                     items={entityItems}
@@ -469,7 +468,7 @@ export default function AdjustmentsPanel({
                         <tbody className="divide-y divide-[#eef3f7]">
                             {filteredAdjustments.map(adj => (
                                 <tr key={adj.id} className="hover:bg-[#eef3f7]/55 transition-colors">
-                                    <td className="p-3.5 text-xs text-[#42565a] tabular-nums whitespace-nowrap">{adj.date}</td>
+                                    <td className="p-3.5 text-xs text-[#42565a] tabular-nums whitespace-nowrap" dir="ltr">{formatAppDate(adj.date)}</td>
                                     <td className="p-3.5 font-bold text-[#1f2e3c]">
                                         {getEntityName(adj.entity_type, adj.entity_id)}
                                         <span className="block text-[11px] text-[#42565a] font-normal">

@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { financeService, type CashboxSummaryRow, type CashboxType, type Cashbox, type CashboxReconciliation } from '../../services/financeService';
 import DateField from '../ui/DateField';
+import { formatAppDate } from '../../utils/dateFormat';
 import CashboxStatementModal from './CashboxStatementModal';
 import MultiCashboxReconciliationModal from './MultiCashboxReconciliationModal';
 
@@ -683,7 +684,7 @@ export default function CashboxPanel() {
                                 const diff = rec.difference;
                                 return (
                                     <tr key={rec.id} className="hover:bg-slate-50/60 transition-colors">
-                                        <td className="p-3 font-mono text-slate-600">{rec.date}</td>
+                                        <td className="p-3 font-mono text-slate-600" dir="ltr">{formatAppDate(rec.date)}</td>
                                         <td className="p-3">
                                             <div className="font-bold text-slate-900">{box?.name || 'صندوق محذوف'}</div>
                                             {box && <CashboxBadge type={box.type} />}
@@ -749,7 +750,7 @@ export default function CashboxPanel() {
                         <tbody className="divide-y divide-slate-50">
                             {transfers.slice(0, 10).map(transfer => (
                                 <tr key={transfer.id}>
-                                    <td className="p-3 text-slate-500">{transfer.date}</td>
+                                    <td className="p-3 text-slate-500" dir="ltr">{formatAppDate(transfer.date)}</td>
                                     <td className="p-3 font-bold">{rows.find(r => r.cashbox.id === transfer.fromCashboxId)?.cashbox.name || 'غير معروف'}</td>
                                     <td className="p-3 font-bold">{rows.find(r => r.cashbox.id === transfer.toCashboxId)?.cashbox.name || 'غير معروف'}</td>
                                     <td className="p-3 font-black text-blue-700">{formatCurrency(transfer.amount)}</td>

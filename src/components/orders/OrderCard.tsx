@@ -2,6 +2,7 @@
 import { memo, useState, useEffect, useRef } from 'react';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { useToast } from '../../context/ToastContext';
+import { formatAppDate } from '../../utils/dateFormat';
 import {
     Check, MessageCircle, Clock, Link as LinkIcon, AlertTriangle,
     User, UserCheck, PenTool, Calendar, Settings, Building2, StickyNote, Image as ImageIcon,
@@ -581,7 +582,7 @@ function OrderCard({
                                 >
                                     <Calendar size={11} className="text-surface-400" />
                                     <span className="text-surface-400 font-bold">استلام</span>
-                                    <span className="font-black text-surface-600">{order.createdAt ? order.createdAt.split('T')[0] : '-'}</span>
+                                    <span className="font-black text-surface-600" dir="ltr">{formatAppDate(order.createdAt, { fallback: '-' })}</span>
                                 </span>
                                 <span className="h-3 w-px bg-surface-200 dark:bg-surface-700/50" />
                                 <span

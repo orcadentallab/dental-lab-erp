@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import DateRangeField from '../components/ui/DateRangeField';
+import { formatAppDateTime } from '../utils/dateFormat';
 import {
     approveFinancialSnapshot,
     buildFinancialSnapshotPayload,
@@ -586,11 +587,8 @@ export default function FinancialReview() {
                                 <tbody className="divide-y divide-gray-100">
                                     {filteredFlags.map(flag => (
                                         <tr key={flag.id} className={flag.status === 'open' ? 'bg-rose-50/20' : ''}>
-                                            <td className="px-4 py-3 whitespace-nowrap text-xs text-gray-500">
-                                                {new Date(flag.createdAt).toLocaleString('ar-EG', {
-                                                    dateStyle: 'short',
-                                                    timeStyle: 'short',
-                                                })}
+                                            <td className="px-4 py-3 whitespace-nowrap text-xs text-gray-500" dir="ltr">
+                                                {formatAppDateTime(flag.createdAt)}
                                             </td>
                                             <td className="px-4 py-3 font-mono text-xs font-bold text-gray-800">
                                                 {flag.flagType}

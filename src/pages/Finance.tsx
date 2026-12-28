@@ -3,6 +3,7 @@ import { LEGACY_EXTERNAL_REGISTRATION_ENABLED } from '../constants/externalRegis
 import { useState, useEffect, useMemo, type FormEvent } from 'react';
 import { Banknote, Users, Truck, Megaphone, Coffee, Package, Trash2, Edit2, Car, Landmark, Building2, Wrench, Receipt, ChevronDown, Search, Plus, X, Pencil, ClipboardList, FileSpreadsheet, FolderKanban, FlaskConical, CreditCard } from 'lucide-react';
 import { EntitySearchSelect } from '../components/finance/EntitySearchSelect';
+import { formatAppDate } from '../utils/dateFormat';
 import { db, type Transaction, type Doctor, type Supplier, type User, type Order } from '../services/db';
 import { isLedgerTransaction } from '../utils/transactions';
 import clsx from 'clsx';
@@ -290,7 +291,6 @@ export default function Finance() {
             const sup = suppliers.find(s => s.id === t.entityId);
             return (
                 (sup?.name || '').toLowerCase().includes(q) ||
-                (sup?.supplierCode || '').toLowerCase().includes(q) ||
                 (t.description || '').toLowerCase().includes(q) ||
                 (cashboxes.find(c => c.id === t.cashboxId)?.name || '').toLowerCase().includes(q)
             );
@@ -304,7 +304,6 @@ export default function Finance() {
             const des = designers.find(d => d.id === t.entityId);
             return (
                 (des?.name || '').toLowerCase().includes(q) ||
-                (des?.username || '').toLowerCase().includes(q) ||
                 (t.description || '').toLowerCase().includes(q) ||
                 (cashboxes.find(c => c.id === t.cashboxId)?.name || '').toLowerCase().includes(q)
             );
@@ -661,11 +660,11 @@ export default function Finance() {
         [doctors]
     );
     const supplierItems = useMemo(
-        () => suppliers.map(s => ({ id: s.id, name: s.name, code: s.supplierCode })),
+        () => suppliers.map(s => ({ id: s.id, name: s.name })),
         [suppliers]
     );
     const designerItems = useMemo(
-        () => designers.map(d => ({ id: d.id, name: d.name, code: d.username })),
+        () => designers.map(d => ({ id: d.id, name: d.name })),
         [designers]
     );
 
@@ -912,7 +911,7 @@ export default function Finance() {
                                             )}
                                             {(activeTab === 'expenses' ? visibleExpenses : visibleIncome).map(t => (
                                                 <tr key={t.id} className="hover:bg-[#eef3f7]/55 transition-colors">
-                                                    <td className="p-3.5 text-xs text-[#42565a] tabular-nums whitespace-nowrap">{new Date(t.date).toLocaleDateString()}</td>
+                                                    <td className="p-3.5 text-xs text-[#42565a] tabular-nums whitespace-nowrap" dir="ltr">{formatAppDate(t.date)}</td>
                                                     {activeTab === 'expenses' && (
                                                         <td className="p-3.5 font-bold text-[#1f2e3c] whitespace-nowrap">{t.category}</td>
                                                     )}
@@ -1000,7 +999,9 @@ export default function Finance() {
                                                             ? 'تسجيل سداد لمورد'
                                                             : 'تسجيل سداد لمصمم'}
                                             </h3>
-                                            <p className="text-xs text-[#42565a]">ابحث بالاسم أو الكود واختر الحساب</p>
+                                            <p className="text-xs text-[#42565a]">
+                                                {activeTab === 'doctors' ? 'ابحث بالاسم أو الكود واختر الطبيب' : activeTab === 'suppliers' ? 'ابحث بالاسم واختر المورد' : 'ابحث بالاسم واختر المصمم'}
+                                            </p>
                                         </div>
                                     </div>
                                     {editingTransaction && (
@@ -1024,7 +1025,7 @@ export default function Finance() {
                                 >
                                     <div>
                                         <label className="block text-xs font-semibold text-[#42565a] mb-1.5">
-                                            {activeTab === 'doctors' ? 'الطبيب (بحث بالاسم أو الكود)' : activeTab === 'suppliers' ? 'المورد / المعمل الخارجي (بحث بالاسم أو الكود)' : 'المصمم (بحث بالاسم أو الكود)'}
+                                            {activeTab === 'doctors' ? 'الطبيب (بحث بالاسم أو الكود)' : activeTab === 'suppliers' ? 'المورد / المعمل الخارجي' : 'المصمم'}
                                         </label>
                                         <EntitySearchSelect
                                             items={activeTab === 'doctors' ? doctorItems : activeTab === 'suppliers' ? supplierItems : designerItems}
@@ -1127,9 +1128,7 @@ export default function Finance() {
                                     entityCode={
                                         activeTab === 'doctors'
                                             ? selectedDoctorObj?.doctorCode
-                                            : activeTab === 'suppliers'
-                                                ? selectedSupplierObj?.supplierCode
-                                                : selectedDesignerObj?.username
+                                            : undefined
                                     }
                                     entityType={activeTab === 'doctors' ? 'doctor' : activeTab === 'suppliers' ? 'supplier' : 'designer'}
                                     transactions={transactions}
@@ -1155,7 +1154,7 @@ export default function Finance() {
                                         type="search"
                                         value={tableSearch}
                                         onChange={e => setTableSearch(e.target.value)}
-                                        placeholder="بحث بالاسم أو الكود أو البيان..."
+                                        placeholder={activeTab === 'doctors' ? 'بحث بالاسم أو الكود أو البيان...' : 'بحث بالاسم أو البيان...'}
                                         className="h-9 w-52 sm:w-60 rounded-lg border border-[#dce1e6] bg-[#eef3f7]/55 pr-8 pl-2.5 text-xs text-[#1f2e3c] placeholder:text-[#42565a]/60 focus:bg-white focus:border-[#2a70ab] focus:outline-none"
                                     />
                                 </div>

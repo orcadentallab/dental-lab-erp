@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/consistent-type-assertions, @typescript-eslint/no-explicit-any */
 import { useState, useMemo, useEffect } from 'react';
 import DateRangeField from '../ui/DateRangeField';
+import { formatAppDate } from '../../utils/dateFormat';
 import {
     FileText,
     Download,
@@ -1148,7 +1149,7 @@ export default function StatementTab({
                                                                                         const statusBadge = getStatusBadgeStyle(item.status, item.issueState);
                                                                                         return (
                                                                                             <tr key={item.id} className="hover:bg-teal-50/20">
-                                                                                                <td className="px-3 py-2.5 text-gray-500">{new Date(item.date).toLocaleDateString('ar-EG')}</td>
+                                                                                                <td className="px-3 py-2.5 text-gray-500" dir="ltr">{formatAppDate(item.date)}</td>
                                                                                                 <td className="px-3 py-2.5 font-bold text-gray-700">#{item.caseId}</td>
                                                                                                 <td className="px-3 py-2.5 font-bold text-slate-800">
                                                                                                     <span className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded text-xs border border-slate-200">{item.serviceType}</span>
@@ -1477,10 +1478,10 @@ export default function StatementTab({
                                                                                 {cat.items.map((item: any) => (
                                                                                     <tr key={item.id} className="hover:bg-rose-50/20">
                                                                                         <td className="px-3 py-2.5 text-gray-500 whitespace-nowrap">
-                                                                                            <span className="block">{new Date(item.date).toLocaleDateString('ar-EG')}</span>
+                                                                                            <span className="block" dir="ltr">{formatAppDate(item.date)}</span>
                                                                                             {item.transactionDate && item.transactionDate !== item.date && (
                                                                                                 <span className="block text-[10px] text-gray-400 mt-0.5">
-                                                                                                    تاريخ الدفع: {new Date(item.transactionDate).toLocaleDateString('ar-EG')}
+                                                                                                    تاريخ الدفع: <span dir="ltr">{formatAppDate(item.transactionDate)}</span>
                                                                                                 </span>
                                                                                             )}
                                                                                         </td>

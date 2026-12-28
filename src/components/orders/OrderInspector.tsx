@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { db, type Doctor, type Order, type OrderEvent, type OrderHistoryEntry, type OrderIssue, type Supplier, type User } from '../../services/db';
 import { ensureAbsoluteUrl } from '../../lib/urlUtils';
+import { formatAppDate, formatAppDateTime } from '../../utils/dateFormat';
 import { getEffectiveIssueState, getEffectiveOrderDisplayStatus, getEffectiveProductionStatus } from '../../constants/orderLifecycle';
 import { ISSUE_STATE_LABELS_AR, PRODUCTION_STATUSES, PRODUCTION_STATUS_LABELS_AR } from '../../constants/workflow';
 import { ORDER_EDIT_REASON_LABELS_AR } from '../../constants/orderEditReasons';
@@ -170,22 +171,14 @@ function formatLogValue(val?: string | null): string {
 }
 
 function formatDateTime(iso?: string | null): string {
-    if (!iso) return '—';
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return iso.slice(0, 16);
-    const datePart = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
-    const timePart = d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
-    return `${datePart} · ${timePart}`;
+    return formatAppDateTime(iso);
 }
 
 type DesktopTab = 'details' | 'comments' | 'chat' | 'history';
 type MobileTab = 'summary' | 'comms' | 'history';
 
 function formatShortDate(iso?: string | null): string {
-    if (!iso) return '—';
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
-    return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+    return formatAppDate(iso);
 }
 
 export function OrderInspector({

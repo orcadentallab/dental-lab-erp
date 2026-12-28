@@ -3,6 +3,7 @@ import { RefreshCw, Search } from 'lucide-react';
 import clsx from 'clsx';
 import { db, type HistoricalObligationPreviewRow, type HistoricalObligationsPreviewParams } from '../../services/db';
 import DateRangeField from '../ui/DateRangeField';
+import { formatAppDate } from '../../utils/dateFormat';
 
 const DEFAULT_PAGE_SIZE = 50;
 
@@ -55,10 +56,7 @@ const isRowTypeParam = (val: string): val is NonNullable<HistoricalObligationsPr
 
 const formatMoney = (value: number) => `${value.toLocaleString()} ج.م`;
 
-const formatDate = (date?: string | null) => {
-    if (!date) return '-';
-    return new Date(date).toLocaleDateString('en-GB');
-};
+const formatDate = (date?: string | null) => formatAppDate(date, { fallback: '-' });
 
 const reasonBadgeClass = (row: HistoricalObligationPreviewRow) => {
     if (row.rowType === 'missing_data_warning') return 'bg-amber-50 text-amber-700';

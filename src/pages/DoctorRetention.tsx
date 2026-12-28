@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import DateField from '../components/ui/DateField';
+import { formatAppDate } from '../utils/dateFormat';
 
 // SWR Cache to prevent reload spinners on tab/page switch
 let cachedActivityData: DoctorActivityRow[] | null = null;
@@ -503,8 +504,8 @@ export default function DoctorRetention() {
                               <td className="p-4 text-xs">
                                 {row.firstOrderDate ? (
                                   <>
-                                    <div className="text-gray-400" title="تاريخ أول أوردر">أول: {new Date(row.firstOrderDate).toLocaleDateString('en-US')}</div>
-                                    <div className="text-gray-700 font-medium mt-0.5" title="تاريخ آخر أوردر">آخر: {new Date(row.lastOrderDate!).toLocaleDateString('en-US')}</div>
+                                    <div className="text-gray-400" title="تاريخ أول أوردر">أول: <span dir="ltr">{formatAppDate(row.firstOrderDate)}</span></div>
+                                    <div className="text-gray-700 font-medium mt-0.5" title="تاريخ آخر أوردر">آخر: <span dir="ltr">{formatAppDate(row.lastOrderDate)}</span></div>
                                     <div className="text-red-500 font-bold mt-1">توقف: {row.daysSinceLastOrder} يوم</div>
                                   </>
                                 ) : (
@@ -555,7 +556,7 @@ export default function DoctorRetention() {
                               <td className="p-4 text-xs max-w-xs">
                                 {row.lastFollowUpDate ? (
                                   <>
-                                    <div className="text-gray-500 font-semibold">اتصال: {new Date(row.lastFollowUpDate).toLocaleDateString('en-US')}</div>
+                                    <div className="text-gray-500 font-semibold">اتصال: <span dir="ltr">{formatAppDate(row.lastFollowUpDate)}</span></div>
                                     <div className="text-gray-600 truncate mt-0.5" title={row.lastFollowUpNotes || ''}>{row.lastFollowUpNotes}</div>
                                   </>
                                 ) : (
@@ -650,7 +651,7 @@ export default function DoctorRetention() {
                               {f.doctors?.representative_name || 'غير محدد'}
                             </td>
                             <td className="p-4 text-xs font-semibold text-red-500">
-                              {f.next_follow_up_date ? new Date(f.next_follow_up_date).toLocaleDateString('en-US') : 'بلا تاريخ'}
+                              {f.next_follow_up_date ? <span dir="ltr">{formatAppDate(f.next_follow_up_date)}</span> : 'بلا تاريخ'}
                             </td>
                             <td className="p-4 text-xs font-medium text-gray-600">
                               {f.doctors?.phone || f.doctors?.phone2 || 'لا يوجد'}

@@ -6,6 +6,7 @@ import { OrderInspector } from '../components/orders/OrderInspector';
 import OrderBoard from '../components/orders/OrderBoard';
 import OrderForm from '../components/orders/OrderForm';
 import DateRangeField from '../components/ui/DateRangeField';
+import { formatAppDate } from '../utils/dateFormat';
 
 import { db } from '../services/db';
 import { supabase } from '../lib/supabase';
@@ -1049,7 +1050,7 @@ function OrdersPage() {
                                                 'الحالة': displayStatus,
                                                 'مرتجع': isReturned ? 'نعم' : 'لا',
                                                 'المعمل': supplier?.name || 'داخلي',
-                                                'تاريخ الاستلام': order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-GB') : '-',
+                                                'تاريخ الاستلام': formatAppDate(order.createdAt, { fallback: '-' }),
                                                 'تاريخ التسليم': order.deliveryDate || '-',
                                             };
                                         });

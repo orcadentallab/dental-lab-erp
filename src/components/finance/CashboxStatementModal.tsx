@@ -7,6 +7,7 @@ import {
 import clsx from 'clsx';
 import { financeService, type Cashbox, type CashboxStatement } from '../../services/financeService';
 import DateRangeField from '../ui/DateRangeField';
+import { formatAppDate } from '../../utils/dateFormat';
 
 interface CashboxStatementModalProps {
     cashbox: Cashbox | null;
@@ -245,7 +246,7 @@ export default function CashboxStatementModal({ cashbox, onClose }: CashboxState
                             </p>
                             <span className="text-[10px] text-indigo-600">
                                 {statement.lastReconciliation 
-                                    ? `آخر مطابقة: ${statement.lastReconciliation.date}` 
+                                    ? `آخر مطابقة: ${formatAppDate(statement.lastReconciliation.date)}` 
                                     : 'لم تتم مطابقة بعد'}
                             </span>
                         </div>
@@ -380,7 +381,7 @@ export default function CashboxStatementModal({ cashbox, onClose }: CashboxState
                                                 "hover:bg-slate-50/80 transition-colors",
                                                 isOpening && "bg-amber-50/30"
                                             )}>
-                                                <td className="p-3 text-slate-600 font-mono">{item.date}</td>
+                                                <td className="p-3 text-slate-600 font-mono" dir="ltr">{formatAppDate(item.date)}</td>
                                                 <td className="p-3">
                                                     {isOpening && (
                                                         <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-900">

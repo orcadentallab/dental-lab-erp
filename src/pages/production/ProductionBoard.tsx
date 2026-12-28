@@ -7,6 +7,7 @@
  * report.
  */
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { formatAppDate } from '../../utils/dateFormat';
 import type { ReactNode } from 'react';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
@@ -69,7 +70,7 @@ function getDeliveryUrgency(deliveryDate: string | null): {
     }
     return {
         status: 'normal',
-        label: target.toLocaleDateString('ar-EG'),
+        label: formatAppDate(target),
     };
 }
 
@@ -846,7 +847,7 @@ function StageColumn({
                             {r.deliveryDate && (
                                 <div className="text-[11px] flex items-center justify-between gap-1 pt-0.5">
                                     <span className="text-slate-400 font-mono">
-                                        التسليم: {new Date(r.deliveryDate).toLocaleDateString('ar-EG')}
+                                        التسليم: <span dir="ltr">{formatAppDate(r.deliveryDate)}</span>
                                     </span>
                                     {urgency.status === 'overdue' && (
                                         <span className="text-[9px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1 rounded animate-pulse">
@@ -1066,7 +1067,7 @@ function CaseDetailsDrawer({ run, suppliers, canHold, onChanged, onClose }: Case
                                 <div className="flex items-center justify-between">
                                     <span className="text-xs text-slate-400">تاريخ التسليم</span>
                                     <span className="font-mono font-bold text-slate-700 text-xs">
-                                        {new Date(run.deliveryDate).toLocaleDateString('ar-EG')}
+                                        <span dir="ltr">{formatAppDate(run.deliveryDate)}</span>
                                     </span>
                                 </div>
                             )}

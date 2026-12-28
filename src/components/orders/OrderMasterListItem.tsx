@@ -4,6 +4,7 @@ import { getEffectiveIssueState, getEffectiveOrderDisplayStatus, getEffectivePro
 import { ISSUE_STATE_LABELS_AR } from '../../constants/workflow';
 import { getForwardActions, type WorkflowAction } from '../../constants/workflowTransitions';
 import { checkIsLate, getStatusText } from '../../utils/orderUtils';
+import { formatAppDate } from '../../utils/dateFormat';
 
 export interface OrderMasterListItemProps {
     order: Order;
@@ -23,10 +24,7 @@ export interface OrderMasterListItemProps {
 }
 
 function formatShortDate(iso?: string | null): string {
-    if (!iso) return '—';
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
-    return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+    return formatAppDate(iso);
 }
 
 export function OrderMasterListItem({
