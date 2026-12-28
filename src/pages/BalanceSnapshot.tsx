@@ -16,6 +16,7 @@ import {
 } from '../constants/orderLifecycle';
 import { hasCustomPermission, FIXED_SALARY_DESIGNER_PERMISSION, isDesignerUser } from '../lib/userRoles';
 import { useAuth } from '../context/AuthContext';
+import { formatAppDateTime } from '../utils/dateFormat';
 import {
     getDesignerStatementAmount,
     getSupplierStatementAmount,
@@ -373,7 +374,7 @@ export default function BalanceSnapshotPage() {
                                     />
                                     <label htmlFor={`snap-${s.key}`} className="text-sm font-medium text-gray-800 cursor-pointer">
                                         <span className="font-bold">{s.label}</span>
-                                        <span className="text-gray-400 text-xs mr-2">{new Date(s.generatedAt).toLocaleString('ar-EG')}</span>
+                                        <span className="text-gray-400 text-xs mr-2" dir="ltr">{formatAppDateTime(s.generatedAt)}</span>
                                     </label>
                                 </div>
                                 <button
@@ -459,7 +460,7 @@ export default function BalanceSnapshotPage() {
                     </div>
 
                     <div className="flex items-center justify-between">
-                        <p className="text-xs text-gray-400">تم الحساب: {new Date(snapshot.generatedAt).toLocaleString('ar-EG')}</p>
+                        <p className="text-xs text-gray-400">تم الحساب: <span dir="ltr">{formatAppDateTime(snapshot.generatedAt)}</span></p>
                         <button
                             onClick={() => downloadSnapshot(snapshot)}
                             className="text-sm text-blue-600 hover:underline"

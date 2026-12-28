@@ -7,7 +7,7 @@
  * report.
  */
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { formatAppDate } from '../../utils/dateFormat';
+import { formatAppDate, formatAppDateTime } from '../../utils/dateFormat';
 import type { ReactNode } from 'react';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
@@ -1186,7 +1186,7 @@ function CaseDetailsDrawer({ run, suppliers, canHold, onChanged, onClose }: Case
                                 <div className="flex justify-between">
                                     <span className="text-slate-400">تاريخ دخول المرحلة:</span>
                                     <span className="font-mono text-slate-700">
-                                        {run.queuedAt ? new Date(run.queuedAt).toLocaleString('ar-EG') : '—'}
+                                        {formatAppDateTime(run.queuedAt)}
                                     </span>
                                 </div>
                                 <div className="flex justify-between">

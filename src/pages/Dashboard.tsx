@@ -8,6 +8,7 @@ import { contactService, type ContactInquiry } from '../services/contactService'
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Card } from '../components/ui/Card';
+import { formatAppDateTime } from '../utils/dateFormat';
 import { Button } from '../components/ui/Button';
 import { getEffectiveIssueState, getEffectiveOrderDisplayStatus, getEffectiveProductionStatus } from '../constants/orderLifecycle';
 import { getStatusColor, getStatusText } from '../utils/orderUtils';
@@ -490,7 +491,7 @@ export default function Dashboard() {
                                                     <PhoneCall size={12} />
                                                     {inq.phone}
                                                 </a>
-                                                <span className="text-[10px] text-surface-400">{new Date(inq.created_at).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                                                <span className="text-[10px] text-surface-400" dir="ltr">{formatAppDateTime(inq.created_at)}</span>
                                             </div>
                                         </div>
                                         <button

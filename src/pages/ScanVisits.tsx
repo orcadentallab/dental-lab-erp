@@ -4,6 +4,7 @@ import { getScanVisitDevices, getScanVisits, recordScanVisit, type ScanVisit } f
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { Clock3, ScanLine, Plus } from 'lucide-react';
+import { formatAppDateTime } from '../utils/dateFormat';
 
 const field = 'mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base outline-none focus-visible:ring-2 focus-visible:ring-[#2a70ab] sm:text-sm';
 
@@ -114,7 +115,7 @@ export default function ScanVisits() {
             <div className="md:hidden space-y-2.5">
                 {visible.map(visit => (
                     <div key={visit.id} className="p-3 rounded-2xl bg-white border border-[#dce1e6] space-y-1 text-xs">
-                        <div className="flex justify-between text-[11px]"><span className="font-mono text-[#42565a]">{new Date(visit.visited_at).toLocaleString('ar-EG')}</span><span className="px-2 py-0.5 rounded bg-[#eef3f7] text-[#2a70ab] font-bold">{scannerName(visit.scanner_id)}</span></div>
+                        <div className="flex justify-between text-[11px]"><span className="font-mono text-[#42565a]" dir="ltr">{formatAppDateTime(visit.visited_at)}</span><span className="px-2 py-0.5 rounded bg-[#eef3f7] text-[#2a70ab] font-bold">{scannerName(visit.scanner_id)}</span></div>
                         <div className="font-extrabold text-sm text-[#1f2e3c]">{doctors.find(doctor => doctor.id === visit.doctor_id)?.name ?? '—'}{visit.branch ? ` · ${visit.branch}` : ''}</div>
                         <div className="text-[#42565a] flex justify-between"><span>المندوب: {visit.representative_id === user?.id ? user.name : users.find(u => u.id === visit.representative_id)?.name ?? '—'}</span><span className="font-mono font-bold">{visit.case_count ?? 0} حالات · {visit.visit_minutes} د</span></div>
                     </div>
@@ -122,7 +123,7 @@ export default function ScanVisits() {
             </div>
             <div className="hidden md:block overflow-x-auto"><table className="w-full text-right text-sm"><thead className="bg-slate-50"><tr>{['التوقيت','الطبيب والفرع','المندوب','الجهاز','المدة التقريبية','عدد الحالات','الرسوم','ملاحظات'].map(label => <th className="p-2" key={label}>{label}</th>)}</tr></thead>
                 <tbody>{visible.map(visit => <tr key={visit.id} className="border-t">
-                    <td className="p-2">{new Date(visit.visited_at).toLocaleString('ar-EG')}</td>
+                    <td className="p-2" dir="ltr">{formatAppDateTime(visit.visited_at)}</td>
                     <td className="p-2">{doctors.find(doctor => doctor.id === visit.doctor_id)?.name ?? '—'}{visit.branch && ` · ${visit.branch}`}</td>
                     <td className="p-2">{visit.representative_id === user?.id ? user.name : users.find(user => user.id === visit.representative_id)?.name ?? '—'}</td>
                     <td className="p-2">{scannerName(visit.scanner_id)}</td>

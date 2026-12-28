@@ -1187,7 +1187,7 @@ export default function Finance() {
                                                 : (designers.find(d => d.id === t.entityId)?.name || 'غير معروف');
                                         return (
                                             <tr key={t.id} className="hover:bg-[#eef3f7]/55 transition-colors">
-                                                <td className="p-3.5 text-xs text-[#42565a] tabular-nums whitespace-nowrap">{new Date(t.date).toLocaleDateString()}</td>
+                                                <td className="p-3.5 text-xs text-[#42565a] tabular-nums whitespace-nowrap" dir="ltr">{formatAppDate(t.date)}</td>
                                                 <td className="p-3.5 font-bold text-[#1f2e3c]">{entityName}</td>
                                                 <td className="p-3.5 text-[#42565a]">{t.description}</td>
                                                 <td className={clsx('p-3.5 font-bold tabular-nums whitespace-nowrap', activeTab === 'doctors' ? 'text-emerald-700' : 'text-rose-700')}>

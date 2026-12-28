@@ -8,6 +8,7 @@ import { ORDER_EDIT_REASON_LABELS_AR, type OrderEditReasonCode } from '../consta
 import { AlertTriangle, AtSign, Clock, UserCheck, UserPlus, Package, Building2, PlusCircle, HelpCircle, MessageSquare, CheckSquare, X, Layers, Activity, Grid, Calendar } from 'lucide-react';
 import { useInAppNotifications } from '../hooks/useInAppNotifications';
 import AlertCard from '../components/dashboard/AlertCard';
+import { formatAppDate, formatAppDateTime } from '../utils/dateFormat';
 import OrderForm from '../components/orders/OrderForm';
 import OrderListModal from '../components/dashboard/OrderListModal';
 import OrderListItem from '../components/dashboard/OrderListItem';
@@ -1398,8 +1399,8 @@ export default function DashboardNew() {
                                                     <span className="text-sm font-extrabold text-[#1f2e3c]">{order.patientName}</span>
                                                     <span className="text-xs font-bold text-[#2a70ab]">· {comment.userName}</span>
                                                 </div>
-                                                <span className="font-mono text-[11px] text-[#42565a]">
-                                                    {new Date(comment.createdAt).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                                                <span className="font-mono text-[11px] text-[#42565a]" dir="ltr">
+                                                    {formatAppDateTime(comment.createdAt)}
                                                 </span>
                                             </div>
                                             <p className="text-xs text-[#42565a] leading-relaxed">{comment.text}</p>
@@ -1444,8 +1445,8 @@ export default function DashboardNew() {
                                                         <span className="text-sm font-extrabold text-[#1f2e3c]">{relOrder?.patientName || 'حالة غير متاحة'}</span>
                                                         <span className="text-xs font-bold text-[#2a70ab]">· {repUser?.name || 'مستخدم غير معروف'}</span>
                                                     </div>
-                                                    <span className="font-mono text-[11px] text-[#42565a]">
-                                                        {new Date(edit.createdAt).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                                                    <span className="font-mono text-[11px] text-[#42565a]" dir="ltr">
+                                                        {formatAppDateTime(edit.createdAt)}
                                                     </span>
                                                 </div>
                                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -2181,7 +2182,7 @@ export default function DashboardNew() {
                                     <span>·</span>
                                     <span>السبب: {ORDER_EDIT_REASON_LABELS_AR[proposal.reason as OrderEditReasonCode] || proposal.reason}</span>
                                     <span>·</span>
-                                    <span className="font-mono text-[11px]">{new Date(proposal.createdAt).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                                    <span className="font-mono text-[11px]" dir="ltr">{formatAppDateTime(proposal.createdAt)}</span>
                                 </div>
                             </div>
                             <button
@@ -2262,11 +2263,7 @@ export default function DashboardNew() {
                                             </div>
                                         );
                                     }
-                                    const orderDateFormatted = new Date(relOrder.createdAt).toLocaleDateString('ar-EG', {
-                                        day: 'numeric',
-                                        month: 'long',
-                                        year: 'numeric'
-                                    });
+                                    const orderDateFormatted = formatAppDate(relOrder.createdAt);
                                     return (
                                         <div className="bg-blue-50/30 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900/30 rounded-xl p-4 grid grid-cols-2 gap-4">
                                             <div className="col-span-2 flex justify-between items-center border-b border-blue-100/50 dark:border-blue-900/20 pb-2 mb-1">
@@ -2306,8 +2303,8 @@ export default function DashboardNew() {
                                     </div>
                                     <div>
                                         <span className="text-xs text-gray-400 block mb-1">تاريخ الطلب</span>
-                                        <span className="font-bold text-sm text-gray-800 dark:text-white">
-                                            {new Date(reviewingProposal.createdAt).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                                        <span className="font-bold text-sm text-gray-800 dark:text-white" dir="ltr">
+                                            {formatAppDateTime(reviewingProposal.createdAt)}
                                         </span>
                                     </div>
                                     <div className="col-span-2">

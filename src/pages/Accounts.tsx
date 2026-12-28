@@ -2304,7 +2304,7 @@ function AccountsPage() {
                         </div>
                         <div className="mt-4 text-sm hidden print:block">
                             <p className="text-gray-400">تاريخ التقرير</p>
-                            <p className="font-bold text-gray-700">{new Date().toLocaleDateString('ar-EG')}</p>
+                            <p className="font-bold text-gray-700" dir="ltr">{formatAppDate(new Date())}</p>
                         </div>
                     </div>
                 </div>

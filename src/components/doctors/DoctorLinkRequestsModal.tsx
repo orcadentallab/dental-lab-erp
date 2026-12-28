@@ -3,6 +3,7 @@ import { doctorAuthService } from '../../services/auth/doctorAuthService';
 import { doctorManualAccessService } from '../../services/auth/doctorManualAccessService';
 import { doctorPasswordService } from '../../services/auth/doctorPasswordService';
 import { DOCTOR_CODE_REGIONS } from '../../lib/doctorIdentity';
+import { formatAppDateTime } from '../../utils/dateFormat';
 import { PHONE_OWNER_ROLES } from '../../lib/doctorContacts';
 import type { DoctorLinkRequestItem } from '../../services/auth/types';
 import type { Doctor } from '../../services/db';
@@ -222,7 +223,7 @@ export default function DoctorLinkRequestsModal({
                                         <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
                                             <span className="flex items-center gap-1">
                                                 <Clock size={12} />
-                                                <span>{new Date(req.created_at).toLocaleString('ar-EG')}</span>
+                                                <span dir="ltr">{formatAppDateTime(req.created_at)}</span>
                                             </span>
                                         </div>
 

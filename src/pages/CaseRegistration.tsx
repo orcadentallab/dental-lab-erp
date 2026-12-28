@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from '../translations';
 import { db } from '../services/db';
 import { refreshNavBadges } from '../hooks/useNavBadges';
+import { formatAppDateTime } from '../utils/dateFormat';
 import { 
     CheckCircle2, 
     History, 
@@ -769,7 +770,7 @@ export default function CaseRegistration() {
                                         <li key={row.id} className="rounded-2xl border border-slate-200 p-4">
                                             <div className="flex items-center justify-between text-xs">
                                                 <strong>تعديل #{row.sequenceNo}</strong>
-                                                <time className="text-slate-500">{new Date(row.createdAt).toLocaleString('ar-EG')}</time>
+                                                <time className="text-slate-500" dir="ltr">{formatAppDateTime(row.createdAt)}</time>
                                             </div>
                                             <p className="mt-2 text-xs text-slate-600">الحقول: {Object.keys(row.changedFields).join('، ') || 'غير محددة'}</p>
                                         </li>

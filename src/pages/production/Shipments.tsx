@@ -1,4 +1,5 @@
 ﻿import ShippingAreaSelect from '../../components/finance/ShippingAreaSelect';
+import { formatAppDate } from '../../utils/dateFormat';
 import { financeService } from '../../services/financeService';
 import { db, type Doctor, type Order } from '../../services/db';
 import { supabase } from '../../lib/supabase';
@@ -733,7 +734,7 @@ export const Shipments: React.FC = () => {
                                 {order.total_price.toLocaleString()} ج.م
                               </div>
                               <div className="text-xs text-slate-400">
-                                موعد التسليم: {order.delivery_date ? new Date(order.delivery_date).toLocaleDateString('ar-EG') : '—'}
+                                موعد التسليم: <span dir="ltr">{formatAppDate(order.delivery_date)}</span>
                               </div>
                             </div>
 
@@ -865,7 +866,7 @@ export const Shipments: React.FC = () => {
                         </div>
                         {shipment.retry_of && <p className="mt-1 text-xs">إعادة محاولة · {shipments.find(item => item.id === shipment.retry_of)?.shipment_code ?? 'محاولة سابقة'}</p>}
                         <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                          تاريخ التجهيز: {new Date(shipment.created_at).toLocaleDateString('ar-EG')}
+                          تاريخ التجهيز: <span dir="ltr">{formatAppDate(shipment.created_at)}</span>
                         </div>
                       </div>
 
@@ -954,7 +955,7 @@ export const Shipments: React.FC = () => {
                       <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
                         <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-medium">
                           <CheckCircle2 className="w-3.5 h-3.5" /> تم التسليم{' '}
-                          {shipment.delivered_at ? new Date(shipment.delivered_at).toLocaleDateString('ar-EG') : ''}
+                          {shipment.delivered_at ? <span dir="ltr">{formatAppDate(shipment.delivered_at)}</span> : ''}
                         </span>
                         <a
                           href={shipment.delivery_proof_url}

@@ -11,6 +11,7 @@
  * week; this screen is where it becomes true.
  */
 import { useState, useEffect, useCallback } from 'react';
+import { formatAppDateTime } from '../../utils/dateFormat';
 import { useToast } from '../../context/ToastContext';
 import {
     getDefaultCalendar, getShifts, saveShifts, addBreak, deleteBreak,
@@ -405,9 +406,9 @@ export default function WorkCalendarSettings() {
                     </p>
                     {flagged.slice(0, 10).map((s) => (
                         <div key={s.id} className="text-sm text-amber-900 border-b border-amber-100 py-1">
-                            {new Date(s.openedAt).toLocaleString('ar-EG')}
+                            <span dir="ltr">{formatAppDateTime(s.openedAt)}</span>
                             {' → '}
-                            {s.closedAt ? new Date(s.closedAt).toLocaleString('ar-EG') : 'لسه مفتوحة'}
+                            {s.closedAt ? <span dir="ltr">{formatAppDateTime(s.closedAt)}</span> : 'لسه مفتوحة'}
                         </div>
                     ))}
                 </div>

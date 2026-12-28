@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Megaphone, Search, Send, Users, X } from '
 import { supabase } from '../lib/supabase';
 import { db, type Doctor } from '../services/db';
 import { useToast } from '../context/ToastContext';
+import { formatAppDateTime } from '../utils/dateFormat';
 
 const TITLE_MAX = 80;
 const BODY_MAX = 180;
@@ -393,7 +394,7 @@ export default function Announcements() {
                                 <div>
                                     <p className="font-bold">تنبيه: تم إرسال إعلان جماعي خلال آخر 24 ساعة</p>
                                     <p className="mt-0.5">
-                                        &laquo;{preview.recent_all_send.title_ar}&raquo; ({new Date(preview.recent_all_send.sent_at).toLocaleString('ar-EG')})
+                                        &laquo;{preview.recent_all_send.title_ar}&raquo; (<span dir="ltr">{formatAppDateTime(preview.recent_all_send.sent_at)}</span>)
                                     </p>
                                 </div>
                             </div>
@@ -468,7 +469,7 @@ export default function Announcements() {
                                     {row.failed_count > 0 && (
                                         <span className="text-rose-700 dark:text-rose-400">فشل: <strong>{row.failed_count}</strong></span>
                                     )}
-                                    <span className="text-slate-500">{new Date(row.sent_at).toLocaleString('ar-EG')}</span>
+                                    <span className="text-slate-500" dir="ltr">{formatAppDateTime(row.sent_at)}</span>
                                 </div>
                             </div>
                         ))}
